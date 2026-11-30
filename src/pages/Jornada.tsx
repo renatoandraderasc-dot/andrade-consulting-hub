@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import ClientLayout from "@/components/ClientLayout";
+import ClientLayout, { navGroups } from "@/components/ClientLayout";
+import { Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { useAutoRefresh } from "@/hooks/useSaasConfig";
@@ -69,6 +70,7 @@ const Jornada = () => {
   const [novaPerfil, setNovaPerfil] = useState("");
   const [novaItens, setNovaItens] = useState("");
   const [novaObs, setNovaObs] = useState("");
+  const [novaRota, setNovaRota] = useState("");
   const [novoItem, setNovoItem] = useState("");
   const [novaSalvando, setNovaSalvando] = useState(false);
   const [confirmar, setConfirmar] = useState<null | { titulo: string; texto: string; acao: () => void }>(null);
@@ -306,6 +308,10 @@ const Jornada = () => {
       p_periodo: periodoRef(novaCad, hojeSP()),
     });
     if (error || !tplId) { setNovaSalvando(false); return toast.error("Não foi possível criar a tarefa."); }
+    if (novaRota) {
+      const { error: eRota } = await supabase.rpc("jornada_definir_rota_pessoal", { p_template: tplId as string, p_rota: novaRota });
+      if (eRota) toast.error("Tarefa criada, mas o link do módulo não foi salvo.");
+    }
     if (novaObs.trim()) {
       await supabase.from("jornada_execucoes").update({ observacoes: novaObs.trim() })
         .eq("template_id", tplId as string).eq("store_id", loja);
@@ -314,7 +320,7 @@ const Jornada = () => {
     const { data: tpl } = await supabase.from("jornada_templates")
       .select("id,titulo,descricao,cadencia,rota_hub,ordem,perfil_id,ativo").eq("id", tplId as string).maybeSingle();
     if (tpl) setTemplates((l) => [...l, tpl as Template]);
-    setNovaOpen(false); setNovaTitulo(""); setNovaItens(""); setNovaObs(""); setNovaCad("diaria");
+    setNovaOpen(false); setNovaTitulo(""); setNovaItens(""); setNovaObs(""); setNovaRota(""); setNovaCad("diaria");
     setAncora(hojeSP());
     setTick((t) => t + 1);
     toast.success("Tarefa criada só para você nesta loja");
@@ -348,16 +354,14 @@ const Jornada = () => {
         <div className="flex items-start justify-between gap-2">
           <span className="text-sm font-medium text-foreground">{c.tpl.titulo}</span>
           {c.tpl.rota_hub && (
-            <a
-              href={c.tpl.rota_hub}
-              target="_blank"
-              rel="noreferrer"
+            <Link
+              to={c.tpl.rota_hub}
               onClick={(e) => e.stopPropagation()}
               className="text-muted-foreground hover:text-primary"
               aria-label="Abrir módulo"
             >
               <ExternalLink className="w-4 h-4" />
-            </a>
+            </Link>
           )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -553,10 +557,11 @@ const Jornada = () => {
                 </div>
 
                 {tpl?.rota_hub && (
-                  <a href={tpl.rota_hub} target="_blank" rel="noreferrer"
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs text-primary">
-                    <ExternalLink className="w-3.5 h-3.5" /> Abrir no módulo
-                  </a>
+                  <Button asChild size="sm" className="mt-3">
+                    <Link to={tpl.rota_hub}>
+                      <ExternalLink className="w-3.5 h-3.5 mr-1.5" /> Ir para a tarefa
+                    </Link>
+                  </Button>
                 )}
 
                 <div className="mt-5 space-y-2">
@@ -644,6 +649,20 @@ const Jornada = () => {
               <p className="mt-1 rounded-md border border-border bg-muted px-2 py-2 text-sm">
                 {perfis.find((p) => p.id === perfilDoLogin)?.nome || "—"} <span className="text-xs text-muted-foreground">(seu login)</span>
               </p>
+            </div>
+            <div>
+              <label className="text-xs font-medium">Módulo para executar (opcional)</label>
+              <select value={novaRota} onChange={(e) => setNovaRota(e.target.value)}
+                className="mt-1 w-full rounded-md border border-border bg-secondary px-2 py-2 text-sm">
+                <option value="">Sem link</option>
+                {navGroups.filter((g) => !g.globalAdmin).map((g) => (
+                  <optgroup key={g.id} label={g.label}>
+                    {g.items.filter((i) => !i.path.startsWith("/admin")).map((i) => (
+                      <option key={i.path} value={i.path}>{i.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
             </div>
             <div>
               <label className="text-xs font-medium">Checklist (opcional, um item por linha)</label>

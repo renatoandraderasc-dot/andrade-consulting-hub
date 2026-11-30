@@ -449,6 +449,13 @@
       "when": 1796055360776,
       "tag": "0063_sugestao_mix_acesso_modulo",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796055910255,
+      "tag": "0064_jornada_tarefa_pessoal_rota",
+      "breakpoints": true
     }
   ]
 }

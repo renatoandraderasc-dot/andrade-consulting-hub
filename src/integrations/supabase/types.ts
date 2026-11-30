@@ -5702,6 +5702,10 @@ export type Database = {
         }
         Returns: string
       }
+      jornada_definir_rota_pessoal: {
+        Args: { p_rota: string; p_template: string }
+        Returns: undefined
+      }
       jornada_ressincronizar_checklist: {
         Args: { p_template_id: string }
         Returns: number
