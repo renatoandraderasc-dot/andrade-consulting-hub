@@ -7,6 +7,7 @@ export interface ProdutoGestao {
   produto: string;
   categoria: string;
   atualVol: number;
+  volumesMeses: number[];
   mediaVol: number;
   queda: number;
   tipo: "sem_giro" | "em_queda";
@@ -37,9 +38,31 @@ export function analisarProdutosGestao(atual: LinhaHierarquia[], anteriores: Lin
     const atualVol = itemAtual?.volume ?? 0;
     const queda = ((mediaVol - atualVol) / mediaVol) * 100;
     if (atualVol > 0 && queda < 10) continue;
-    itens.push({ chave, codigo: ref.codigo || "", ean: ref.ean || "", produto: ref.produto, categoria: ref.n1 || "SEM DEPARTAMENTO", atualVol, mediaVol, queda, tipo: atualVol <= 0 ? "sem_giro" : "em_queda" });
+    const volumesMeses = bases.map((base) => base.get(chave)?.volume ?? 0);
+    itens.push({ chave, codigo: ref.codigo || "", ean: ref.ean || "", produto: ref.produto, categoria: ref.n1 || "SEM DEPARTAMENTO", atualVol, volumesMeses, mediaVol, queda, tipo: atualVol <= 0 ? "sem_giro" : "em_queda" });
   }
   return itens.sort((a, b) => a.categoria.localeCompare(b.categoria, "pt-BR") || b.queda - a.queda || b.mediaVol - a.mediaVol);
+}
+
+export function contarCategoriasGestao(itens: { categoria: string }[]) {
+  const contagem = new Map<string, number>();
+  for (const item of itens) contagem.set(item.categoria, (contagem.get(item.categoria) ?? 0) + 1);
+  return Array.from(contagem, ([categoria, quantidade]) => ({ categoria, quantidade }))
+    .sort((a, b) => a.categoria.localeCompare(b.categoria, "pt-BR"));
+}
+
+export function subtotalGestao(itens: Array<ProdutoGestao & { estoque?: number | null }>) {
+  const atualVol = itens.reduce((total, item) => total + item.atualVol, 0);
+  const mediaVol = itens.reduce((total, item) => total + item.mediaVol, 0);
+  const estoques = itens.map((item) => item.estoque).filter((valor): valor is number => typeof valor === "number" && Number.isFinite(valor));
+  return {
+    quantidade: itens.length,
+    atualVol,
+    volumesMeses: [0, 1, 2].map((indice) => itens.reduce((total, item) => total + (item.volumesMeses[indice] ?? 0), 0)),
+    mediaVol,
+    queda: mediaVol > 0 ? ((mediaVol - atualVol) / mediaVol) * 100 : 0,
+    estoque: estoques.length ? estoques.reduce((total, valor) => total + valor, 0) : null,
+  };
 }
 
 export function pendenciasGestao<T extends { chave: string }>(itens: T[], cientes: { store_id: string; mes: string; produto_chave: string }[], storeId: string, mes: string): T[] {

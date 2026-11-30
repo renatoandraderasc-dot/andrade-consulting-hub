@@ -16,7 +16,7 @@ import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { useGestaoProdutos } from "@/hooks/useGestaoProdutos";
 import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas";
 import { saveSelectedStore } from "@/lib/selectedStore";
-import { pendenciasGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
+import { contarCategoriasGestao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -24,6 +24,7 @@ type Ciente = Tables<"produtos_gestao_cientes">;
 const PAGE_SIZE = 50;
 const volume = (v: number | null) => v === null ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const normalizar = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const rotuloMes = (inicio: string) => `${new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" }).format(new Date(`${inicio}T00:00:00Z`)).replace(".", "")}/${inicio.slice(0, 4)}`;
 
 export default function GestaoProdutos() {
   const { user, isGlobalAdmin } = useAuth();
@@ -71,8 +72,12 @@ export default function GestaoProdutos() {
   const marcados = (cientes.data ?? []).filter((p) => !loadingDept && permiteDept(p.categoria));
   const pendentes = pendenciasGestao(permitidos, marcados, storeId, mesData);
   const categorias = [...new Set([...permitidos, ...marcados].map((p) => p.categoria))].sort();
-  const linhas = aba === "pendentes" ? pendentes : marcados.map((p) => ({ ...p, chave: p.produto_chave, produto: p.descricao, atualVol: null, mediaVol: null, queda: null, estoque: null }));
+  const linhas = aba === "pendentes" ? pendentes : marcados.map((p) => ({ ...p, chave: p.produto_chave, produto: p.descricao, atualVol: null, volumesMeses: [], mediaVol: null, queda: null, estoque: null }));
   const filtradas = linhas.filter((p) => (categoria === "todas" || p.categoria === categoria) && (tipo === "todos" || p.tipo === tipo) && (!busca.trim() || normalizar([p.produto, p.codigo, p.ean].join(" ")).includes(normalizar(busca.trim()))));
+  const quantidadesCategorias = new Map(contarCategoriasGestao(linhas).map((c) => [c.categoria, c.quantidade]));
+  const categoriasFiltradas = contarCategoriasGestao(filtradas);
+  const mesesAnteriores = dados.periodos.slice(1);
+  const subtotal = aba === "pendentes" ? subtotalGestao(filtradas as Array<ProdutoGestao & { estoque: number | null }>) : null;
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / PAGE_SIZE));
   const paginaAtual = Math.min(pagina, totalPaginas);
   const visiveis = filtradas.slice((paginaAtual - 1) * PAGE_SIZE, paginaAtual * PAGE_SIZE);
@@ -86,7 +91,8 @@ export default function GestaoProdutos() {
     setSalvando(p.chave);
     const chaveConsulta = [...queryKey];
     try {
-      const { error } = await supabase.from("produtos_gestao_cientes").insert({ store_id: storeId, mes: mesData, produto_chave: p.chave, codigo: p.codigo, ean: p.ean, descricao: p.produto, categoria: p.categoria, tipo: p.tipo, user_id: user.id });
+      const nomeMetadata = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+      const { error } = await supabase.from("produtos_gestao_cientes").insert({ store_id: storeId, mes: mesData, produto_chave: p.chave, codigo: p.codigo, ean: p.ean, descricao: p.produto, categoria: p.categoria, tipo: p.tipo, user_id: user.id, user_nome: nomeMetadata || "Usuário" });
       if (error && error.code !== "23505") throw error;
       await queryClient.invalidateQueries({ queryKey: chaveConsulta });
       toast.success("Ciente registrado neste mês.");
@@ -174,7 +180,7 @@ export default function GestaoProdutos() {
                 <SelectTrigger className="h-8 w-full text-xs" aria-label="Categoria"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover">
                   <SelectItem value="todas">Todas as categorias</SelectItem>
-                  {categorias.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                  {categorias.map((c) => <SelectItem key={c} value={c}>{c} ({quantidadesCategorias.get(c) ?? 0})</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -201,6 +207,17 @@ export default function GestaoProdutos() {
               </Tabs>
             </div>
           </div>
+
+          {podeExibir && categoriasFiltradas.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+              <span className="text-xs font-medium text-muted-foreground">Produtos por categoria no filtro:</span>
+              {categoriasFiltradas.map((c) => (
+                <Badge key={c.categoria} variant="secondary" className="font-normal">
+                  {c.categoria}: <strong className="ml-1 tabular-nums">{c.quantidade}</strong>
+                </Badge>
+              ))}
+            </div>
+          )}
         </Card>
 
         {(dados.erro || cientes.error) && (
@@ -252,11 +269,19 @@ export default function GestaoProdutos() {
                     {aba === "pendentes" ? (
                       <>
                         <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Vol. atual</th>
+                        {mesesAnteriores.map((periodo) => (
+                          <th key={periodo.inicio} className="px-3 py-2 font-medium whitespace-nowrap text-right">{rotuloMes(periodo.inicio)}</th>
+                        ))}
                         <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Média 3 meses</th>
                         <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Queda</th>
                         <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Estoque</th>
                       </>
-                    ) : <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Ciência em</th>}
+                    ) : (
+                      <>
+                        <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Ciência em</th>
+                        <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Marcado por</th>
+                      </>
+                    )}
                     <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Ação</th>
                   </tr>
                 </thead>
@@ -275,15 +300,40 @@ export default function GestaoProdutos() {
                       {aba === "pendentes" ? (
                         <>
                           <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{volume(p.atualVol)}</td>
+                          {p.volumesMeses.map((valor, indice) => (
+                            <td key={mesesAnteriores[indice]?.inicio ?? indice} className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{volume(valor)}</td>
+                          ))}
                           <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{volume(p.mediaVol)}</td>
                           <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums text-destructive">{volume(p.queda)}%</td>
                           <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{volume(p.estoque)}</td>
                         </>
-                      ) : <td className="px-3 py-2 whitespace-nowrap">{"created_at" in p ? new Date(p.created_at).toLocaleString("pt-BR") : "—"}</td>}
+                      ) : (
+                        <>
+                          <td className="px-3 py-2 whitespace-nowrap">{"created_at" in p ? new Date(p.created_at).toLocaleString("pt-BR") : "—"}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">{"user_nome" in p ? p.user_nome || "Usuário" : "—"}</td>
+                        </>
+                      )}
                       <td className="px-3 py-2 text-right whitespace-nowrap">{acao(p)}</td>
                     </tr>
                   ))}
                 </tbody>
+                {aba === "pendentes" && subtotal && (
+                  <tfoot className="border-t-2 border-border bg-muted/50 font-semibold">
+                    <tr>
+                      <td colSpan={5} className="px-3 py-3 whitespace-nowrap">
+                        Subtotal do filtro · {subtotal.quantidade} {subtotal.quantidade === 1 ? "produto" : "produtos"}
+                      </td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{volume(subtotal.atualVol)}</td>
+                      {subtotal.volumesMeses.map((valor, indice) => (
+                        <td key={mesesAnteriores[indice]?.inicio ?? indice} className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{volume(valor)}</td>
+                      ))}
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{volume(subtotal.mediaVol)}</td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums text-destructive">{volume(subtotal.queda)}%</td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{volume(subtotal.estoque)}</td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           )}

@@ -3442,6 +3442,7 @@ export type Database = {
           store_id: string
           tipo: string
           user_id: string
+          user_nome: string | null
         }
         Insert: {
           categoria?: string
@@ -3455,6 +3456,7 @@ export type Database = {
           store_id: string
           tipo: string
           user_id?: string
+          user_nome?: string | null
         }
         Update: {
           categoria?: string
@@ -3468,6 +3470,7 @@ export type Database = {
           store_id?: string
           tipo?: string
           user_id?: string
+          user_nome?: string | null
         }
         Relationships: [
           {

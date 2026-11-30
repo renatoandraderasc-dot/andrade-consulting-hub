@@ -1,4 +1,7 @@
 # Gestão Produtos sem giro e em queda
+- [x] Mostrar subtotais dos produtos filtrados e quantidade por categoria; filtro Açougue conferido com 83 produtos e totais recalculados.
+- [x] Identificar o usuário em Cientes do mês, inclusive nas marcações existentes, sem ampliar acesso aos perfis; nome conferido no Oliveira.
+- [x] Exibir os três meses anteriores separadamente, preservando a média e os critérios atuais; nove testes aprovados e compilação OK.
 - [x] Criar checklist mensal por loja com Ciente persistido, pendências e opção de desfazer; acesso para quem já tem PIC ou módulo próprio, sem alterar o PIC.
 - [x] Seis testes aprovados; produto 864 do Nascimento Embu removido das pendências, ciência persistida após reabrir, outubro sem marcação de novembro, desfazer conferido e teste removido; celular sem transbordamento e compilação OK.
 - [x] Aplicar à Gestão o layout do Estoque Dinâmico, preservando filtros, cálculos, ciências e o PIC; desktop, abas, busca e celular conferidos sem alterar dados.

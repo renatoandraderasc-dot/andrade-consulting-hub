@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LinhaHierarquia } from "@/hooks/useHierarquiaVendas";
-import { analisarProdutosGestao, pendenciasGestao, periodosGestao } from "./gestaoProdutos";
+import { analisarProdutosGestao, contarCategoriasGestao, pendenciasGestao, periodosGestao, subtotalGestao } from "./gestaoProdutos";
 
 const produto = (codigo: string, volume: number): LinhaHierarquia => ({ codigo, volume, n1: "MERCEARIA", n2: "", n3: "", produto: `Produto ${codigo}`, ean: "7891234567890", vendas: 0, lucro: 0 });
 const ciente = { store_id: "loja-a", mes: "2026-11-01", produto_chave: "1" };
@@ -29,6 +29,31 @@ describe("Checklist mensal de produtos", () => {
     expect(periodosGestao(2026, 11, new Date(2026, 10, 25))).toEqual([
       { inicio: "2026-11-01", fim: "2026-11-24" }, { inicio: "2026-10-01", fim: "2026-10-24" },
       { inicio: "2026-09-01", fim: "2026-09-24" }, { inicio: "2026-08-01", fim: "2026-08-24" },
+    ]);
+  });
+  it("mostrar os meses separados sem alterar a média dos meses com venda", () => {
+    const itens = analisarProdutosGestao([], [[produto("1", 100)], [produto("1", 0)], [produto("1", 300)]]);
+    expect(itens[0].volumesMeses).toEqual([100, 0, 300]);
+    expect(itens[0].mediaVol).toBe(200);
+  });
+  it("subtotaliza somente os produtos filtrados e recalcula a queda consolidada", () => {
+    const itens = analisarProdutosGestao(
+      [produto("2", 50)],
+      Array.from({ length: 3 }, () => [produto("1", 100), produto("2", 100)]),
+    ).map((item, indice) => ({ ...item, estoque: indice === 0 ? 5 : null }));
+    expect(subtotalGestao(itens)).toEqual({
+      quantidade: 2,
+      atualVol: 50,
+      volumesMeses: [200, 200, 200],
+      mediaVol: 200,
+      queda: 75,
+      estoque: 5,
+    });
+  });
+  it("conta os produtos de cada categoria no recorte exibido", () => {
+    expect(contarCategoriasGestao([{ categoria: "MERCEARIA" }, { categoria: "AÇOUGUE" }, { categoria: "MERCEARIA" }])).toEqual([
+      { categoria: "AÇOUGUE", quantidade: 1 },
+      { categoria: "MERCEARIA", quantidade: 2 },
     ]);
   });
 });

@@ -435,6 +435,13 @@
       "when": 1795699304790,
       "tag": "0061_escala_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796044395530,
+      "tag": "0062_gestao_cientes_user_nome",
+      "breakpoints": true
     }
   ]
 }

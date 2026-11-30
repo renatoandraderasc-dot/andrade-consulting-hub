@@ -54,6 +54,7 @@ export function useGestaoProdutos(storeId: string, ano: number, mes: number) {
   }), [itens, base]);
   return {
     produtos,
+    periodos,
     fim,
     loading: atual.loading || m1.loading || m2.loading || m3.loading || !atual.linhas || !m1.linhas || !m2.linhas || !m3.linhas,
     erro: [atual.errorMsg, m1.errorMsg, m2.errorMsg, m3.errorMsg].filter(Boolean).join(" · "),
