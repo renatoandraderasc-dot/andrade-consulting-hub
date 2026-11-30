@@ -5706,15 +5706,27 @@ export type Database = {
         Args: { p_rota: string; p_template: string }
         Returns: undefined
       }
-      jornada_editar_tarefa_pessoal: {
-        Args: {
-          p_descricao: string
-          p_rota: string
-          p_template: string
-          p_titulo: string
-        }
-        Returns: undefined
-      }
+      jornada_editar_tarefa_pessoal:
+        | {
+            Args: {
+              p_descricao: string
+              p_rota: string
+              p_template: string
+              p_titulo: string
+            }
+            Returns: undefined
+          }
+        | {
+            Args: {
+              p_cadencia: string
+              p_descricao: string
+              p_periodo: string
+              p_rota: string
+              p_template: string
+              p_titulo: string
+            }
+            Returns: undefined
+          }
       jornada_nomes_usuarios: {
         Args: { p_ids: string[]; p_store: string }
         Returns: {
@@ -5811,7 +5823,7 @@ export type Database = {
         | "FERIADO"
       escala_status_periodo: "rascunho" | "publicada"
       escala_tipo_data: "feriado" | "pico"
-      jornada_cadencia: "diaria" | "semanal" | "mensal"
+      jornada_cadencia: "diaria" | "semanal" | "mensal" | "quinzenal"
       jornada_status: "a_fazer" | "em_andamento" | "concluida"
     }
     CompositeTypes: {
@@ -5953,7 +5965,7 @@ export const Constants = {
       ],
       escala_status_periodo: ["rascunho", "publicada"],
       escala_tipo_data: ["feriado", "pico"],
-      jornada_cadencia: ["diaria", "semanal", "mensal"],
+      jornada_cadencia: ["diaria", "semanal", "mensal", "quinzenal"],
       jornada_status: ["a_fazer", "em_andamento", "concluida"],
     },
   },

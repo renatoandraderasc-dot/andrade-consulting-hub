@@ -463,6 +463,13 @@
       "when": 1796057189519,
       "tag": "0065_jornada_editar_tarefa_e_nomes",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796058426561,
+      "tag": "0066_jornada_quinzenal_editar_cadencia",
+      "breakpoints": true
     }
   ]
 }

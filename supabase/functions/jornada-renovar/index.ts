@@ -12,7 +12,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // Formata "period_ref" no padrão da tabela
-function periodoRef(cad: "diaria" | "semanal" | "mensal", d = new Date()) {
+function periodoRef(cad: "diaria" | "semanal" | "quinzenal" | "mensal", d = new Date()) {
   // ajusta pra Brasília (UTC-3), sem DST
   const br = new Date(d.getTime() - 3 * 3600 * 1000);
   const y = br.getUTCFullYear();
@@ -20,6 +20,7 @@ function periodoRef(cad: "diaria" | "semanal" | "mensal", d = new Date()) {
   const day = String(br.getUTCDate()).padStart(2, "0");
 
   if (cad === "mensal") return `${y}-${m}`;
+  if (cad === "quinzenal") return `${y}-${m}-Q${br.getUTCDate() <= 15 ? 1 : 2}`;
   if (cad === "diaria") return `${y}-${m}-${day}`;
 
   // semanal — ISO week
@@ -71,7 +72,7 @@ serve(async (req) => {
     }[] = [];
 
     for (const t of templates ?? []) {
-      const ref = periodoRef(t.cadencia as "diaria" | "semanal" | "mensal");
+      const ref = periodoRef(t.cadencia as "diaria" | "semanal" | "quinzenal" | "mensal");
       const perfilStore = (t as any).jornada_perfis?.store_id ?? null;
       const escolhidas = lojasDoTemplate.get(t.id);
       for (const s of stores ?? []) {

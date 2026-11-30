@@ -1,4 +1,4 @@
-export type Cadencia = "diaria" | "semanal" | "mensal";
+export type Cadencia = "diaria" | "semanal" | "quinzenal" | "mensal";
 export type JornadaStatus = "a_fazer" | "em_andamento" | "concluida";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -62,6 +62,9 @@ export function periodoRef(cad: Cadencia, ancora: Date): string {
     const { ano, semana } = semanaISO(ancora);
     return `${ano}-W${pad(semana)}`;
   }
+  if (cad === "quinzenal") {
+    return `${ancora.getUTCFullYear()}-${pad(ancora.getUTCMonth() + 1)}-Q${ancora.getUTCDate() <= 15 ? 1 : 2}`;
+  }
   return `${ancora.getUTCFullYear()}-${pad(ancora.getUTCMonth() + 1)}`;
 }
 
@@ -78,24 +81,33 @@ export function periodoLabel(cad: Cadencia, ancora: Date): string {
     const { semana } = semanaISO(ancora);
     return `Semana ${semana} · ${fmtDiaMes(ini)}–${fmtDiaMes(fim)}`;
   }
+  if (cad === "quinzenal") {
+    return `${ancora.getUTCDate() <= 15 ? "1ª" : "2ª"} quinzena · ${MESES[ancora.getUTCMonth()]}/${ancora.getUTCFullYear()}`;
+  }
   return `${MESES[ancora.getUTCMonth()]}/${ancora.getUTCFullYear()}`;
 }
 
 export function navegar(cad: Cadencia, ancora: Date, passo: number): Date {
   if (cad === "diaria") return addDias(ancora, passo);
   if (cad === "semanal") return addDias(ancora, passo * 7);
+  if (cad === "quinzenal") {
+    const base = new Date(Date.UTC(ancora.getUTCFullYear(), ancora.getUTCMonth(), ancora.getUTCDate() <= 15 ? 8 : 23, 12));
+    return addDias(base, passo * 15);
+  }
   return addMeses(ancora, passo);
 }
 
 export const CADENCIA_LABEL: Record<Cadencia, string> = {
   diaria: "Diária",
   semanal: "Semanal",
+  quinzenal: "Quinzenal",
   mensal: "Mensal",
 };
 
 export const CADENCIA_CLASS: Record<Cadencia, string> = {
   diaria: "bg-blue-100 text-blue-800",
   semanal: "bg-amber-100 text-amber-800",
+  quinzenal: "bg-emerald-100 text-emerald-800",
   mensal: "bg-violet-100 text-violet-800",
 };
 

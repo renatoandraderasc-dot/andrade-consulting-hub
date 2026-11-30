@@ -269,7 +269,7 @@ const AdminJornada = () => {
               <select value={fCadencia} onChange={(e) => setFCadencia(e.target.value)}
                 className="rounded-md border border-border bg-secondary px-2 py-1.5 text-xs">
                 <option value="">Todas as cadências</option>
-                {(["diaria", "semanal", "mensal"] as Cadencia[]).map((c) => (
+                {(["diaria", "semanal", "quinzenal", "mensal"] as Cadencia[]).map((c) => (
                   <option key={c} value={c}>{CADENCIA_LABEL[c]}</option>
                 ))}
               </select>
@@ -409,7 +409,7 @@ const AdminJornada = () => {
                 <select value={tplEdit.cadencia}
                   onChange={(e) => setTplEdit({ ...tplEdit, cadencia: e.target.value as Cadencia })}
                   className="rounded-md border border-border bg-secondary px-2 py-2 text-sm">
-                  {(["diaria", "semanal", "mensal"] as Cadencia[]).map((c) => (
+                  {(["diaria", "semanal", "quinzenal", "mensal"] as Cadencia[]).map((c) => (
                     <option key={c} value={c}>{CADENCIA_LABEL[c]}</option>
                   ))}
                 </select>

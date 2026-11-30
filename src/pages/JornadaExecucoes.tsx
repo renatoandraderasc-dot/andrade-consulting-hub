@@ -51,7 +51,7 @@ const JornadaExecucoes = () => {
 
   const cadLabel: Cadencia = cadencia === "todas" ? "diaria" : cadencia;
   const refsPeriodo = useMemo(
-    () => [periodoRef("diaria", ancora), periodoRef("semanal", ancora), periodoRef("mensal", ancora)],
+    () => [periodoRef("diaria", ancora), periodoRef("semanal", ancora), periodoRef("quinzenal", ancora), periodoRef("mensal", ancora)],
     [ancora],
   );
 
@@ -212,7 +212,7 @@ const JornadaExecucoes = () => {
           </select>
 
           <div className="flex rounded-md border border-border overflow-hidden">
-            {(["diaria", "semanal", "mensal", "todas"] as const).map((c) => (
+            {(["diaria", "semanal", "quinzenal", "mensal", "todas"] as const).map((c) => (
               <button
                 key={c}
                 onClick={() => setCadencia(c)}

@@ -74,12 +74,12 @@ const Jornada = () => {
   const [novoItem, setNovoItem] = useState("");
   const [novaSalvando, setNovaSalvando] = useState(false);
   const [nomes, setNomes] = useState<Record<string, string>>({});
-  const [editar, setEditar] = useState<null | { id: string; titulo: string; descricao: string; rota: string }>(null);
+  const [editar, setEditar] = useState<null | { id: string; titulo: string; descricao: string; rota: string; cadencia: Cadencia }>(null);
   const [editSalvando, setEditSalvando] = useState(false);
   const [confirmar, setConfirmar] = useState<null | { titulo: string; texto: string; acao: () => void }>(null);
 
   const refsPeriodo = useMemo(
-    () => [periodoRef("diaria", ancora), periodoRef("semanal", ancora), periodoRef("mensal", ancora)],
+    () => [periodoRef("diaria", ancora), periodoRef("semanal", ancora), periodoRef("quinzenal", ancora), periodoRef("mensal", ancora)],
     [ancora],
   );
   const cadLabel: Cadencia = cadencia === "todas" ? "diaria" : cadencia;
@@ -348,13 +348,15 @@ const Jornada = () => {
     setEditSalvando(true);
     const { error } = await supabase.rpc("jornada_editar_tarefa_pessoal", {
       p_template: editar.id, p_titulo: editar.titulo, p_descricao: editar.descricao, p_rota: editar.rota,
+      p_cadencia: editar.cadencia, p_periodo: periodoRef(editar.cadencia, hojeSP()),
     });
     setEditSalvando(false);
     if (error) return toast.error("Não foi possível salvar as alterações.");
     setTemplates((l) => l.map((t) => (t.id === editar.id
-      ? { ...t, titulo: editar.titulo.trim(), descricao: editar.descricao.trim() || null, rota_hub: editar.rota || null }
+      ? { ...t, titulo: editar.titulo.trim(), descricao: editar.descricao.trim() || null, rota_hub: editar.rota || null, cadencia: editar.cadencia }
       : t)));
     setEditar(null);
+    setTick((t) => t + 1);
     toast.success("Tarefa atualizada");
   };
 
@@ -490,7 +492,7 @@ const Jornada = () => {
           </select>
 
           <div className="flex rounded-md border border-border overflow-hidden">
-            {(["diaria", "semanal", "mensal", "todas"] as const).map((c) => (
+            {(["diaria", "semanal", "quinzenal", "mensal", "todas"] as const).map((c) => (
               <button
                 key={c}
                 onClick={() => setCadencia(c)}
@@ -635,7 +637,7 @@ const Jornada = () => {
                 <div className="mt-5 flex flex-wrap gap-2">
                   {podeEditar(tpl) && tpl && (
                     <Button size="sm" variant="outline" onClick={() => setEditar({
-                      id: tpl.id, titulo: tpl.titulo, descricao: tpl.descricao || "", rota: tpl.rota_hub || "",
+                      id: tpl.id, titulo: tpl.titulo, descricao: tpl.descricao || "", rota: tpl.rota_hub || "", cadencia: tpl.cadencia,
                     })}>
                       <Pencil className="w-3.5 h-3.5 mr-1.5" /> Editar tarefa
                     </Button>
@@ -687,7 +689,7 @@ const Jornada = () => {
             <div>
               <label className="text-xs font-medium">Repetir</label>
               <div className="mt-1 flex gap-2">
-                {(["diaria", "semanal", "mensal"] as Cadencia[]).map((c) => (
+                {(["diaria", "semanal", "quinzenal", "mensal"] as Cadencia[]).map((c) => (
                   <Button key={c} type="button" size="sm" variant={novaCad === c ? "default" : "outline"}
                     onClick={() => setNovaCad(c)}>{CADENCIA_LABEL[c]}</Button>
                 ))}
@@ -748,6 +750,15 @@ const Jornada = () => {
                 <label className="text-xs font-medium">Descrição (opcional)</label>
                 <Textarea value={editar.descricao} onChange={(e) => setEditar({ ...editar, descricao: e.target.value })}
                   rows={3} className="mt-1" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Repetir</label>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {(["diaria", "semanal", "quinzenal", "mensal"] as Cadencia[]).map((c) => (
+                    <Button key={c} type="button" size="sm" variant={editar.cadencia === c ? "default" : "outline"}
+                      onClick={() => setEditar({ ...editar, cadencia: c })}>{CADENCIA_LABEL[c]}</Button>
+                  ))}
+                </div>
               </div>
               <div>
                 <label className="text-xs font-medium">Módulo para executar</label>
