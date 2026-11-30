@@ -66,7 +66,17 @@ const erroAcesso = (erro: { message?: string; code?: string } | null) =>
   /acesso restrito|administrador|permission denied|not authorized/i.test(textoErro(erro));
 
 const SugestaoMix = () => {
-  const { user, isGlobalAdmin, loading: authLoading } = useAuth();
+  const { user, isGlobalAdmin: ehAdmin, loading: authLoading } = useAuth();
+  const [liberadoModulo, setLiberadoModulo] = useState<boolean | null>(null);
+  const isGlobalAdmin = ehAdmin || liberadoModulo === true;
+  useEffect(() => {
+    if (authLoading || !user || ehAdmin) return;
+    let ativo = true;
+    supabase.rpc("mix_pode_ver", { _store_id: null as unknown as string }).then(({ data }) => {
+      if (ativo) setLiberadoModulo(data === true);
+    });
+    return () => { ativo = false; };
+  }, [user, authLoading, ehAdmin]);
   const navigate = useNavigate();
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState("");
@@ -97,13 +107,19 @@ const SugestaoMix = () => {
     }
     if (!isGlobalAdmin) return;
     let ativo = true;
-    supabase.from("stores").select("id, name").order("name").then(({ data, error }) => {
+    const consultaLojas = ehAdmin
+      ? supabase.from("stores").select("id, name").order("name")
+      : supabase.from("user_store_access").select("stores(id, name)").eq("user_id", user.id).eq("approved", true);
+    consultaLojas.then(({ data, error }) => {
       if (!ativo) return;
       if (error) {
         setErro("Não foi possível carregar a lista de lojas.");
         return;
       }
-      const lista = (data ?? []) as Store[];
+      const lista = (ehAdmin
+        ? (data ?? []) as Store[]
+        : ((data ?? []) as { stores: Store | null }[]).map((r) => r.stores).filter((x): x is Store => !!x)
+            .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
       setStores(lista);
       const salva = sessionStorage.getItem("selectedStoreId");
       const selecionada = lista.find((s) => s.id === salva) ?? lista[0];
@@ -284,7 +300,7 @@ const SugestaoMix = () => {
     salvarWorkbook(wb, `sugestao-mix-${storeName || "loja"}`);
   };
 
-  if (authLoading) {
+  if (authLoading || (!ehAdmin && user && liberadoModulo === null)) {
     return <div className="min-h-screen bg-background flex items-center justify-center"><Skeleton className="h-8 w-56" /></div>;
   }
 

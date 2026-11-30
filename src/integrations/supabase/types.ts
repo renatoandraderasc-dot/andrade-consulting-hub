@@ -5726,6 +5726,7 @@ export type Database = {
         }[]
       }
       mix_ean: { Args: { v: string }; Returns: string }
+      mix_pode_ver: { Args: { _store_id: string }; Returns: boolean }
       mix_sugestoes: {
         Args: { p_presenca_min?: number; p_store_id: string; p_top?: number }
         Returns: {

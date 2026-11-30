@@ -442,6 +442,13 @@
       "when": 1796044395530,
       "tag": "0062_gestao_cientes_user_nome",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796055360776,
+      "tag": "0063_sugestao_mix_acesso_modulo",
+      "breakpoints": true
     }
   ]
 }

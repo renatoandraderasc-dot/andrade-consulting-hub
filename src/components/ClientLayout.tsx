@@ -58,7 +58,7 @@ const navGroups: NavGroup[] = [
       { key: "painel_comparativo", path: "/painel-comparativo", label: "Comparativo", icon: TrendingUp },
       { key: "comparativo_produtos", path: "/comparativo-produtos", label: "Comparativo por Produto", icon: GitCompare },
       { key: "capilaridade_mix", path: "/capilaridade-mix", label: "Capilaridade de Mix", icon: Layers },
-      { key: "sugestao_mix", path: "/sugestao-mix", label: "Sugestão de Mix", icon: Lightbulb, globalAdmin: true },
+      { key: "sugestao_mix", path: "/sugestao-mix", label: "Sugestão de Mix", icon: Lightbulb },
     ],
   },
   {
@@ -197,6 +197,7 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
     "controladoria_dados_vr", "controladoria_classificacao_vr",
   ];
   const canSee = (key: string) => {
+    if (key === "sugestao_mix") return isGlobalAdmin || !!allowedModules?.has(key);
     if (isAdmin || allowedModules === null || allowedModules.size === 0 || allowedModules.has(key)) return true;
     if (key === "gestao_produtos") return allowedModules.has("pic") || allowedModules.has("pic_percentual");
     // Controladoria aparece no menu se o usuário tiver qualquer aba liberada.
