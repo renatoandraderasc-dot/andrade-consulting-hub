@@ -178,6 +178,11 @@ const SugestaoMix = () => {
     () => agruparSugestoes(filtradas).map(([categoria, itens]) => [categoria, ordenarSugestoes(itens, sort.key, sort.dir)] as [string, MixSugestao[]]),
     [filtradas, sort],
   );
+  const contagemCategorias = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of linhas ?? []) m.set(l.categoria, (m.get(l.categoria) ?? 0) + 1);
+    return m;
+  }, [linhas]);
   const dataBase = useMemo(() => dataBaseMaisRecente(baseResumo ?? []), [baseResumo]);
   const lojaNaBase = baseResumo?.some((b) => b.store_id === storeId) ?? true;
   const quantidadeLojasBase = useMemo(() => {
@@ -373,6 +378,7 @@ const SugestaoMix = () => {
                       <label key={categoria} className="flex items-center gap-2 rounded px-2 py-2 text-xs hover:bg-muted/50 cursor-pointer">
                         <Checkbox checked={categorias.includes(categoria)} onCheckedChange={() => alternarCategoria(categoria)} />
                         <span className="flex-1">{categoria}</span>
+                        <span className="text-muted-foreground tabular-nums">{contagemCategorias.get(categoria) ?? 0}</span>
                         {categorias.includes(categoria) && <Check className="h-3 w-3 text-primary" />}
                       </label>
                     ))}
@@ -533,12 +539,27 @@ const SugestaoMix = () => {
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot className="bg-muted/30 font-semibold border-t-2 border-border">
+                      <tr>
+                        <td className="px-3 py-2" colSpan={5}>Subtotal {categoria} — {itens.length} {itens.length === 1 ? "produto" : "produtos"}</td>
+                        <td className="px-3 py-2" colSpan={3}></td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">{brl.format(itens.reduce((t, l) => t + l.venda_mes_loja, 0))}</td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">{numero(itens.reduce((t, l) => t + l.unid_mes_loja, 0))}</td>
+                        <td className="px-3 py-2" colSpan={3}></td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               </CollapsibleContent>
             </Card>
           </Collapsible>
         ))}
+        {grupos.length > 1 && (
+          <Card className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold bg-muted/30">
+            <span>Total filtrado — {grupos.length} categorias, {numero(totais.total, 0)} produtos</span>
+            <span className="tabular-nums">Venda/mês: {brl.format(totais.vendaPotencial)}</span>
+          </Card>
+        )}
 
         <Collapsible open={baseAberta} onOpenChange={setBaseAberta}>
           <Card className="overflow-hidden">
