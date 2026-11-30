@@ -138,7 +138,7 @@ Deno.serve(async (req) => {
           cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
         }
       }
-      const soma = (dias: string[], k: string) => dias.reduce((s, x) => s + (cv.get(x) || []).reduce((t, l) => t + num(l[k]), 0), 0);
+      const soma = (dias: string[], k: string) => dias.reduce((s, x) => s + (cv.get(x) || []).reduce((t, l) => t + num(l[k] ?? l[k + "s"] ?? l["valor_" + k] ?? l["total_" + k + "s"]), 0), 0);
       const todos = [...cv.keys()];
       const { data: met } = await db.from("store_daily_metrics").select("date,meta_vendas,realizado_vendas").eq("store_id", store).eq("department", "LOJA").gte("date", inicioMes).lte("date", addDias(inicioMes, 31));
       const doMes = (met || []).filter((m) => m.date.slice(0, 7) === dia.slice(0, 7));
