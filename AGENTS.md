@@ -39,3 +39,4 @@ PIC TV weather uses browser-authorized location with Open-Meteo and degrades ind
 - Purchase history totals use displayed rows and weighted ratios via comprasHistorico; filters and monthly excesses stay consistent.
 
 - Mix: admin or sugestao_mix module+store (mix_pode_ver).
+- Jornada personal tasks are edited only through jornada_editar_tarefa_pessoal (creator or global admin); card names come from jornada_nomes_usuarios because profiles RLS hides other users.

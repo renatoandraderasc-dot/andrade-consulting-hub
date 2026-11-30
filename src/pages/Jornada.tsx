@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAutoRefresh } from "@/hooks/useSaasConfig";
 import { toast } from "sonner";
 import {
-  ChevronLeft, ChevronRight, RefreshCw, ExternalLink, Plus, Trash2, CheckCheck, UserCheck,
+  ChevronLeft, ChevronRight, RefreshCw, ExternalLink, Plus, Trash2, CheckCheck, UserCheck, Pencil, User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +29,7 @@ import {
 interface Perfil { id: string; chave: string; nome: string; cor: string; ativo: boolean; store_id: string | null }
 interface Template {
   id: string; titulo: string; descricao: string | null; cadencia: Cadencia;
-  rota_hub: string | null; ordem: number; perfil_id: string; ativo: boolean;
+  rota_hub: string | null; ordem: number; perfil_id: string; ativo: boolean; criado_por?: string | null;
 }
 interface Exec {
   id: string; template_id: string; store_id: string; periodo_ref: string;
@@ -73,6 +73,9 @@ const Jornada = () => {
   const [novaRota, setNovaRota] = useState("");
   const [novoItem, setNovoItem] = useState("");
   const [novaSalvando, setNovaSalvando] = useState(false);
+  const [nomes, setNomes] = useState<Record<string, string>>({});
+  const [editar, setEditar] = useState<null | { id: string; titulo: string; descricao: string; rota: string }>(null);
+  const [editSalvando, setEditSalvando] = useState(false);
   const [confirmar, setConfirmar] = useState<null | { titulo: string; texto: string; acao: () => void }>(null);
 
   const refsPeriodo = useMemo(
@@ -87,7 +90,7 @@ const Jornada = () => {
     (async () => {
       const [{ data: p }, { data: t }, { data: mp }] = await Promise.all([
         supabase.from("jornada_perfis").select("id,chave,nome,cor,ativo,store_id").eq("ativo", true).order("ordem"),
-        supabase.from("jornada_templates").select("id,titulo,descricao,cadencia,rota_hub,ordem,perfil_id,ativo").eq("ativo", true).order("ordem"),
+        supabase.from("jornada_templates").select("id,titulo,descricao,cadencia,rota_hub,ordem,perfil_id,ativo,criado_por").eq("ativo", true).order("ordem"),
         supabase.from("jornada_perfil_usuario").select("perfil_id").eq("user_id", user.id),
       ]);
       setPerfis((p || []) as Perfil[]);
@@ -126,6 +129,13 @@ const Jornada = () => {
       .in("periodo_ref", refsPeriodo);
     const lista = (data || []) as Exec[];
     setExecs(lista);
+    const resp = [...new Set(lista.map((e) => e.responsavel).filter(Boolean))] as string[];
+    if (resp.length) {
+      const { data: ns } = await supabase.rpc("jornada_nomes_usuarios", { p_store: loja, p_ids: resp });
+      const m: Record<string, string> = {};
+      (ns || []).forEach((n: { user_id: string; nome: string }) => { m[n.user_id] = n.nome; });
+      setNomes((a) => ({ ...a, ...m }));
+    }
 
     const ids = lista.map((e) => e.id);
     const mapa: Record<string, { total: number; feitos: number }> = {};
@@ -318,12 +328,34 @@ const Jornada = () => {
     }
     setNovaSalvando(false);
     const { data: tpl } = await supabase.from("jornada_templates")
-      .select("id,titulo,descricao,cadencia,rota_hub,ordem,perfil_id,ativo").eq("id", tplId as string).maybeSingle();
+      .select("id,titulo,descricao,cadencia,rota_hub,ordem,perfil_id,ativo,criado_por").eq("id", tplId as string).maybeSingle();
     if (tpl) setTemplates((l) => [...l, tpl as Template]);
     setNovaOpen(false); setNovaTitulo(""); setNovaItens(""); setNovaObs(""); setNovaRota(""); setNovaCad("diaria");
     setAncora(hojeSP());
     setTick((t) => t + 1);
     toast.success("Tarefa criada só para você nesta loja");
+  };
+
+  const podeEditar = (t?: Template) => !!t && !!user && (isGlobalAdmin || t.criado_por === user.id);
+  const primeiroNome = (id: string | null) => {
+    if (!id) return "";
+    const n = nomes[id] || (id === user?.id ? (user?.user_metadata?.full_name || user?.email || "Você") : "");
+    return n;
+  };
+
+  const salvarEdicao = async () => {
+    if (!editar || !editar.titulo.trim()) return;
+    setEditSalvando(true);
+    const { error } = await supabase.rpc("jornada_editar_tarefa_pessoal", {
+      p_template: editar.id, p_titulo: editar.titulo, p_descricao: editar.descricao, p_rota: editar.rota,
+    });
+    setEditSalvando(false);
+    if (error) return toast.error("Não foi possível salvar as alterações.");
+    setTemplates((l) => l.map((t) => (t.id === editar.id
+      ? { ...t, titulo: editar.titulo.trim(), descricao: editar.descricao.trim() || null, rota_hub: editar.rota || null }
+      : t)));
+    setEditar(null);
+    toast.success("Tarefa atualizada");
   };
 
   const adicionarItem = async () => {
@@ -377,6 +409,11 @@ const Jornada = () => {
             </span>
           )}
           {c.exec.avulsa && <Badge variant="outline" className="text-[11px]">Avulsa</Badge>}
+          {c.exec.responsavel && primeiroNome(c.exec.responsavel) && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-secondary text-foreground">
+              <User className="w-3 h-3" /> {primeiroNome(c.exec.responsavel)}
+            </span>
+          )}
         </div>
         <div className="mt-2.5">
           <div className="flex justify-between text-[11px] text-muted-foreground mb-1">
@@ -554,6 +591,11 @@ const Jornada = () => {
                     </span>
                   )}
                   {aberta.avulsa && <Badge variant="outline" className="text-[11px]">Avulsa</Badge>}
+                  {aberta.responsavel && primeiroNome(aberta.responsavel) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-secondary text-foreground">
+                      <User className="w-3 h-3" /> {primeiroNome(aberta.responsavel)}
+                    </span>
+                  )}
                 </div>
 
                 {tpl?.rota_hub && (
@@ -591,6 +633,13 @@ const Jornada = () => {
                 </div>
 
                 <div className="mt-5 flex flex-wrap gap-2">
+                  {podeEditar(tpl) && tpl && (
+                    <Button size="sm" variant="outline" onClick={() => setEditar({
+                      id: tpl.id, titulo: tpl.titulo, descricao: tpl.descricao || "", rota: tpl.rota_hub || "",
+                    })}>
+                      <Pencil className="w-3.5 h-3.5 mr-1.5" /> Editar tarefa
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" onClick={assumir}>
                     <UserCheck className="w-3.5 h-3.5 mr-1.5" /> Assumir card
                   </Button>
@@ -679,6 +728,51 @@ const Jornada = () => {
             <Button variant="outline" onClick={() => setNovaOpen(false)}>Cancelar</Button>
             <Button onClick={criarTarefa} disabled={!novaTitulo.trim() || novaSalvando}>
               {novaSalvando ? "Salvando…" : "Criar tarefa"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Editar tarefa */}
+      <Dialog open={!!editar} onOpenChange={(o) => !o && setEditar(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Editar tarefa</DialogTitle></DialogHeader>
+          {editar && (
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-medium">Título</label>
+                <input value={editar.titulo} onChange={(e) => setEditar({ ...editar, titulo: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-border bg-secondary px-2 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Descrição (opcional)</label>
+                <Textarea value={editar.descricao} onChange={(e) => setEditar({ ...editar, descricao: e.target.value })}
+                  rows={3} className="mt-1" />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Módulo para executar</label>
+                <select value={editar.rota} onChange={(e) => setEditar({ ...editar, rota: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-border bg-secondary px-2 py-2 text-sm">
+                  <option value="">Sem link</option>
+                  {editar.rota && !navGroups.some((g) => g.items.some((i) => i.path === editar.rota)) && (
+                    <option value={editar.rota}>{editar.rota}</option>
+                  )}
+                  {navGroups.filter((g) => !g.globalAdmin).map((g) => (
+                    <optgroup key={g.id} label={g.label}>
+                      {g.items.filter((i) => !i.path.startsWith("/admin")).map((i) => (
+                        <option key={i.path} value={i.path}>{i.label}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              <p className="text-xs text-muted-foreground">O checklist e as observações são editados direto no card.</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditar(null)}>Cancelar</Button>
+            <Button onClick={salvarEdicao} disabled={!editar?.titulo.trim() || editSalvando}>
+              {editSalvando ? "Salvando…" : "Salvar"}
             </Button>
           </DialogFooter>
         </DialogContent>

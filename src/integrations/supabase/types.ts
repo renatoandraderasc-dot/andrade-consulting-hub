@@ -5706,6 +5706,22 @@ export type Database = {
         Args: { p_rota: string; p_template: string }
         Returns: undefined
       }
+      jornada_editar_tarefa_pessoal: {
+        Args: {
+          p_descricao: string
+          p_rota: string
+          p_template: string
+          p_titulo: string
+        }
+        Returns: undefined
+      }
+      jornada_nomes_usuarios: {
+        Args: { p_ids: string[]; p_store: string }
+        Returns: {
+          nome: string
+          user_id: string
+        }[]
+      }
       jornada_ressincronizar_checklist: {
         Args: { p_template_id: string }
         Returns: number

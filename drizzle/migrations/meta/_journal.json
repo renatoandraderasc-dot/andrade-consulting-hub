@@ -456,6 +456,13 @@
       "when": 1796055910255,
       "tag": "0064_jornada_tarefa_pessoal_rota",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796057189519,
+      "tag": "0065_jornada_editar_tarefa_e_nomes",
+      "breakpoints": true
     }
   ]
 }
