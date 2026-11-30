@@ -185,17 +185,17 @@ Deno.serve(async (req) => {
       textos.set(store, b);
       return b;
     };
-    let n = 0;
+    let n = 0; let motivo = contato_id && !alvo.length ? "Contato inativo, sem loja ou sem itens marcados." : "";
     for (const c of alvo) {
       const b = await blocos(c.store_id!);
-      if (b.__sem_venda) continue; // sem venda registrada no dia anterior: não envia
+      if (b.__sem_venda) { motivo = `Não há venda registrada no Hub para ${dataBR(dia)} nesta loja; o resumo não é enviado sem venda.`; continue; } // sem venda registrada no dia anterior: não envia
       const msg = [`📊 *Resumo de ${dataBR(dia)} — ${await lojaNome(c.store_id!)}*`, ...ITENS.filter((i) => c.status_itens.includes(i)).map((i) => b[i])].join("\n\n");
       const chave = `diario:${dia}:${c.id}`;
       if (!(await registrar(chave, "diario", c.id, msg, !!contato_id))) continue;
-      try { await enviarTexto(c.telefone, msg); n++; } catch (e) { await db.from("whatsapp_status_envios").update({ status: "erro", erro: String((e as Error).message) }).eq("chave", chave); }
+      try { await enviarTexto(c.telefone, msg); n++; } catch (e) { motivo = `Falha no WhatsApp: ${(e as Error).message}`; await db.from("whatsapp_status_envios").update({ status: "erro", erro: String((e as Error).message) }).eq("chave", chave); }
       await sleep(2000 + Math.random() * 2000);
     }
-    return json({ ok: true, dia, enviados: n });
+    return json({ ok: true, dia, enviados: n, motivo });
   } catch (e) {
     console.error(e);
     return json({ error: String((e as Error).message) }, 500);

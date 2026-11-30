@@ -66,7 +66,7 @@ export default function StatusDiarioTab({ lojas }: { lojas: LojaSimples[] }) {
     const { data, error } = await supabase.functions.invoke("whatsapp-status", { body: { modo: "diario", contato_id: c.id } });
     setTestando(null);
     if (error || data?.error) return toast.error(String(data?.error || error?.message));
-    toast.success(data.enviados ? `Resumo de ${data.dia} enviado para ${c.nome}` : "Nada enviado: marque ao menos um item");
+    data.enviados ? toast.success(`Resumo de ${data.dia} enviado para ${c.nome}`) : toast.error(`Nada enviado: ${data.motivo || "marque ao menos um item"}`);
   };
   const addProduto = async () => {
     const codigo = Number(novo.codigo);
