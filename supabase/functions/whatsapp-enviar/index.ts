@@ -1,6 +1,7 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
+import { validarGrupo } from "../_shared/whatsappGrupo.ts";
 const destino = (t: string) => { const v = String(t || "").trim().replace(/\s+/g, ""); if (/@g\.us$/i.test(v)) return v.replace(/@g\.us$/i, "-group"); if (/-group$/i.test(v)) return v; return v.replace(/\D/g, ""); };
 
 const Body = z.object({ campanha_id: z.string().uuid(), teste_telefone: z.string().optional() });
@@ -47,6 +48,7 @@ Deno.serve(async (req) => {
       return out;
     };
     const enviar = async (phone: string, prints: string[] = []) => {
+      await validarGrupo(canal, secret, destino(phone));
       const chamadas: unknown[] = [];
       prints.forEach((img) => chamadas.push({ recipient: { identifier: destino(phone) }, content: { type: "IMAGE", attachments: [{ url: img }] } }));
       imagens.forEach((img, i) => chamadas.push({ recipient: { identifier: destino(phone) }, content: { type: "IMAGE", attachments: [{ url: img, ...(i === 0 && imagens.length === 1 && camp.mensagem ? { caption: camp.mensagem } : {}) }] } }));
