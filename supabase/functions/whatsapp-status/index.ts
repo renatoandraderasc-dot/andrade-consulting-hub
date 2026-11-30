@@ -138,12 +138,15 @@ Deno.serve(async (req) => {
           cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
         }
       }
-      const soma = (dias: string[], k: string) => dias.reduce((s, x) => s + (cv.get(x) || []).reduce((t, l) => t + num(l[k] ?? l[k + "s"] ?? l["valor_" + k] ?? l["total_" + k + "s"]), 0), 0);
+      const soma = (dias: string[], k: string) => dias.reduce((s, x) => s + (cv.get(x) || []).reduce((t, l) => t + num(l[k] ?? l[k + "s"] ?? l["total_" + k] ?? l["total_" + k + "s"] ?? l["valor_" + k] ?? l["valor_" + k + "s"]), 0), 0);
       const todos = [...cv.keys()];
       const { data: met } = await db.from("store_daily_metrics").select("date,meta_vendas,realizado_vendas").eq("store_id", store).eq("department", "LOJA").gte("date", inicioMes).lte("date", addDias(inicioMes, 31));
       const doMes = (met || []).filter((m) => m.date.slice(0, 7) === dia.slice(0, 7));
       // Realizado do dia: métrica salva ou, se zerada, a venda do Compras × Vendas.
-      const realDe = (x: string) => { const r = num(doMes.find((m) => m.date === x)?.realizado_vendas); return r > 0 ? r : soma([x], "venda"); };
+      const rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
+      // Garantia extra: venda do dia somada pelos produtos, quando o Compras × Vendas não traz o valor.
+      const vendaRk = (rk || []).reduce((t, l) => t + num(l.vendas ?? l.venda ?? l.total_venda ?? l.valor_venda), 0);
+      const realDe = (x: string) => { const r = num(doMes.find((m) => m.date === x)?.realizado_vendas); if (r > 0) return r; const v = soma([x], "venda"); return v > 0 ? v : x === dia ? vendaRk : 0; };
       const metaDe = (x: string) => num(doMes.find((m) => m.date === x)?.meta_vendas);
       const comVenda = diasDoMes.filter((x) => realDe(x) > 0);
       b.__sem_venda = realDe(dia) > 0 ? "" : "1";
@@ -165,7 +168,6 @@ Deno.serve(async (req) => {
       b.compras_vendas = cv.has(dia) && vDia > 0
         ? `⚖️ *Compras × Vendas do dia*\nCompras ${brl(cDia)} × Vendas ${brl(vDia)} = ${pct(cDia / vDia)}`
         : "Compras × Vendas: dados do dia ainda não salvos no Hub.";
-      const rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
       if (rk) {
         const neg = margemNegativa(rk);
         b.margem_negativa = neg.length
