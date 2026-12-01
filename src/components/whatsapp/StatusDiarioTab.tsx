@@ -12,6 +12,7 @@ import type { LojaSimples } from "@/lib/lojasPermitidas";
 export const ITENS_STATUS = [
   { id: "meta_dia", nome: "Bateu a meta do dia" },
   { id: "meta_mes", nome: "Meta do mês" },
+  { id: "pic", nome: "Status do PIC por departamento" },
   { id: "compras", nome: "Compras dia/semana/mês" },
   { id: "compras_vendas", nome: "Compras × Vendas do dia" },
   { id: "margem_negativa", nome: "Vendidos com prejuízo" },

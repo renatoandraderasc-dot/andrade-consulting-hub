@@ -5,6 +5,7 @@ import { carregarConfigLoja } from "../_shared/consultaLoja.ts";
 import { consultarComCache } from "../_shared/cacheRelatorio.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
+import { canonDept, dataDe, realizadoPic, statusPic, textoPic, type MetaDia } from "./pic.ts";
 import { brl, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar } from "./resumo.ts";
 
 const Body = z.object({
@@ -13,10 +14,12 @@ const Body = z.object({
   contato_id: z.string().uuid().optional(), // envio de teste para um contato
   store_id: z.string().uuid().optional(),
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  previa: z.boolean().optional(), // com contato_id: devolve o texto sem enviar
+  itens: z.array(z.string()).max(20).optional(), // só na prévia: itens no lugar dos marcados no contato
 });
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const ITENS = ["meta_dia", "meta_mes", "compras", "compras_vendas", "margem_negativa", "nao_vendidos"] as const;
+const ITENS = ["meta_dia", "meta_mes", "pic", "compras", "compras_vendas", "margem_negativa", "nao_vendidos"] as const;
 
 const ontemSP = () => { const d = new Date(Date.now() - 3 * 3600e3 - 86400e3); return d.toISOString().slice(0, 10); };
 const addDias = (s: string, n: number) => { const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -122,8 +125,45 @@ Deno.serve(async (req) => {
     let q = db.from("whatsapp_contatos").select("id,telefone,store_id,status_itens").eq("ativo", true).not("store_id", "is", null);
     if (contato_id) q = q.eq("id", contato_id);
     const { data: contatos } = await q;
+    if (p.data.previa && p.data.itens) for (const c of contatos || []) c.status_itens = p.data.itens;
     const alvo = (contatos || []).filter((c) => (c.status_itens || []).length);
     const textos = new Map<string, Record<string, string>>();
+    const fimMes = addDias(addDias(inicioMes, 31).slice(0, 8) + "01", -1);
+    // Leitura mais recente salva no Hub do início do mês até `dia` (ou até o último dia salvo antes dele).
+    const doMesSalvo = async (store: string, relatorio: string) => {
+      const { data } = await db.from("relatorio_cache").select("dados,fim").eq("store_id", store).eq("relatorio", relatorio).eq("params->>inicio", inicioMes).gte("fim", inicioMes).lte("fim", dia).gt("linhas", 0).order("fim", { ascending: false }).order("atualizado_em", { ascending: false }).limit(1);
+      return { fim: String(data?.[0]?.fim ?? ""), ls: linhas(data?.[0]?.dados) };
+    };
+    // Status do PIC: mesmos departamentos e índices da tela PIC da loja, só com dados salvos no Hub.
+    const blocoPic = async (store: string) => {
+      const [porDia, porPeriodo, cfg, mapas, mm] = await Promise.all([
+        doMesSalvo(store, "vendas_secao_dia"), doMesSalvo(store, "vendas_secao_periodo"),
+        db.from("site_content").select("id,data").in("id", ["pic_departments", "pic_kpis"]),
+        db.from("vr_secao_departamento").select("secao_vr,department").eq("store_id", store),
+        db.from("meta_mix").select("department,meta_mix").eq("store_id", store).eq("ano", Number(dia.slice(0, 4))).eq("mes", Number(dia.slice(5, 7))),
+      ]);
+      // Prefere o relatório com venda por dia; depois o mais atualizado; por último o total por departamento.
+      const datado = (x: { ls: Record<string, unknown>[] }) => x.ls.length > 0 && x.ls.every((l) => dataDe(l));
+      let venda = [porDia, porPeriodo].filter((x) => x.ls.length).sort((a, b) => Number(datado(b)) - Number(datado(a)) || (a.fim < b.fim ? 1 : -1))[0];
+      if (!venda) venda = await doMesSalvo(store, "kpis_pic_periodo");
+      if (!venda.ls.length) return "🏁 Status do PIC: vendas por departamento do mês ainda não salvas no Hub.";
+      const [mix, kpi] = await Promise.all([doMesSalvo(store, "mix_positivacao_periodo"), doMesSalvo(store, "kpis_periodo")]);
+      const metas: MetaDia[] = [];
+      for (let de = 0; ; de += 1000) {
+        const { data } = await db.from("store_daily_metrics").select("date,department,meta_vendas,meta_lucro,meta_volume,meta_mix").eq("store_id", store).gte("date", inicioMes).lte("date", fimMes).order("date").order("department").range(de, de + 999);
+        metas.push(...((data || []) as MetaDia[]));
+        if ((data || []).length < 1000) break;
+      }
+      const lista = (id: string) => { const v = ((cfg.data || []).find((x) => x.id === id)?.data as Record<string, unknown> | null)?.[store]; return Array.isArray(v) && v.length ? v.map(String) : null; };
+      const chave = (x: unknown) => String(x ?? "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+      const s = statusPic({
+        visiveis: lista("pic_departments"), kpis: lista("pic_kpis"), metas, dia,
+        metaMix: Object.fromEntries((mm.data || []).map((m) => [canonDept(m.department), num(m.meta_mix)])),
+        real: realizadoPic(venda.ls, mix.fim === venda.fim ? mix.ls : [], Object.fromEntries((mapas.data || []).map((m) => [chave(m.secao_vr), m.department]))),
+        totalLoja: kpi.fim === venda.fim ? num(ler(kpi.ls[0] || {}, ["faturamento", "total_vendido", "vendas"])) : 0,
+      });
+      return textoPic(s, dia);
+    };
     const blocos = async (store: string) => {
       if (textos.has(store)) return textos.get(store)!;
       const b: Record<string, string> = {};
@@ -190,6 +230,9 @@ Deno.serve(async (req) => {
       } else {
         b.margem_negativa = b.nao_vendidos = "Vendas por produto do dia ainda não salvas no Hub.";
       }
+      if (alvo.some((c) => c.store_id === store && c.status_itens.includes("pic"))) {
+        try { b.pic = await blocoPic(store); } catch (e) { console.error("pic", store, e); b.pic = "🏁 Status do PIC: não foi possível ler os dados salvos."; }
+      }
       textos.set(store, b);
       return b;
     };
@@ -198,6 +241,7 @@ Deno.serve(async (req) => {
       const b = await blocos(c.store_id!);
       if (b.__sem_venda) { motivo = `Não há venda registrada no Hub para ${dataBR(dia)} nesta loja; o resumo não é enviado sem venda.`; continue; } // sem venda registrada no dia anterior: não envia
       const msg = [`📊 *Resumo de ${dataBR(dia)} — ${await lojaNome(c.store_id!)}*`, ...ITENS.filter((i) => c.status_itens.includes(i)).map((i) => b[i])].join("\n\n");
+      if (p.data.previa && contato_id) return json({ ok: true, dia, enviados: 0, previa: msg });
       const chave = `diario:${dia}:${c.id}`;
       if (!(await registrar(chave, "diario", c.id, msg, !!contato_id))) continue;
       try { await enviarTexto(c.telefone, msg); n++; } catch (e) { motivo = `Falha no WhatsApp: ${(e as Error).message}`; await db.from("whatsapp_status_envios").update({ status: "erro", erro: String((e as Error).message) }).eq("chave", chave); }

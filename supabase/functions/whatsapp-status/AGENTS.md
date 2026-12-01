@@ -1,0 +1,2 @@
+- WhatsApp status messages are composed server-side by the whatsapp-status function from saved Hub data only (never ERP calls), deduplicated in whatsapp_status_envios; note-entry alerts fire from recebimento sincronizar without affecting the entry.
+- WhatsApp PIC status is computed in pic.ts, a port of the PIC screen's department matching (canonDept, section map, PIC department/KPI config) reading saved Hub month snapshots only; edge functions cannot import src, so keep both in step.
