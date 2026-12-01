@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { APP_MODULES } from "@/lib/modules";
-import { moduleAccessChanges, selectedModules, sameSelection } from "@/lib/userAccessEdit";
+import { moduleAccessChanges, picUserSelection, sameSelection } from "@/lib/userAccessEdit";
+import PicUserDisplaySelect from "@/components/PicUserDisplaySelect";
 
 // Departamentos que podem ser liberados individualmente (vazio = ve todos)
 const DEPARTAMENTOS = [
@@ -223,11 +224,11 @@ const CreateUserDialog = ({ stores, onClose, onCreated, call }: any) => {
   const [papel, setPapel] = useState<"user" | "supervisor" | "admin">("user");
   const [storeIds, setStoreIds] = useState<string[]>([]);
   const [deps, setDeps] = useState<string[]>([]);
-  const [modules, setModules] = useState<string[]>(APP_MODULES.filter(m => !m.key.startsWith("admin_") && m.key !== "vtex_collector" && m.key !== "websac_sync").map(m => m.key));
+  const [modules, setModules] = useState<string[]>(APP_MODULES.filter(m => !m.key.startsWith("admin_") && m.key !== "vtex_collector" && m.key !== "websac_sync" && m.key !== "pic_percentual").map(m => m.key));
   const [saving, setSaving] = useState(false);
   const [buscaMod, setBuscaMod] = useState("");
   const modulosFiltrados = APP_MODULES.filter((m) =>
-    m.label.toLowerCase().includes(buscaMod.trim().toLowerCase()));
+    m.key !== "pic_percentual" && m.label.toLowerCase().includes(buscaMod.trim().toLowerCase()));
 
   const submit = async () => {
     if (!email || !password) { toast({ title: "Preencha email e senha", variant: "destructive" }); return; }
@@ -296,6 +297,8 @@ const CreateUserDialog = ({ stores, onClose, onCreated, call }: any) => {
             </div>
           </div>
 
+          <PicUserDisplaySelect modules={modules} onChange={setModules} />
+
           <div>
             <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
               <p className="font-body text-sm font-semibold flex items-center gap-2"><KeySquare className="w-4 h-4" /> Módulos visíveis</p>
@@ -352,10 +355,10 @@ const EditUserDialog = ({ user, stores, onClose, onSaved, call }: any) => {
   const [papel, setPapel] = useState<"user" | "supervisor" | "admin">(papelAtual);
   const [blocked, setBlocked] = useState(!!user.profile?.blocked);
   const [storeIds, setStoreIds] = useState<string[]>(user.stores.filter((s: any) => s.approved).map((s: any) => s.store_id));
-  const [moduleKeys, setModuleKeys] = useState<string[]>(selectedModules(user.modules, APP_MODULES.map(m => m.key)));
+  const [moduleKeys, setModuleKeys] = useState<string[]>(picUserSelection(user.modules, APP_MODULES.map(m => m.key)));
   const [buscaMod, setBuscaMod] = useState("");
   const modulosFiltrados = APP_MODULES.filter((m) =>
-    m.label.toLowerCase().includes(buscaMod.trim().toLowerCase()));
+    m.key !== "pic_percentual" && m.label.toLowerCase().includes(buscaMod.trim().toLowerCase()));
   const [depKeys, setDepKeys] = useState<string[]>(user.departments || []);
   const [saving, setSaving] = useState(false);
 
@@ -465,6 +468,8 @@ const EditUserDialog = ({ user, stores, onClose, onSaved, call }: any) => {
             </div>
           </div>
 
+          <PicUserDisplaySelect modules={moduleKeys} onChange={setModuleKeys} />
+
           <div>
             <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
               <p className="font-body text-sm font-semibold flex items-center gap-2"><KeySquare className="w-4 h-4" /> Módulos visíveis</p>
@@ -476,7 +481,7 @@ const EditUserDialog = ({ user, stores, onClose, onSaved, call }: any) => {
                 Perfil PIC VISUALIZADOR
               </button>
             </div>
-            <p className="text-xs text-muted-foreground font-body mb-2">Marque o que esse usuário pode acessar. Admin enxerga tudo independente desta lista. "PIC: somente %" oculta valores em R$ no PIC (análise por produto e volume continuam liberadas).</p>
+            <p className="text-xs text-muted-foreground font-body mb-2">Marque o que esse usuário pode acessar. Admin enxerga tudo independente desta lista.</p>
             <Input
               value={buscaMod}
               onChange={(e) => setBuscaMod(e.target.value)}

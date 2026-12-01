@@ -1,8 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { selectedModules, moduleAccessChanges } from "./userAccessEdit";
+import { selectedModules, moduleAccessChanges, picUserSelection, setPicValues } from "./userAccessEdit";
 import { readAllPages } from "../../supabase/functions/admin-users/access";
 
 describe("Preservação das telas autorizadas", () => {
+  it("ocultar valores no PIC altera somente a restrição de percentuais do usuário", () => {
+    const rows = [{ module: "pic", allowed: true }, { module: "dashboard", allowed: true }];
+    const selected = setPicValues(picUserSelection(rows, ["pic", "dashboard", "pic_percentual"]), false);
+    expect(moduleAccessChanges(rows, selected, ["pic", "dashboard", "pic_percentual"])).toEqual([{ module: "pic_percentual", allowed: true }]);
+  });
+  it("mostrar valores remove somente a restrição de percentuais", () => {
+    const rows = [{ module: "pic", allowed: true }, { module: "pic_percentual", allowed: true }, { module: "dashboard", allowed: false }];
+    const selected = setPicValues(picUserSelection(rows, ["pic", "dashboard", "pic_percentual"]), true);
+    expect(moduleAccessChanges(rows, selected, ["pic", "dashboard", "pic_percentual"])).toEqual([{ module: "pic_percentual", allowed: false }]);
+  });
+  it("usuário sem restrição salva não recebe perfil percentual ao abrir o formulário", () => {
+    expect(picUserSelection([], ["pic", "dashboard", "pic_percentual"])).toEqual(["pic", "dashboard"]);
+    expect(moduleAccessChanges([], picUserSelection([], ["pic", "dashboard", "pic_percentual"]), ["pic", "dashboard", "pic_percentual"])).toEqual([]);
+  });
   const catalog = ["dashboard", "escala", "pic"];
   const rows = [{ module: "escala", allowed: true }, { module: "pic", allowed: false }, { module: "legacy", allowed: true }];
 
