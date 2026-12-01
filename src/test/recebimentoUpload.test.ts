@@ -87,6 +87,19 @@ describe('recebimento com XML enviado ao Hub (loja sem caixa de NF-e)', () => {
     expect(exports.fatorXml({ qCom: 2, qTrib: 18.5, uCom: 'CX', uTrib: 'KG' })).toBe(1);
     expect(exports.fatorXml({ qCom: 5, qTrib: 5, uCom: 'UN', uTrib: 'UN' })).toBe(1);
   });
+  it('usa o código do fornecedor como código de barras quando a nota vem SEM GTIN', async () => {
+    const { exports } = harness({ config: visual, relatorios: rels });
+    expect(exports.eanDoCodigoFornecedor('7891097101892')).toBe('7891097101892');
+    expect(exports.eanDoCodigoFornecedor('17891097000710')).toBe('7891097000713');
+    expect(exports.eanDoCodigoFornecedor('7891097101893')).toBe('');
+    expect(exports.eanDoCodigoFornecedor('A10')).toBe('');
+    expect(exports.eanDoCodigoFornecedor('328')).toBe('');
+    const x = xml(chave()).replace('<cProd>B20</cProd>', '<cProd>17891097000710</cProd>');
+    const h = harness({ config: visual, relatorios: { ...rels, produto_por_ean: [] } }); await h.call({ acao: 'validar', chave: chave(), xml: x });
+    const itens = h.writes.filter((w) => w.table === 'recebimento_itens' && w.operation === 'insert').flatMap((w) => w.payload);
+    expect(itens[1]).toMatchObject({ seq_xml: 2, cprod: '17891097000710', ean: '7891097000713', codproduto: null });
+    expect(h.consultarRelatorioLoja).toHaveBeenCalledWith(expect.objectContaining({ relatorio: 'produto_por_ean', params: { ean: '7891097000713' } }));
+  });
   it('loja WebSac continua igual (sem config nova)', async () => {
     const b64 = Buffer.from(xml(chave())).toString('base64');
     const h = harness({ config: {}, relatorios: { ...rels, nfe_recebida_por_chave: [{ idnfeestabelec: 5, numnotafiscal: 123, serie: '1', nome_emitente: 'DOCES', total: 250, idnotafiscal_entrada: null, xmlnfe_b64: b64 }], pedidos_abertos_fornecedor: [], nfe_recebida_itens: [] } });
