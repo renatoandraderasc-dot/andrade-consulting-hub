@@ -5,7 +5,7 @@ import { carregarConfigLoja } from "../_shared/consultaLoja.ts";
 import { consultarComCache } from "../_shared/cacheRelatorio.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
-import { brl, custoMaior, margemNegativa, naoVendidos, num, pct, produtosFrequentes } from "./resumo.ts";
+import { brl, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar } from "./resumo.ts";
 
 const Body = z.object({
   modo: z.enum(["diario", "nota", "frequentes"]),
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
       for (const r of data || []) {
         const pr = (r.params || {}) as Record<string, string>;
         if (pr.inicio !== pr.fim || porDia.has(pr.fim)) continue; // só consultas de um dia, a mais recente
-        porDia.set(pr.fim, (r.dados as Record<string, unknown>[]) || []);
+        porDia.set(pr.fim, linhas(r.dados));
       }
       return porDia;
     };
@@ -75,7 +75,7 @@ Deno.serve(async (req) => {
       for (const r of data || []) {
         const pr = (r.params || {}) as Record<string, string>;
         if (pr.inicio !== pr.fim || porDia.has(pr.fim)) continue;
-        porDia.set(pr.fim, (r.dados as Record<string, unknown>[]) || []);
+        porDia.set(pr.fim, linhas(r.dados));
       }
       return { dias: porDia.size, produtos: produtosFrequentes([...porDia.values()], 0.85) };
     };
@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
       const compras = await cache(rec.store_id, "analise_compras", addDias(hoje, -180), hoje);
       const ultimo = new Map<number, number>();
       [...compras.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).forEach(([, linhas]) => linhas.forEach((l) => {
-        const c = num(l.codigo); if (c && num(l.numero_nota) !== rec.numero_nf && !ultimo.has(c) && num(l.custo_unit) > 0) ultimo.set(c, num(l.custo_unit));
+        const c = num(ler(l, NOMES.codigo)), cu = num(ler(l, NOMES.custoUnit)); if (c && num(ler(l, NOMES.nota)) !== num(rec.numero_nf) && !ultimo.has(c) && cu > 0) ultimo.set(c, cu);
       }));
       const altas = custoMaior((itens || []).map((i) => ({ codproduto: i.codproduto, descricao: i.descricao_produto || i.descricao_xml, custo: num(i.preco_xml) / (num(i.fator) || 1) })), ultimo);
       const avisos = (crit || []).filter((c) => c.resultado !== "OK").map((c) => `${c.nome}: ${c.resultado}`);
@@ -140,14 +140,14 @@ Deno.serve(async (req) => {
           cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
         }
       }
-      const soma = (dias: string[], k: string) => dias.reduce((s, x) => s + (cv.get(x) || []).reduce((t, l) => t + num(l[k] ?? l[k + "s"] ?? l["total_" + k] ?? l["total_" + k + "s"] ?? l["valor_" + k] ?? l["valor_" + k + "s"]), 0), 0);
+      const soma = (dias: string[], k: "venda" | "compra") => dias.reduce((s, x) => s + somar(cv.get(x) || [], NOMES[k]), 0);
       const todos = [...cv.keys()];
       const { data: met } = await db.from("store_daily_metrics").select("date,meta_vendas,realizado_vendas").eq("store_id", store).eq("department", "LOJA").gte("date", inicioMes).lte("date", addDias(inicioMes, 31));
       const doMes = (met || []).filter((m) => m.date.slice(0, 7) === dia.slice(0, 7));
       // Realizado do dia: métrica salva ou, se zerada, a venda do Compras × Vendas.
       const rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
       // Garantia extra: venda do dia somada pelos produtos, quando o Compras × Vendas não traz o valor.
-      const vendaRk = (rk || []).reduce((t, l) => t + num(l.vendas ?? l.venda ?? l.total_venda ?? l.valor_venda), 0);
+      const vendaRk = somar(rk || [], NOMES.venda);
       const realDe = (x: string) => { const r = num(doMes.find((m) => m.date === x)?.realizado_vendas); if (r > 0) return r; const v = soma([x], "venda"); return v > 0 ? v : x === dia ? vendaRk : 0; };
       const metaDe = (x: string) => num(doMes.find((m) => m.date === x)?.meta_vendas);
       const comVenda = diasDoMes.filter((x) => realDe(x) > 0);
@@ -170,7 +170,11 @@ Deno.serve(async (req) => {
       b.compras_vendas = cv.has(dia) && vDia > 0
         ? `⚖️ *Compras × Vendas do dia*\nCompras ${brl(cDia)} × Vendas ${brl(vDia)} = ${pct(cDia / vDia)}`
         : "Compras × Vendas: dados do dia ainda não salvos no Hub.";
-      if (rk) {
+      if (rk?.length && !reconhecidas(rk)) {
+        // Formato de colunas ainda não mapeado: avisa em vez de afirmar que nada vendeu.
+        console.error("ranking_produtos em formato desconhecido", store, Object.keys(rk[0]));
+        b.margem_negativa = b.nao_vendidos = "Vendas por produto do dia: formato não reconhecido, avise a consultoria.";
+      } else if (rk) {
         const neg = margemNegativa(rk);
         b.margem_negativa = neg.length
           ? `📉 *Vendidos com prejuízo (${neg.length})*\n` + neg.slice(0, 15).map((x) => `• ${x.produto}: margem ${pct(x.margem)} (${brl(x.lucro)})`).join("\n") + (neg.length > 15 ? `\n…e mais ${neg.length - 15}` : "")

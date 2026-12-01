@@ -1,19 +1,77 @@
 // Regras puras do resumo diário de WhatsApp (testáveis sem banco).
-export const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+/** Número vindo do sistema da loja: aceita número, "1234.56" e o formato brasileiro "1.234,56". */
+export const num = (v: unknown) => {
+  if (typeof v === "string") {
+    const t = v.trim().replace(/[R$\s%]/g, "");
+    v = t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t;
+  }
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+type Linha = Record<string, unknown>;
+/** Cada sistema de loja nomeia as colunas de um jeito (maiúsculas, plural, prefixos); os nomes aceitos ficam aqui. */
+export const NOMES = {
+  codigo: ["codigo", "cod", "id_produto", "codproduto", "cod_produto", "codigo_produto", "idproduto", "produto_id", "cd_produto", "plu"],
+  produto: ["produto", "descricao", "nome", "desc_produto", "descricao_produto", "nome_produto", "ds_produto"],
+  venda: ["vendas", "venda", "total_venda", "total_vendas", "valor_venda", "valor_vendas", "total_vendido", "valor_vendido", "vl_venda", "vlr_venda", "valor"],
+  compra: ["compra", "compras", "total_compra", "total_compras", "valor_compra", "valor_compras", "vl_compra", "vlr_compra"],
+  lucro: ["lucro", "lucro_bruto", "valor_lucro", "vl_lucro"],
+  cmv: ["cmv", "custo_total", "total_custo", "custo_com_imposto"],
+  margem: ["margem", "margem_pct", "margem_percentual", "perc_margem"],
+  nota: ["numero_nota", "numero_nf", "nota", "nf"],
+  custoUnit: ["custo_unit", "custo_unitario", "custo_unidade"],
+} as const;
+const chave = (k: string) => k.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s.-]+/g, "_");
+/** Linha com os nomes das colunas padronizados (minúsculas, sem acento, com _). */
+export function minusculas(r: unknown): Linha {
+  const o: Linha = {};
+  if (!r || typeof r !== "object") return o;
+  for (const [k, v] of Object.entries(r as Linha)) { const c = chave(k); if (!(c in o) || o[c] == null) o[c] = v; }
+  return o;
+}
+/** Linhas salvas no Hub: aceita lista direta ou objeto com a lista dentro (dados/rows/linhas). */
+export function linhas(dados: unknown): Linha[] {
+  let d = dados;
+  if (typeof d === "string") { try { d = JSON.parse(d); } catch { return []; } }
+  if (d && !Array.isArray(d) && typeof d === "object") {
+    const o = d as Linha;
+    d = o.dados ?? o.rows ?? o.linhas ?? o.data ?? o.resultado ?? [];
+  }
+  return Array.isArray(d) ? d.filter((x) => x && typeof x === "object").map(minusculas) : [];
+}
+/** Primeiro valor preenchido entre os nomes aceitos (linha já padronizada ou não). */
+export function ler(r: Linha, nomes: readonly string[]): unknown {
+  for (const n of nomes) { const v = r[n]; if (v != null && v !== "") return v; }
+  const m = minusculas(r);
+  for (const n of nomes) { const v = m[n]; if (v != null && v !== "") return v; }
+  return undefined;
+}
+/** Soma de uma coluna de valor (venda ou compra) nas linhas de um relatório. */
+export const somar = (ls: Linha[], nomes: readonly string[]) => ls.reduce((t, l) => t + num(ler(l, nomes)), 0);
+/** Produto vendido no dia, lido de qualquer formato de ranking; margem como fração (0,1 = 10%). */
+export function produtoDe(r: Linha) {
+  const vendas = num(ler(r, NOMES.venda));
+  const lu = ler(r, NOMES.lucro), cm = ler(r, NOMES.cmv), mg = ler(r, NOMES.margem);
+  const lucro = lu != null ? num(lu) : cm != null ? vendas - num(cm) : mg != null ? vendas * (Math.abs(num(mg)) > 1 ? num(mg) / 100 : num(mg)) : 0;
+  const temMargem = lu != null || cm != null || mg != null;
+  return { codigo: num(ler(r, NOMES.codigo)), produto: String(ler(r, NOMES.produto) ?? "").trim(), vendas, lucro, margem: vendas > 0 && temMargem ? lucro / vendas : 0 };
+}
+/** Quantas linhas do ranking foram reconhecidas (código e venda); 0 com linhas presentes indica formato novo. */
+export const reconhecidas = (ranking: Linha[]) => ranking.filter((r) => { const p = produtoDe(r); return p.codigo && p.vendas > 0; }).length;
 export const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
 
 /** Produtos vendidos com prejuízo (margem abaixo de 0%), maiores perdas primeiro. */
 export function margemNegativa(ranking: Record<string, unknown>[]) {
   return ranking
-    .map((r) => ({ codigo: num(r.codigo ?? r.id_produto), produto: String(r.produto ?? r.descricao ?? ""), vendas: num(r.vendas), lucro: num(r.lucro), margem: num(r.margem) }))
+    .map(produtoDe)
     .filter((r) => r.vendas > 0 && r.margem < 0)
     .sort((a, b) => a.lucro - b.lucro);
 }
 
 /** Produtos de venda diária que não aparecem nas vendas do dia. */
 export function naoVendidos(lista: { codigo: number; descricao: string | null }[], ranking: Record<string, unknown>[]) {
-  const vendidos = new Set(ranking.filter((r) => num(r.vendas) > 0).map((r) => num(r.codigo ?? r.id_produto)));
+  const vendidos = new Set(ranking.map(produtoDe).filter((r) => r.vendas > 0).map((r) => r.codigo));
   return lista.filter((p) => !vendidos.has(p.codigo));
 }
 
@@ -30,10 +88,10 @@ export function produtosFrequentes(dias: Record<string, unknown>[][], minimo = 0
   for (const d of dias) {
     const vistos = new Set<number>();
     for (const r of d) {
-      const c = num(r.codigo ?? r.id_produto);
-      if (!c || num(r.vendas) <= 0 || vistos.has(c)) continue;
+      const p = produtoDe(r), c = p.codigo;
+      if (!c || p.vendas <= 0 || vistos.has(c)) continue;
       vistos.add(c);
-      const x = cont.get(c) ?? { codigo: c, descricao: String(r.produto ?? r.descricao ?? ""), dias: 0 };
+      const x = cont.get(c) ?? { codigo: c, descricao: p.produto, dias: 0 };
       x.dias++; cont.set(c, x);
     }
   }

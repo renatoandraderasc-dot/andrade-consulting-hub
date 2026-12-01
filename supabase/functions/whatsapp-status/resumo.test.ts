@@ -19,3 +19,21 @@ Deno.test("produtosFrequentes: só quem vendeu em pelo menos 85% dos dias", () =
   const r = pf(dias, 0.85).map((x) => x.codigo);
   if (JSON.stringify(r) !== "[1,2]") throw new Error(JSON.stringify(r));
 });
+
+import { linhas, produtoDe, somar, NOMES, num as n2 } from "./resumo.ts";
+Deno.test("colunas em maiúsculas (Maninho) são reconhecidas", () => {
+  const dia = linhas([{ CODIGO: 10, PRODUTO: "PAO FRANCES", VENDAS: 50, LUCRO: -5, CMV: 55, VOLUME: 3 }]);
+  assertEquals(pf([dia, dia], 0.85).map((x) => [x.codigo, x.descricao]), [[10, "PAO FRANCES"]]);
+  assertEquals(margemNegativa(dia).map((x) => x.codigo), [10]);
+  assertEquals(naoVendidos([{ codigo: 10, descricao: "A" }], dia), []);
+});
+Deno.test("outros nomes de coluna: cod/valor/descricao e total_venda", () => {
+  assertEquals(produtoDe({ cod: "7", descricao: "X", valor: "1.234,50", lucro: "123,45" }).vendas, 1234.5);
+  assertEquals(somar(linhas([{ total_venda: 10, total_compra: 4 }, { Vendas: 5, Compras: 1 }]), NOMES.venda), 15);
+  assertEquals(somar(linhas({ rows: [{ "Total Compra": 4 }, { COMPRAS: 1 }] }), NOMES.compra), 5);
+  assertEquals(n2("R$ 1.000,00"), 1000);
+});
+Deno.test("margem calculada pelo lucro, mesmo com margem em % no relatório", () => {
+  assertEquals(produtoDe({ codigo: 1, vendas: 100, lucro: -10, margem_pct: -10 }).margem, -0.1);
+  assertEquals(produtoDe({ codigo: 1, vendas: 100, margem_pct: 20 }).margem, 0.2);
+});
