@@ -1,4 +1,4 @@
-export const RECEBIMENTO_DEFAULTS = { dias_max_emissao: 3, tolerancia_prazo: 2, tolerancia_preco: 1, tolerancia_qtd: 0, recontagens: 1, exigir_pedido: true, entrada_automatica: false };
+export const RECEBIMENTO_DEFAULTS = { dias_max_emissao: 3, tolerancia_prazo: 2, tolerancia_preco: 1, tolerancia_qtd: 0, recontagens: 1, exigir_pedido: true, entrada_automatica: false, xml_origem: 'erp', usa_pedido: true };
 export type Criterion = { criterio: number; resultado: string; ciente_por: string | null };
 export function podeContar(criterios: Criterion[]) {
   return [1, 2, 3, 4].every(n => criterios.some(c => c.criterio === n && (c.resultado === 'OK' || (c.resultado === 'AVISO' && !!c.ciente_por))));

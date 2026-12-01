@@ -170,7 +170,7 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
   const location = useLocation();
   const navigate = useNavigate();
   const selectedStoreId = sessionStorage.getItem("selectedStoreId") || "";
-  const receiptSystem = useQuery({ queryKey: ["nav-receipt-system", selectedStoreId], enabled: !!user && !!selectedStoreId && !isDemo, queryFn: async () => { const { data } = await supabase.from("store_vr_config").select("sistema").eq("store_id", selectedStoreId).maybeSingle(); return data?.sistema === "WEBSAC"; } });
+  const receiptSystem = useQuery({ queryKey: ["nav-receipt-system", selectedStoreId], enabled: !!user && !!selectedStoreId && !isDemo, queryFn: async () => { const [{ data }, { data: rc }] = await Promise.all([supabase.from("store_vr_config").select("sistema").eq("store_id", selectedStoreId).maybeSingle(), supabase.from("recebimento_config").select("xml_origem").eq("store_id", selectedStoreId).maybeSingle()]); return data?.sistema?.toUpperCase() === "WEBSAC" || rc?.xml_origem === "upload"; } });
   const [menuOpen, setMenuOpen] = useState(false);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [allowedModules, setAllowedModules] = useState<Set<string> | null>(null);

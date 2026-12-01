@@ -39,3 +39,4 @@ PIC TV weather uses browser-authorized location with Open-Meteo and degrades ind
 
 - Mix: admin or sugestao_mix module+store (mix_pode_ver).
 - Jornada task edits: jornada_editar_tarefa_pessoal (creator/admin); names via jornada_nomes_usuarios (profiles RLS).
+- Receipt: enabled by WebSac or recebimento_config.xml_origem='upload' (XML file sent to Hub, no ERP writes); never select recebimentos.xml_nfe in screens.

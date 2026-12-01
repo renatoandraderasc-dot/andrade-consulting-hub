@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -9,20 +10,26 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { RefreshCw, ScanLine, CheckCircle2, AlertTriangle, Ban, Clock } from 'lucide-react';
+import { RefreshCw, ScanLine, FileUp, CheckCircle2, AlertTriangle, Ban, Clock } from 'lucide-react';
 export function useReceiptStore() {
   const { user } = useAuth();
   const sid = sessionStorage.getItem('selectedStoreId') || '';
   return useQuery({ queryKey:['receipt-store', user?.id, sid], enabled:!!user && !!sid, queryFn:async () => {
-    const [s,c] = await Promise.all([supabase.from('stores').select('id,name').eq('id',sid).single(), supabase.from('store_vr_config').select('sistema').eq('store_id',sid).maybeSingle()]);
-    if(s.error) throw s.error; if(c.error) throw c.error;
-    return {id:sid,name:s.data.name,websac:c.data?.sistema?.toUpperCase() === 'WEBSAC'};
+    const [s,c,r] = await Promise.all([supabase.from('stores').select('id,name').eq('id',sid).single(), supabase.from('store_vr_config').select('sistema').eq('store_id',sid).maybeSingle(), supabase.from('recebimento_config').select('xml_origem').eq('store_id',sid).maybeSingle()]);
+    if(s.error) throw s.error; if(c.error) throw c.error; if(r.error) throw r.error;
+    // upload: the store ERP keeps no purchase XML, so the file is sent to the Hub and entry stays in the ERP.
+    const websac=c.data?.sistema?.toUpperCase() === 'WEBSAC', upload=r.data?.xml_origem === 'upload';
+    return {id:sid,name:s.data.name,websac,upload,habilitado:websac||upload};
   }});
 }
-export function ReceiptShell({children,title,busy,onRefresh}: {children:ReactNode;title:string;busy?:boolean;onRefresh?:()=>void}) {
+export function EnviarXml({onXml,disabled,label='Enviar XML da nota',variant='outline',size,className}: {onXml:(xml:string)=>void;disabled?:boolean;label?:string;variant?:'default'|'outline'|'ghost';size?:'default'|'lg'|'sm';className?:string}) {
+  const ref=useRef<HTMLInputElement>(null);
+  return <><input ref={ref} type="file" accept=".xml,text/xml,application/xml" className="hidden" aria-label="Arquivo XML da nota" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.size>3_000_000){toast.error('Arquivo XML grande demais.');return;}onXml(await f.text());}}/><Button type="button" variant={variant} size={size} className={className} disabled={disabled} onClick={()=>ref.current?.click()}><FileUp className="mr-2 w-4 h-4"/>{label}</Button></>;
+}
+export function ReceiptShell({children,title,busy,onRefresh,sempre}: {children:ReactNode;title:string;busy?:boolean;onRefresh?:()=>void;sempre?:boolean}) {
   const {data:store,isLoading,error} = useReceiptStore();
   const {isGlobalAdmin} = useAuth();
-  return <ClientLayout storeName={store?.name}><div className="w-full p-4 md:p-6 space-y-6 pb-28"><div className="flex flex-wrap gap-3 items-start justify-between"><div><h1 className="text-2xl">{title}</h1><p className="text-sm text-muted-foreground mt-1">{store?.name || 'Selecione uma loja'}</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/recebimento"><ScanLine className="w-4 h-4 mr-2"/>Fila</Link></Button><Button variant="outline" asChild><Link to="/recebimento/painel">Painel</Link></Button>{isGlobalAdmin && <Button variant="outline" asChild><Link to="/admin/recebimento">Parâmetros</Link></Button>}{onRefresh && <Button onClick={onRefresh} disabled={busy || !store?.websac}><RefreshCw className={`mr-2 w-4 h-4 ${busy?'animate-spin':''}`}/>Atualizar</Button>}</div></div>{isLoading ? <p>Carregando loja…</p> : error ? <p role="alert">{error.message}</p> : !store?.websac ? <p className="border border-border p-6 rounded-md text-muted-foreground">Disponível apenas para lojas WebSac</p> : children}</div></ClientLayout>;
+  return <ClientLayout storeName={store?.name}><div className="w-full p-4 md:p-6 space-y-6 pb-28"><div className="flex flex-wrap gap-3 items-start justify-between"><div><h1 className="text-2xl">{title}</h1><p className="text-sm text-muted-foreground mt-1">{store?.name || 'Selecione uma loja'}</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to="/recebimento"><ScanLine className="w-4 h-4 mr-2"/>Fila</Link></Button><Button variant="outline" asChild><Link to="/recebimento/painel">Painel</Link></Button>{isGlobalAdmin && <Button variant="outline" asChild><Link to="/admin/recebimento">Parâmetros</Link></Button>}{onRefresh && <Button onClick={onRefresh} disabled={busy || !(store?.habilitado||sempre)}><RefreshCw className={`mr-2 w-4 h-4 ${busy?'animate-spin':''}`}/>Atualizar</Button>}</div></div>{isLoading ? <p>Carregando loja…</p> : error ? <p role="alert">{error.message}</p> : !(store?.habilitado||sempre) ? <p className="border border-border p-6 rounded-md text-muted-foreground">Recebimento de NF-e não está habilitado para esta loja</p> : children}</div></ClientLayout>;
 }
 const labels:Record<string,string> = {AGUARDANDO_NFE:'Aguardando NF-e',EM_VALIDACAO:'Em validação',EM_CONTAGEM:'Em contagem',BLOQUEADA:'Bloqueada',APROVADA:'Aprovada',APROVADA_COM_RESSALVA:'Aprovada com ressalva',ENTRADA_CONFIRMADA:'Entrada confirmada',ENTRADA_PENDENTE_SUPERVISOR:'Pendente de supervisor',CANCELADA:'Cancelada',OK:'OK',AVISO:'Aviso',BLOQUEIO:'Bloqueio',PENDENTE:'Pendente',FALTA:'Falta',SOBRA:'Sobra',NAO_CONTADO:'Não contado',FORA_DA_NOTA:'Fora da nota',ANTECIPADO:'Antecipado',PARCELA_EXTRA:'Parcela extra'};
 export function Status({value}: {value:string}) {

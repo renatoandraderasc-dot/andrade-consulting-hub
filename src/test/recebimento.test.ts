@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
+import { identificarProdutos } from '../../supabase/functions/recebimento/identificacao';
+import { conferirItens } from '../../supabase/functions/recebimento/conferencia';
 
 function loadFunction(name: string, overrides: Record<string, unknown> = {}) {
   const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8')
@@ -15,6 +17,7 @@ function loadFunction(name: string, overrides: Record<string, unknown> = {}) {
     corsHeaders: { 'Access-Control-Allow-Origin': '*' },
     Deno: { env: { get: () => 'test' }, serve: (fn: typeof handler) => { handler = fn; } },
     createClient: () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }),
+    identificarProdutos, conferirItens, console,
     ...overrides,
   });
   return { exports, handler };

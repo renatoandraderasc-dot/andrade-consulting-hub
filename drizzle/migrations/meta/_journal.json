@@ -470,6 +470,13 @@
       "when": 1796058426561,
       "tag": "0066_jornada_quinzenal_editar_cadencia",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796151325595,
+      "tag": "0067_recebimento_xml_upload",
+      "breakpoints": true
     }
   ]
 }

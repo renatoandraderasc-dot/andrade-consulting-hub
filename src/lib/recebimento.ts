@@ -18,6 +18,7 @@ export async function invokeReceipt(store_id: string, acao: string, body: Record
   }
   return res.data;
 }
+export const chaveDoXml = (xml: string) => xml.match(/<infNFe[^>]*\bId="NFe(\d{44})"/)?.[1] ?? (xml.match(/<chNFe>\s*(\d{44})\s*<\/chNFe>/)?.[1] ?? '');
 export async function readHeaders(store: string, id?: string) {
   let query = supabase.from('recebimentos').select(HEADER_COLUMNS).eq('store_id',store);
   if(id) query = query.eq('id',id);

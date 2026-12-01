@@ -1,5 +1,10 @@
 // supabase/functions/recebimento/index.ts
-// Andrade Hub — Recebimento de NF-e (WebSac / Nascimento)
+// Andrade Hub — Recebimento de NF-e (WebSac / Nascimento + ERPs sem caixa de NF-e, ex.: Visual / Medeiros)
+//
+// recebimento_config.xml_origem = 'erp'    → o XML vem do ERP (WebSac: caixa da SEFAZ). Padrão.
+// recebimento_config.xml_origem = 'upload' → o ERP não guarda o XML de compra: o arquivo é enviado ao Hub
+//                                            (POST validar com { chave, xml }) e fica em recebimentos.xml_nfe.
+// recebimento_config.usa_pedido = false    → loja sem pedido de compra: critérios 3 e 4 não se aplicam.
 //
 // POST { acao: "validar",  store_id, chave }                  → critérios 1–4
 // POST { acao: "conferir", store_id, recebimento_id, rodada } → critério 5 (cruza lista_cega_itens × XML)
@@ -40,14 +45,17 @@ export function validarChave(chave: string): { ok: boolean; erro?: string; cnpj?
 }
 
 // ---------- XML (sem dependências: regex sobre o texto) ----------
-type ItemXml = { seq: number; cProd: string; cEAN: string; xProd: string; uCom: string; qCom: number; vUnCom: number; vProd: number };
+type ItemXml = { seq: number; cProd: string; cEAN: string; xProd: string; uCom: string; qCom: number; vUnCom: number; vProd: number; uTrib?: string; qTrib?: number };
 type DupXml = { nDup: string; dVenc: string; vDup: number };
 function tag(src: string, nome: string): string | null {
   const m = src.match(new RegExp(`<${nome}(?:\\s[^>]*)?>([\\s\\S]*?)</${nome}>`));
   return m ? m[1].trim() : null;
 }
 export function parseXml(xml: string) {
-  const emitCnpj = tag(tag(xml, "emit") ?? "", "CNPJ") ?? "";
+  const emit = tag(xml, "emit") ?? "";
+  const emitCnpj = tag(emit, "CNPJ") ?? "";
+  const emitNome = (tag(emit, "xNome") ?? "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+  const chave = xml.match(/<infNFe[^>]*\bId="NFe(\d{44})"/)?.[1] ?? (tag(xml, "chNFe") ?? "").replace(/\D/g, "");
   const ide = tag(xml, "ide") ?? "";
   const dhEmi = (tag(ide, "dhEmi") ?? tag(ide, "dEmi") ?? "").slice(0, 10);
   const nNF = Number(tag(ide, "nNF") ?? 0);
@@ -67,13 +75,15 @@ export function parseXml(xml: string) {
       qCom: Number(tag(prod, "qCom") ?? 0),
       vUnCom: Number(tag(prod, "vUnCom") ?? 0),
       vProd: Number(tag(prod, "vProd") ?? 0),
+      uTrib: tag(prod, "uTrib") ?? "",
+      qTrib: Number(tag(prod, "qTrib") ?? 0),
     });
   }
   const dups: DupXml[] = [];
   for (const m of xml.matchAll(/<dup>([\s\S]*?)<\/dup>/g)) {
     dups.push({ nDup: tag(m[1], "nDup") ?? "", dVenc: tag(m[1], "dVenc") ?? "", vDup: Number(tag(m[1], "vDup") ?? 0) });
   }
-  return { emitCnpj, dhEmi, nNF, serie, vNF, itens, dups };
+  return { emitCnpj, emitNome, chave, dhEmi, nNF, serie, vNF, itens, dups };
 }
 
 // ---------- helpers ----------
@@ -82,6 +92,15 @@ const diasEntre = (a: string, b: string) => Math.round((new Date(b).getTime() - 
 const addDias = (iso: string, d: number) => { const x = new Date(iso); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
 const hojeBrasil = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }); // AAAA-MM-DD
 // O relatório devolve o XML em base64 (xmlnfe_b64) porque a tela SQL do WebSac responde em HTML.
+// Unidades por embalagem lidas do próprio XML: qTrib ÷ qCom quando a unidade tributável difere da comercial
+// (ex.: 10 CX na nota = 120 UN tributáveis → fator 12). Só vale quando a razão é inteira e maior que 1.
+export function fatorXml(it: ItemXml): number {
+  const q = num(it.qCom), t = num(it.qTrib);
+  if (!(q > 0) || !(t > 0)) return 1;
+  if (String(it.uTrib ?? "").trim().toUpperCase() === String(it.uCom ?? "").trim().toUpperCase()) return 1;
+  const f = t / q;
+  return f > 1 && Math.abs(f - Math.round(f)) < 0.001 ? Math.round(f) : 1;
+}
 function xmlDaNfe(nfe: Record<string, unknown>): string {
   const b64 = String(nfe.xmlnfe_b64 ?? "").replace(/\s+/g, "");
   if (b64) {
@@ -126,7 +145,9 @@ Deno.serve(async (req) => {
   };
 
   const { data: cfgRow } = await db.from("recebimento_config").select("*").eq("store_id", storeId).maybeSingle();
-  const cfg = { dias_max_emissao: 3, tolerancia_prazo: 2, tolerancia_preco: 1, tolerancia_qtd: 0, recontagens: 1, exigir_pedido: true, entrada_automatica: true, ...(cfgRow ?? {}) };
+  const cfg = { dias_max_emissao: 3, tolerancia_prazo: 2, tolerancia_preco: 1, tolerancia_qtd: 0, recontagens: 1, exigir_pedido: true, entrada_automatica: true, xml_origem: "erp", usa_pedido: true, ...(cfgRow ?? {}) };
+  const origemUpload = String(cfg.xml_origem ?? "erp") === "upload"; // ERP sem caixa de NF-e: o XML é enviado ao Hub
+  const usaPedido = cfg.usa_pedido !== false;
 
   const evento = (recebimento_id: string, evento: string, detalhe?: unknown) =>
     db.from("recebimento_eventos").insert({ recebimento_id, evento, detalhe, usuario_id: user.id });
@@ -138,8 +159,41 @@ Deno.serve(async (req) => {
       if (!chk.ok) return json({ erro: chk.erro }, 400);
       const chave = String(body.chave).replace(/\D/g, "");
 
-      // 1) NF-e no WebSac
-      const nfe = (await rel(storeId, "nfe_recebida_por_chave", { chave }))[0];
+      // nas pontes HTTP o parâmetro "chave" é a senha da API — a chave da nota vai também como chave_nfe
+      const pChave = { chave, chave_nfe: chave };
+
+      // 1) NF-e no ERP (WebSac: caixa da SEFAZ + XML; upload: só diz se a nota já foi lançada)
+      let nfe = (await rel(storeId, "nfe_recebida_por_chave", pChave))[0] as Record<string, unknown> | undefined;
+      let xmlTexto = "";
+      if (origemUpload) {
+        if (nfe?.idnotafiscal_entrada) {
+          return json({ estado: "ENTRADA_CONFIRMADA", mensagem: `Esta nota já foi lançada no sistema em ${nfe.dtentrada} (lançamento ${nfe.idnotafiscal_entrada}).` });
+        }
+        const enviado = String(body.xml ?? "").trim();
+        if (enviado) {
+          if (enviado.length > 3_000_000) return json({ erro: "arquivo XML grande demais" }, 400);
+          const px = parseXml(enviado);
+          if (!px.itens.length) return json({ erro: "o arquivo enviado não é um XML de NF-e (nenhum item encontrado)" }, 400);
+          if (px.chave ? px.chave !== chave : px.emitCnpj.replace(/\D/g, "") !== chk.cnpj || px.nNF !== chk.nNF) {
+            return json({ erro: `o XML enviado é de outra nota (NF ${px.nNF} de ${px.emitNome || px.emitCnpj})` }, 400);
+          }
+          xmlTexto = enviado;
+        } else {
+          const { data: salvo } = await db.from("recebimentos").select("xml_nfe").eq("store_id", storeId).eq("chave", chave).maybeSingle();
+          xmlTexto = String((salvo as Record<string, unknown> | null)?.xml_nfe ?? "");
+        }
+        if (!xmlTexto) {
+          const { data: r } = await db.from("recebimentos").upsert({
+            store_id: storeId, chave, cnpj_emitente: chk.cnpj, numero_nf: chk.nNF, serie: String(chk.serie),
+            estado: "AGUARDANDO_NFE", iniciado_por: user.id, atualizado_em: new Date().toISOString(),
+          }, { onConflict: "store_id,chave" }).select().single();
+          if (!r) throw new Error("falha ao salvar recebimento");
+          await evento(r.id, "SCAN_SEM_XML", { chave });
+          return json({ recebimento: r, recebimento_id: r.id, estado: "AGUARDANDO_NFE", precisa_xml: true, mensagem: "Envie o arquivo XML desta nota para continuar." });
+        }
+        const px = parseXml(xmlTexto);
+        nfe = { idnfeestabelec: null, numnotafiscal: px.nNF || chk.nNF, serie: px.serie || String(chk.serie), cnpj_emitente: px.emitCnpj, nome_emitente: px.emitNome, dataemissao: px.dhEmi, total: px.vNF };
+      }
       if (!nfe) {
         const { data: r } = await db.from("recebimentos").upsert({
           store_id: storeId, chave, cnpj_emitente: chk.cnpj, numero_nf: chk.nNF, serie: String(chk.serie),
@@ -156,7 +210,7 @@ Deno.serve(async (req) => {
       if (jaExiste && (jaExiste.estado === "ENTRADA_CONFIRMADA" || jaExiste.idnotafiscal_entrada)) {
         return json({ recebimento_id: jaExiste.id, estado: "ENTRADA_CONFIRMADA", mensagem: `Esta nota já deu entrada pelo Hub (id ${jaExiste.idnotafiscal_entrada ?? "?"}).` });
       }
-      const xml = parseXml(xmlDaNfe(nfe));
+      const xml = parseXml(origemUpload ? xmlTexto : xmlDaNfe(nfe));
       const cnpj = (xml.emitCnpj || String(nfe.cnpj_emitente ?? "")).replace(/\D/g, "") || chk.cnpj;
       const dataEmissao = xml.dhEmi || String(nfe.dataemissao ?? "");
 
@@ -166,6 +220,7 @@ Deno.serve(async (req) => {
         serie: String(nfe.serie ?? chk.serie), cnpj_emitente: cnpj, nome_emitente: nfe.nome_emitente,
         data_emissao: dataEmissao, total_nf: num(nfe.total) || xml.vNF, estado: "EM_VALIDACAO",
         xml_resumo: { itens: xml.itens, dups: xml.dups, vNF: xml.vNF }, iniciado_por: user.id,
+        ...(origemUpload ? { xml_nfe: xmlTexto } : {}),
         atualizado_em: new Date().toISOString(),
       }, { onConflict: "store_id,chave" }).select().single();
       if (!rec) throw new Error("falha ao salvar recebimento");
@@ -191,7 +246,9 @@ Deno.serve(async (req) => {
       let numpedido: number | null = null;
       let itensPedido: Record<string, unknown>[] = [];
       let condPedido: Record<string, unknown> | null = null;
-      if (codfornec) {
+      if (!usaPedido) {
+        // loja sem pedido de compra: o critério 3 é fechado depois da identificação dos itens
+      } else if (codfornec) {
         const vinculados = String(nfe.pedidos_vinculados ?? "").split(",").map((s) => Number(s)).filter(Boolean);
         const abertos = await rel(storeId, "pedidos_abertos_fornecedor", { codfornec });
         // prioridade: pedido que o WebSac já vinculou à NF-e; senão, pedido aberto cujo total bate (±5%); senão o mais recente
@@ -212,7 +269,7 @@ Deno.serve(async (req) => {
       }
 
       // itens: XML × pedido
-      const itensWs = await rel(storeId, "nfe_recebida_itens", { chave });
+      const itensWs = origemUpload ? [] : await rel(storeId, "nfe_recebida_itens", pChave);
       const itensNota: ItemXml[] = xml.itens.length ? xml.itens : itensWs.map((w, i) => ({
         seq: Number(w.seqitem) || i + 1, cProd: String(w.reffornec ?? ""), cEAN: String(w.ean_xml ?? "").replace(/\D/g, ""),
         xProd: String(w.descricao_xml ?? ""), uCom: "", qCom: num(w.qtd_xml), vUnCom: num(w.preco_xml), vProd: num(w.totalproduto),
@@ -221,7 +278,7 @@ Deno.serve(async (req) => {
         const ws = itensWs.find((w) => Number(w.seqitem) === it.seq) ?? itensWs.find((w) => String(w.ean_xml ?? "").replace(/\D/g, "") === it.cEAN && it.cEAN);
         const codproduto = ws?.codproduto ? Number(ws.codproduto) : null;
         const ped = itensPedido.find((p) => (codproduto && Number(p.codproduto) === codproduto) || (it.cEAN && String(p.ean ?? "") === it.cEAN) || (it.cProd && String(p.reffornec ?? "") === it.cProd));
-        const fator = num(ped?.fator) || num(ws?.fator_embalagem) || 1;
+        const fator = num(ped?.fator) || num(ws?.fator_embalagem) || (origemUpload ? fatorXml(it) : 1);
         let situacao: string;
         if (!codproduto) situacao = "NAO_CASADO";
         else if (!numpedido) situacao = "SEM_PEDIDO";
@@ -238,6 +295,11 @@ Deno.serve(async (req) => {
       });
       // EAN tem prioridade; referência é restrita ao fornecedor da nota.
       await identificarProdutos(linhas, storeId, codfornec, rel);
+      if (!usaPedido) {
+        for (const l of linhas) l.situacao_pedido = l.codproduto ? "OK" : "NAO_CASADO";
+        const semCadastro = linhas.filter((l) => !l.codproduto);
+        criterios.push({ criterio: 3, nome: "PEDIDO", resultado: semCadastro.length ? "AVISO" : "OK", detalhe: { nao_se_aplica: true, motivo: "loja não usa pedido de compra", itens_nota: linhas.length, itens_sem_cadastro: semCadastro.map((l) => ({ seq: l.seq_xml, descricao: l.descricao_xml, ean: l.ean, ref_fornecedor: l.cprod })) } });
+      }
       await db.from("recebimento_itens").delete().eq("recebimento_id", rid);
       if (linhas.length) await db.from("recebimento_itens").insert(linhas);
       if (numpedido) {
@@ -247,7 +309,9 @@ Deno.serve(async (req) => {
       }
 
       // ---- 4. Prazos ----
-      if (numpedido && condPedido) {
+      if (!usaPedido) {
+        criterios.push({ criterio: 4, nome: "PRAZOS", resultado: "OK", detalhe: { nao_se_aplica: true, motivo: "loja não usa pedido de compra", parcelas_nota: xml.dups.length, vencimentos_nota: xml.dups.map((d) => ({ parcela: d.nDup, vencimento: d.dVenc, valor: d.vDup })) } });
+      } else if (numpedido && condPedido) {
         const esperados: { parcela: number; venc: string; pct: number }[] = [];
         for (let i = 1; i <= 12; i++) {
           const d = num(condPedido[`dia${i}`]); const pct = num(condPedido[`percdia${i}`]);
@@ -320,7 +384,7 @@ Deno.serve(async (req) => {
       const ids = (linhas ?? []).filter(l => normalizarEan(l.ean) === normalizarEan(ean)).map(l => l.id);
       if (!ids.length) return json({erro:'nenhuma linha própria contada com esse EAN nesta rodada'},404);
       let websac: string | null = null;
-      if (gravar) {
+      if (gravar && !origemUpload) {
         if (!item.codproduto) websac = 'SEM_CODPRODUTO';
         else try {
           const r = (await rel(storeId,'hub_vincular_ean',{codproduto:item.codproduto,ean}))[0];
@@ -359,6 +423,9 @@ Deno.serve(async (req) => {
       await db.from("recebimentos").update({ estado, liberado_por: user.id, liberado_em: new Date().toISOString(), justificativa: just || null, atualizado_em: new Date().toISOString() }).eq("id", rid);
       await evento(rid, "APROVOU", { estado, justificativa: just });
       // entrada automática no WebSac (mesma sessão do usuário → websac-entrada valida o JWT)
+      if (origemUpload) {
+        return json({ estado, mensagem: "Aprovada. Lance a nota no sistema da loja com a chave de acesso — o Hub confirma a entrada sozinho em Atualizar status." });
+      }
       if (cfg.entrada_automatica !== false) {
         const r = await fetch(`${SUPABASE_URL}/functions/v1/websac-entrada`, {
           method: "POST",
@@ -411,7 +478,7 @@ Deno.serve(async (req) => {
       const { data: abertas } = await db.from("recebimentos").select("id, chave").eq("store_id", storeId).in("estado", ["APROVADA", "APROVADA_COM_RESSALVA", "ENTRADA_PENDENTE_SUPERVISOR"]).limit(50);
       let confirmadas = 0;
       for (const r of abertas ?? []) {
-        const nfe = (await rel(storeId, "nfe_recebida_por_chave", { chave: r.chave }))[0];
+        const nfe = (await rel(storeId, "nfe_recebida_por_chave", { chave: r.chave, chave_nfe: r.chave }))[0];
         if (nfe?.idnotafiscal_entrada) {
           await db.from("recebimentos").update({ estado: "ENTRADA_CONFIRMADA", idnotafiscal_entrada: Number(nfe.idnotafiscal_entrada), entrada_confirmada_em: new Date().toISOString() }).eq("id", r.id);
           await evento(r.id, "ENTRADA_CONFIRMADA", { idnotafiscal: nfe.idnotafiscal_entrada, dtentrada: nfe.dtentrada });
