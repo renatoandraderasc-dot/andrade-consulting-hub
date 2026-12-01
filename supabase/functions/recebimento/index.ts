@@ -101,6 +101,26 @@ export function fatorXml(it: ItemXml): number {
   const f = t / q;
   return f > 1 && Math.abs(f - Math.round(f)) < 0.001 ? Math.round(f) : 1;
 }
+// Alguns fornecedores emitem a nota com cEAN "SEM GTIN" e colocam o código de barras no código do produto (cProd).
+// Se o cProd for um GTIN válido (dígito verificador confere), ele vale como código de barras do item.
+// GTIN-14 de caixa (DUN, indicador 1 a 8) é convertido no EAN-13 da unidade, que é o que o conferente lê na contagem.
+export function gtinValido(c: string): boolean {
+  if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(c) || /^0+$/.test(c)) return false;
+  let soma = 0;
+  for (let i = c.length - 2, peso = 3; i >= 0; i--, peso = peso === 3 ? 1 : 3) soma += Number(c[i]) * peso;
+  return (10 - (soma % 10)) % 10 === Number(c[c.length - 1]);
+}
+export function eanDoCodigoFornecedor(cProd: string): string {
+  const c = String(cProd ?? "").trim();
+  if (!gtinValido(c)) return "";
+  if (c.length === 14 && c[0] !== "0" && c[0] !== "9") {
+    const base = c.slice(1, 13);
+    let soma = 0;
+    for (let i = 11, peso = 3; i >= 0; i--, peso = peso === 3 ? 1 : 3) soma += Number(base[i]) * peso;
+    return base + String((10 - (soma % 10)) % 10);
+  }
+  return c.length === 14 ? c.slice(1) : c;
+}
 function xmlDaNfe(nfe: Record<string, unknown>): string {
   const b64 = String(nfe.xmlnfe_b64 ?? "").replace(/\s+/g, "");
   if (b64) {
@@ -287,7 +307,7 @@ Deno.serve(async (req) => {
         else if (num(ped.preco) > 0 && Math.abs(it.vUnCom - num(ped.preco)) / num(ped.preco) * 100 > cfg.tolerancia_preco) situacao = "PRECO_DIVERGE";
         else situacao = "OK";
         return {
-          recebimento_id: rid, seq_xml: it.seq, cprod: it.cProd, ean: it.cEAN || (ws?.ean_cadastro ? String(ws.ean_cadastro) : null),
+          recebimento_id: rid, seq_xml: it.seq, cprod: it.cProd, ean: it.cEAN || (ws?.ean_cadastro ? String(ws.ean_cadastro) : null) || (origemUpload ? eanDoCodigoFornecedor(it.cProd) || null : null),
           descricao_xml: it.xProd, qtd_xml: it.qCom, un_xml: it.uCom, preco_xml: it.vUnCom,
           codproduto, descricao_produto: ws?.descricao_produto ?? null, eans_cadastro: null as string | null, ref_cadastro: null as string | null, fator,
           qtd_pedido: ped ? num(ped.quantidade) : null, preco_pedido: ped ? num(ped.preco) : null, situacao_pedido: situacao,
