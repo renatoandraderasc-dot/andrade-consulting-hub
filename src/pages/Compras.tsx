@@ -4,6 +4,7 @@ import { chamarRelatorio, avisoRelatorio, pick as col, num } from "@/lib/vrRepor
 import { comprasAgrupadas, detalharComprasVendas } from "@/lib/comprasDetalhe";
 import { completarDepartamentos } from "@/lib/comprasDepartamentos";
 import { totalizarHistoricoCompras } from "@/lib/comprasHistorico";
+import { descontarComprasPorDepartamento, descontarComprasPorProduto, lerTransferencias, notaTransferencias } from "@/lib/transferencias";
 import { useNavigate } from "react-router-dom";
 import {
   ShoppingCart, TrendingUp, TrendingDown, Wallet, Target, Download, Wand2, Save, RefreshCw, Info,
@@ -105,6 +106,7 @@ const Compras = () => {
   const [cvLinhas, setCvLinhas] = useState<any[]>([]);
   const [cvLoading, setCvLoading] = useState(false);
   const [cvAviso, setCvAviso] = useState<string | null>(null);
+  const [transfNota, setTransfNota] = useState<string | null>(null);
   const [fN1, setFN1] = useState("__all__");
   // Departamentos retirados da apuracao: definidos na Configuracao
   // (departamento desmarcado como "ativo").
@@ -266,13 +268,16 @@ const Compras = () => {
       const norm = (s: string) => (s || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
       const mapa = new Map<string, string>();
       for (const m of mapas ?? []) mapa.set(norm(m.secao_vr), m.department);
+      const depDe = (l: any) => mercadologico1(l) || mapa.get(norm(String(col(l, "secao") ?? ""))) || "SEM DEPARTAMENTO";
+      // Saídas por transferência entre lojas saem da compra do departamento.
+      const transf = await lerTransferencias(storeId, inicio, fim);
+      setTransfNota(notaTransferencias(transf.disponivel));
+      linhas = descontarComprasPorDepartamento(linhas, transf.saidas.map(t => ({ ...t, departamento: t.departamento || "SEM DEPARTAMENTO" })), depDe);
       const acc: Record<string, { compra: number; venda: number; cmv: number }> = {};
       for (const l of linhas) {
         // Mercadológico 1: no VR o nível 1 é a própria "secao" do relatório;
         // no WebSac/Oracle vem em "nivel1"/"departamento".
-        const dep = mercadologico1(l)
-          || mapa.get(norm(String(col(l, "secao") ?? "")))
-          || "SEM DEPARTAMENTO";
+        const dep = depDe(l);
 
         // Usuario restrito a departamentos: ignora os demais.
         if (restrito && !permiteDept(dep)) continue;
@@ -302,6 +307,9 @@ const Compras = () => {
         const detalhe = await detalharComprasVendas(storeId, cvInicio, cvFim, linhas);
         if (detalhe) linhas = detalhe as any[];
       }
+      const transf = await lerTransferencias(storeId, cvInicio, cvFim);
+      setTransfNota(notaTransferencias(transf.disponivel));
+      linhas = descontarComprasPorDepartamento(linhas, transf.saidas, mercadologico1);
       setCvLinhas(linhas);
     } catch (err: any) {
       setCvAviso(err.message);
@@ -664,6 +672,8 @@ const Compras = () => {
         r = await chamarRelatorio(storeId, "vendas_hierarquia_periodo", { inicio, fim, limite: 200000 });
       }
       setProdutosAviso(avisoRelatorio(r));
+      const transf = await lerTransferencias(storeId, inicio, fim);
+      r = { ...r, dados: descontarComprasPorProduto(r.dados || [], transf.saidas) };
       const catalogo = await carregarBaseCatalogo(storeId).catch(() => []);
       const cadastro = new Map<string, (typeof catalogo)[number]>();
       for (const produto of catalogo) {
@@ -1093,6 +1103,9 @@ const Compras = () => {
             <div className="flex justify-end mb-4">
               <BotaoFotoTela alvoId="print-compras-vendas" nome="compras-x-vendas" />
             </div>
+            {transfNota && (
+              <p className="text-xs text-muted-foreground">{transfNota}</p>
+            )}
             {cvAviso && (
               <div className="mb-4 rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">
                 {cvAviso}

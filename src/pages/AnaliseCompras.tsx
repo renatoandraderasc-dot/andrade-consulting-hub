@@ -11,6 +11,7 @@ import ClientLayout from "@/components/ClientLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { chamarRelatorioFatiado, avisoRelatorio, pick, num, txt } from "@/lib/vrReport";
+import { lerTransferencias, linhasDeTransferencia, notaTransferencias } from "@/lib/transferencias";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { toast } from "sonner";
@@ -195,6 +196,7 @@ const AnaliseCompras = () => {
   const [limites, setLimites] = useState<LimiteAlcada[]>([]);
   const [loading, setLoading] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [notaTransf, setNotaTransf] = useState<string | null>(null);
   const [cfgOpen, setCfgOpen] = useState(false);
 
   // filtros (todos no front)
@@ -258,7 +260,16 @@ const AnaliseCompras = () => {
       toast.dismiss("ac-lotes");
       const msg = r.indisponivel ? "Relatório não disponível no sistema desta loja." : avisoRelatorio(r);
       setAviso(msg ?? r.aviso ?? null);
-      setBrutos(msg ? [] : r.dados);
+      if (msg) { setBrutos([]); setNotaTransf(null); return; }
+      // Saídas por transferência entre lojas entram como linhas negativas; as notas não mudam.
+      try {
+        const transf = await lerTransferencias(sid, iso(range.from), iso(range.to), { forcar: true });
+        setNotaTransf(notaTransferencias(transf.disponivel));
+        setBrutos([...r.dados, ...linhasDeTransferencia(transf.saidas)]);
+      } catch (e) {
+        // Sem as saídas o total de compras ficaria errado: mantém o que já estava na tela.
+        setAviso(e instanceof Error ? e.message : "Não foi possível ler as transferências entre lojas.");
+      }
     } finally { setLoading(false); }
   };
 
@@ -460,6 +471,7 @@ const AnaliseCompras = () => {
         ) : <Card className="p-3">{filtrosUI}</Card>}
 
         {aviso && <Card className="p-4 text-sm text-muted-foreground">{aviso}</Card>}
+        {notaTransf && <p className="text-xs text-muted-foreground">{notaTransf}</p>}
 
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2">
           <KPI t="Total comprado" v={brl(kpi.total)} />

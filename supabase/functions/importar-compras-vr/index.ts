@@ -7,6 +7,7 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
+import { CONSULTA_TRANSFERENCIAS, descontarComprasPorDepartamento, lerSaidas } from "../_shared/transferencias.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -128,6 +129,24 @@ Deno.serve(async (req) => {
         linhas = await buscar(m.ini, m.fim);
       } catch (e) {
         return json({ erro: e instanceof Error ? e.message : String(e) }, 502);
+      }
+
+      // Saídas por transferência entre lojas não são compra desta loja.
+      // Ponte sem a consulta: grava sem desconto. Consulta que já funcionou e falhou: não grava.
+      const depDe = (l: unknown) => {
+        const linha = l as Record<string, unknown>;
+        return mercadologico1(linha) || mapa.get(norm(String(pick(linha, "secao") ?? ""))) || "SEM DEPARTAMENTO";
+      };
+      const transf = await consultarRelatorioLoja({
+        supabaseUrl, serviceKey, storeId: store_id, relatorio: CONSULTA_TRANSFERENCIAS,
+        params: { inicio: m.ini, fim: m.fim }, cfg, timeoutMs: 110000,
+      });
+      if (transf.ok && Array.isArray(transf.dados)) {
+        linhas = descontarComprasPorDepartamento(linhas, lerSaidas(transf.dados, depDe), depDe);
+      } else {
+        const { count, error } = await supabase.from("relatorio_cache").select("id", { count: "exact", head: true })
+          .eq("store_id", store_id).eq("relatorio", CONSULTA_TRANSFERENCIAS);
+        if (error || (count ?? 0) > 0) return json({ erro: "falha ao ler as transferências entre lojas; histórico não alterado" }, 502);
       }
 
       const acc = new Map<string, { venda: number; cmv: number; compra: number }>();

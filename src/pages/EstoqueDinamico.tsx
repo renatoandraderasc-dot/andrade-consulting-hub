@@ -18,6 +18,7 @@ import { ALIAS_EAN, chamarRelatorio, avisoRelatorio, pick as col, num } from "@/
 import { mercadologicoNivel1, mercadologicoNivel2, mercadologicoNivel3 } from "@/lib/mercadologico";
 import { aplicarComprasFiltradas, complementarVendasEstoque, descontarTransferencias } from "@/lib/estoqueVendas";
 import { ontemIso } from "@/lib/hubDiario";
+import { lerTransferencias, NOTA_SEM_TRANSFERENCIAS } from "@/lib/transferencias";
 
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -218,12 +219,7 @@ const EstoqueDinamico = () => {
       // Saídas por transferência entre lojas saem das compras do período.
       // Loja cuja ponte ainda não tem a consulta segue sem o desconto, com aviso.
       passo(38, "Buscando transferências de saída entre lojas...");
-      const transf = await chamarRelatorio(storeId, "transferencias_saida", {
-        inicio: iso(range.from), fim: iso(range.to),
-      }, { forcar: true });
-      if (!transf.indisponivel && (transf.offline || transf.erro || transf.aviso)) {
-        throw new Error("Não foi possível ler as transferências entre lojas. Mantivemos os dados anteriores.");
-      }
+      const transf = await lerTransferencias(storeId, iso(range.from), iso(range.to), { forcar: true });
       if (usarEntradas) {
         const produtos = new Map<string, unknown>();
         for (const l of ac.dados) {
@@ -312,7 +308,7 @@ const EstoqueDinamico = () => {
     // Compras seguem o filtro; as vendas são SEMPRE recalculadas da entrada do período
     // até ontem (D-1). O número pronto da ponte não é usado: pode cobrir só o último dia.
     base = aplicarComprasFiltradas(base, ac.dados);
-    if (!transf.indisponivel) base = descontarTransferencias(base, transf.dados);
+    if (transf.disponivel) base = descontarTransferencias(base, transf.saidas.map(t => ({ codigo: t.codigo, qtd_saida: t.qtd, ...(t.valor > 0 ? { valor_saida: t.valor } : {}) })));
     {
       let n = 0;
       base = await complementarVendasEstoque(base, iso(range.from), iso(range.to), ontemIso(),
@@ -339,8 +335,8 @@ const EstoqueDinamico = () => {
     });
 
       setLinhas(base);
-      setNotaTransferencias(transf.indisponivel
-        ? "Transferências entre lojas ainda não descontadas: o sistema desta loja não tem a consulta de saídas."
+      setNotaTransferencias(!transf.disponivel
+        ? NOTA_SEM_TRANSFERENCIAS
         : `Compras já descontadas das transferências de saída entre lojas (${base.filter(l => (l.qtdTransferida ?? 0) > 0).length} produtos).`);
     } catch (e) {
       setAviso(
