@@ -540,6 +540,13 @@
       "when": 1796231036465,
       "tag": "0076_encarte_regras_familia",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796232362341,
+      "tag": "0077_encarte_prioridades_estoque_dinamico",
+      "breakpoints": true
     }
   ]
 }

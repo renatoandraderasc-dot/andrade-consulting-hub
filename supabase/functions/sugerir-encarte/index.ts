@@ -12,6 +12,10 @@ import {
   chaveFamilia, expandirDescricao, familiaLivre, familiaProduto, podeSelecionarFamilia,
   type EscopoFamilia,
 } from "./familia.ts";
+import {
+  calcularEstoqueDinamico, compararPrioridade, dataIso, entradaConfiavel, prioridadesDoProduto,
+  somarVendasDoDia, ultimasEntradas, type EntradaProduto, type EstoqueDinamico,
+} from "./estoqueDinamico.ts";
 
 type Row = Record<string, unknown>;
 
@@ -125,6 +129,8 @@ Deno.serve(async (req) => {
     const escopoCfg = txt(cfgLoja.data?.familia_escopo);
     const escopoFamilia: EscopoFamilia = escopoCfg === "face" || escopoCfg === "desligado" ? escopoCfg : "encarte";
     const repetirSemOpcao = txt(cfgLoja.data?.familia_sem_opcao) === "repetir";
+    const promoDias = Number(cfgLoja.data?.prioridade_promocao_dias ?? 60);
+    const estoqueAltoDias = Number(cfgLoja.data?.estoque_dinamico_alto_dias ?? 30);
 
     // ---------- base do ERP ----------
     // Algumas pontes registram o relatorio com prefixo (ex.: "02-encarte_base")
@@ -252,6 +258,9 @@ Deno.serve(async (req) => {
         ultima_oferta_fim: txt(pick(r, "ultima_oferta_fim", "data_fim_ultima_oferta", "ultima_oferta")),
         ultima_oferta_preco: num(pick(r, "preco_ultima_oferta", "ultima_oferta_preco")),
         ofertas_90d: num(pick(r, "ofertas_90d")),
+        ultima_entrada: dataIso(pick(r, "ultima_entrada", "data_ultima_entrada", "ultima_compra", "data_ultima_compra")),
+        qtd_ultima_entrada: num(pick(r, "qtd_ultima_entrada", "quantidade_ultima_entrada", "qtd_entrada")),
+        venda_desde_entrada: pick(r, "venda_desde_entrada", "qtd_venda_desde_entrada", "venda_apos_entrada"),
       };
     }).filter((p) => p.codigo && p.preco_venda > 0);
 
@@ -390,7 +399,7 @@ Deno.serve(async (req) => {
     for (const r of regras) {
       const tipo = txt(r.tipo_alvo);
       if (tipo === "produto") {
-        if (txt(r.codigo)) regraPorCodigo.set(txt(r.codigo), r);
+        if (txt(r.codigo)) { regraPorCodigo.set(txt(r.codigo), r); regraPorCodigo.set(semZeros(txt(r.codigo)), r); }
         if (txt(r.ean)) regraPorEan.set(txt(r.ean), r);
       } else if (tipo === "categoria" && txt(r.categoria_id)) {
         regraPorCategoria.set(txt(r.categoria_id), r);
@@ -403,7 +412,7 @@ Deno.serve(async (req) => {
     /** produto (peso 1) > categoria (2) > departamento (3) */
     const regraDoProduto = (p: Prod2): Row | null => {
       const c = catDe.get(p.codigo);
-      return regraPorCodigo.get(p.codigo)
+      return regraPorCodigo.get(p.codigo) ?? regraPorCodigo.get(semZeros(p.codigo))
         ?? (p.ean ? regraPorEan.get(p.ean) ?? null : null)
         ?? (c ? regraPorCategoria.get(txt(c.id)) ?? null : null)
         ?? regraPorDep.get(norm(p.secao))
@@ -439,6 +448,109 @@ Deno.serve(async (req) => {
     const janelaGiro = Number(reg.janela_giro_dias ?? 90);
     const giroDe = (p: Prod2) =>
       janelaGiro <= 30 ? p.venda_30d : janelaGiro <= 90 ? (p.venda_90d || p.venda_30d) : (p.venda_365d || p.venda_90d);
+
+    // ---------- estoque dinamico ----------
+    // Quantidade da ultima entrada menos o que vendeu desde essa entrada. A quantidade vem do
+    // relatorio da loja (quando ele informa) ou das entradas salvas no Hub; as vendas, dos dias
+    // salvos no Hub. Sem a entrada ou sem as vendas do periodo o valor fica desconhecido.
+    const dinamicoPorCodigo = new Map<string, EstoqueDinamico>();
+    try {
+      const entradas = new Map<string, EntradaProduto>();
+      const pendentesHub: Prod2[] = [];
+      for (const p of poolBase) {
+        if (p.ultima_entrada && p.qtd_ultima_entrada > 0) {
+          entradas.set(semZeros(p.codigo), { data: p.ultima_entrada, qtd: p.qtd_ultima_entrada });
+        } else pendentesHub.push(p);
+      }
+      const inicio180 = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+      type Indice = { id: number; fim: string; linhas: number | null; params: Row | null; atualizado_em: string };
+      // one saved reading per day: the fullest one, then the newest
+      const leiturasDiarias = async (relatorio: string, desde: string): Promise<Indice[]> => {
+        const { data } = await service.from("relatorio_cache")
+          .select("id, fim, linhas, params, atualizado_em")
+          .eq("store_id", store_id).eq("relatorio", relatorio)
+          .gte("fim", desde).lte("fim", hojeIso).gt("linhas", 0).limit(2000);
+        const porDia = new Map<string, Indice>();
+        for (const r of (data ?? []) as Indice[]) {
+          const pr = r.params ?? {};
+          if (dataIso(pr.inicio) !== dataIso(pr.fim) || dataIso(pr.fim) !== r.fim) continue;
+          const atual = porDia.get(r.fim);
+          if (!atual || num(r.linhas) > num(atual.linhas) ||
+            (num(r.linhas) === num(atual.linhas) && r.atualizado_em > atual.atualizado_em)) porDia.set(r.fim, r);
+        }
+        return [...porDia.values()].sort((a, b) => a.fim.localeCompare(b.fim));
+      };
+      const lerDados = async (ids: number[], cada: (fim: string, dados: Row[]) => void) => {
+        for (let i = 0; i < ids.length; i += 8) {
+          const { data } = await service.from("relatorio_cache")
+            .select("fim, dados").in("id", ids.slice(i, i + 8));
+          for (const r of (data ?? []) as { fim: string; dados: Row[] }[]) {
+            if (Array.isArray(r.dados)) cada(r.fim, r.dados);
+          }
+        }
+      };
+
+      if (pendentesHub.length) {
+        const diasCompras = await leiturasDiarias("analise_compras", inicio180);
+        if (diasCompras.length) {
+          const linhasCompras: Row[] = [];
+          await lerDados(diasCompras.map((d) => d.id), (fim, dados) => {
+            for (const l of dados) linhasCompras.push({ ...lower(l), data_entrada: dataIso(lower(l).data_entrada) || fim });
+          });
+          const salvas = ultimasEntradas(linhasCompras);
+          const ultimoDia = diasCompras[diasCompras.length - 1].fim;
+          for (const p of pendentesHub) {
+            const e = entradaConfiavel(salvas.get(semZeros(p.codigo)), p.ultima_entrada, ultimoDia, hojeIso);
+            if (e) entradas.set(semZeros(p.codigo), e);
+          }
+        }
+      }
+
+      if (entradas.size) {
+        const vendido = new Map<string, number>();
+        const comVendaInformada = new Set<string>();
+        for (const p of poolBase) {
+          if (p.venda_desde_entrada != null && entradas.has(semZeros(p.codigo))) {
+            vendido.set(semZeros(p.codigo), num(p.venda_desde_entrada));
+            comVendaInformada.add(semZeros(p.codigo));
+          }
+        }
+        const aSomar = new Map([...entradas].filter(([c]) => !comVendaInformada.has(c)));
+        let primeiroDia = "", ultimoDia = "";
+        if (aSomar.size) {
+          let desde = hojeIso;
+          for (const e of aSomar.values()) if (e.data < desde) desde = e.data;
+          if (desde < inicio180) desde = inicio180;
+          const diasVendas = await leiturasDiarias("ranking_produtos", inicio180);
+          if (diasVendas.length) {
+            primeiroDia = diasVendas[0].fim;
+            ultimoDia = diasVendas[diasVendas.length - 1].fim;
+            await lerDados(diasVendas.filter((d) => d.fim >= desde).map((d) => d.id),
+              (fim, dados) => somarVendasDoDia(vendido, fim, dados.map(lower), aSomar));
+          }
+        }
+        for (const [cod, e] of entradas) {
+          const d = comVendaInformada.has(cod)
+            ? calcularEstoqueDinamico(e, vendido.get(cod) ?? 0, e.data, hojeIso)
+            : calcularEstoqueDinamico(e, vendido.get(cod) ?? 0, primeiroDia, ultimoDia);
+          if (d) dinamicoPorCodigo.set(cod, d);
+        }
+      }
+      console.log(`[sugerir-encarte] estoque_dinamico entradas=${entradas.size} calculados=${dinamicoPorCodigo.size} pool=${poolBase.length}`);
+    } catch (e) {
+      console.log(`[sugerir-encarte] estoque dinamico nao calculado: ${e instanceof Error ? e.message : e}`);
+    }
+    const dinamicoDe = (p: Prod2): EstoqueDinamico | null => dinamicoPorCodigo.get(semZeros(p.codigo)) ?? null;
+    const prioridadesDe = (p: Prod2) => prioridadesDoProduto({
+      ultimaOferta: ultimaOfertaDe(p)?.data ?? null,
+      estoqueDinamico: dinamicoDe(p)?.estoque_dinamico ?? null,
+      vendaDia: (p.volume_30d || p.volume_90d / 3) / 30,
+    }, hojeIso, { promoDias, estoqueAltoDias });
+    const detalheEstoque = (p: Prod2) => ({
+      ...(dinamicoDe(p) ?? { estoque_dinamico: null }),
+      ultima_entrada: dinamicoDe(p)?.entrada_data ?? (p.ultima_entrada || null),
+      prioridades: prioridadesDe(p),
+    });
 
     // ---------- montagem por slot ----------
     const usadosCodigos = new Set<string>();
@@ -606,8 +718,8 @@ Deno.serve(async (req) => {
       }
 
       const avaliados = candidatos
-        .map((p) => ({ p, ...avaliar(p, candidatos) }))
-        .sort((a, b) => b.score - a.score);
+        .map((p) => ({ p, ...avaliar(p, candidatos), prioridades: prioridadesDe(p) }))
+        .sort(compararPrioridade);
       const melhor = avaliados[0];
       const p = melhor.p;
       const cat = catDe.get(p.codigo) ?? null;
@@ -640,6 +752,7 @@ Deno.serve(async (req) => {
           preco_oferta: pr.preco, score: a.score, motivo: a.componentes,
           categoria: txt(catDe.get(a.p.codigo)?.nome ?? ""),
           volume_30d: a.p.volume_30d, estoque: a.p.estoque,
+          ...detalheEstoque(a.p),
           preco_concorrente: cp, concorrente: a.conc?.nome ?? null,
           concorrentes: concorrentesPorEan.get(a.p.ean) ?? [],
           ultima_oferta_preco: ultimaOfertaDe(a.p)?.preco ?? null,
@@ -676,6 +789,7 @@ Deno.serve(async (req) => {
         motivo: {
           familia: familiaDe(p),
           ...melhor.componentes,
+          ...detalheEstoque(p),
           preco_concorrente: concPreco,
           concorrente: melhor.conc?.nome ?? null,
           coletado_em: melhor.conc?.coletado_em ?? null,
@@ -762,6 +876,7 @@ Deno.serve(async (req) => {
         motivo: {
           familia: familiaDe(prod),
           fixo: true,
+          ...detalheEstoque(prod),
           preco_concorrente: conc?.preco ?? null, concorrente: conc?.nome ?? null,
           coletado_em: conc?.coletado_em ?? null,
           concorrentes: concorrentesPorEan.get(prod.ean) ?? [],
@@ -819,6 +934,7 @@ Deno.serve(async (req) => {
         ultima_oferta_preco: u?.preco ?? null,
         ultima_oferta_fim: u?.data ?? null,
         ultima_oferta_origem: u?.origem ?? null,
+        prioridades: prioridadesDe(prod),
       };
     }
 

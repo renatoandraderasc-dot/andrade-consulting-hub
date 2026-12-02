@@ -14,7 +14,7 @@ import ModeloTab from "@/components/encarte-sugestao/ModeloTab";
 import ImpressaoTab from "@/components/encarte-sugestao/ImpressaoTab";
 import ProgramarPromocaoDialog from "@/components/encarte-sugestao/ProgramarPromocaoDialog";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
-import { produtoNaLinha } from "@/lib/encarteMontagem";
+import { produtoBloqueado, produtoNaLinha } from "@/lib/encarteMontagem";
 import { hojeLocal } from "@/lib/repricingPrecos";
 import {
   Alternativa, CalendarioRow, CategoriaRow, DiagnosticoEncarte, Face, ItemEncarte, ModeloRow,
@@ -154,6 +154,13 @@ const EncarteSugestao = () => {
       .find((l) => l.encontrado && l.codigo &&
         [l.codigo, l.ean, l.codigo_digitado].some((v) => limpo(v) === limpo(codigo)));
     if (!linha) { toast.error(`Produto ${codigo} não encontrado no sistema da loja`); return false; }
+    const { data: bloqueios } = await supabase
+      .from("encarte_posicao_regra").select("codigo, ean")
+      .eq("store_id", storeId).eq("tipo_alvo", "produto").eq("posicao", "excluir").eq("ativo", true);
+    if (produtoBloqueado(bloqueios ?? [], linha)) {
+      toast.error(`${linha.descricao} está na lista de produtos que não podem entrar no encarte`);
+      return false;
+    }
     const repetido = itens.find((i) => i.codigo === linha.codigo && !(i.face === face && i.posicao === posicao));
     if (repetido) { toast.error(`${linha.descricao} já está no encarte (${repetido.face})`); return false; }
     const { data: cfg } = await supabase

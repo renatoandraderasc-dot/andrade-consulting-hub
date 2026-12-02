@@ -52,6 +52,31 @@ const PESOS: Record<string, string> = {
   giro: "peso_giro", folga_margem: "peso_margem", competitividade: "peso_concorrente", estoque: "peso_estoque",
 };
 
+export const ROTULO_PRIORIDADE: Record<string, string> = {
+  promocao_recente: "esteve em promoção recentemente",
+  estoque_dinamico_alto: "estoque dinâmico alto",
+};
+
+export interface EstoqueDinamicoItem {
+  valor: number;
+  entradaData: string | null;
+  entradaQtd: number | null;
+  vendido: number | null;
+  vendasAte: string | null;
+}
+
+/** Dynamic stock stored with the item: last entry quantity minus sales since that entry. */
+export function estoqueDinamicoDoItem(m: Record<string, unknown> | null | undefined): EstoqueDinamicoItem | null {
+  if (!m || m.estoque_dinamico == null || !isFinite(Number(m.estoque_dinamico))) return null;
+  const n = (v: unknown) => (v == null || !isFinite(Number(v)) ? null : Number(v));
+  const d = (v: unknown) => (typeof v === "string" && soData(v) ? v.slice(0, 10) : null);
+  return {
+    valor: Number(m.estoque_dinamico),
+    entradaData: d(m.entrada_data), entradaQtd: n(m.entrada_qtd),
+    vendido: n(m.venda_desde_entrada), vendasAte: d(m.vendas_ate),
+  };
+}
+
 export interface ItemMotivo {
   codigo?: string | null;
   origem?: string | null;
@@ -73,15 +98,21 @@ export function motivoSugestao(i: ItemMotivo): { principal: string; detalhe: str
       const peso = Number(pesos[PESOS[k]]);
       return { k, valor, contrib: isFinite(peso) && peso > 0 ? valor * peso : valor };
     });
+  const prioridades = (Array.isArray(m.prioridades) ? m.prioridades : [])
+    .map((k) => ROTULO_PRIORIDADE[String(k)]).filter(Boolean);
+  const prioridade = prioridades.length ? `Prioridade: ${prioridades.join(" e ")}` : "";
   if (!partes.length) {
-    return i.origem === "manual" ? { principal: "Escolhido manualmente", detalhe: "" } : null;
+    if (i.origem === "manual") return { principal: "Escolhido manualmente", detalhe: prioridade };
+    return prioridade ? { principal: prioridade, detalhe: "" } : null;
   }
   const maior = [...partes].sort((a, b) => b.contrib - a.contrib)[0];
   const pontos = partes.map((p) => `${ROTULOS[p.k].split(" ")[0].toLowerCase()} ${(p.valor * 100).toFixed(0)}%`);
   const extra = (i.nivel_relaxamento ?? 0) > 0 && i.motivo_escolha ? ` · ${i.motivo_escolha}` : "";
   return {
-    principal: i.origem === "manual" ? `Escolhido manualmente · ${ROTULOS[maior.k]}` : ROTULOS[maior.k],
-    detalhe: pontos.join(" · ") + extra,
+    principal: i.origem === "manual"
+      ? `Escolhido manualmente · ${ROTULOS[maior.k]}`
+      : prioridade || ROTULOS[maior.k],
+    detalhe: (prioridade && i.origem !== "manual" ? `${ROTULOS[maior.k]} · ` : "") + pontos.join(" · ") + extra,
   };
 }
 

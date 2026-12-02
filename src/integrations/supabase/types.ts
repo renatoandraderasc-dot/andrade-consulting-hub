@@ -1080,12 +1080,14 @@ export type Database = {
         Row: {
           carga_tributaria_pct: number
           created_at: string
+          estoque_dinamico_alto_dias: number
           familia_escopo: string
           familia_sem_opcao: string
           fecha_domingo: boolean
           id: string
           janela_nao_repetir_semanas: number
           margem_minima_pct: number
+          prioridade_promocao_dias: number
           split_capa: number
           split_verso: number
           store_id: string
@@ -1098,12 +1100,14 @@ export type Database = {
         Insert: {
           carga_tributaria_pct?: number
           created_at?: string
+          estoque_dinamico_alto_dias?: number
           familia_escopo?: string
           familia_sem_opcao?: string
           fecha_domingo?: boolean
           id?: string
           janela_nao_repetir_semanas?: number
           margem_minima_pct?: number
+          prioridade_promocao_dias?: number
           split_capa?: number
           split_verso?: number
           store_id: string
@@ -1115,12 +1119,14 @@ export type Database = {
         Update: {
           carga_tributaria_pct?: number
           created_at?: string
+          estoque_dinamico_alto_dias?: number
           familia_escopo?: string
           familia_sem_opcao?: string
           fecha_domingo?: boolean
           id?: string
           janela_nao_repetir_semanas?: number
           margem_minima_pct?: number
+          prioridade_promocao_dias?: number
           split_capa?: number
           split_verso?: number
           store_id?: string

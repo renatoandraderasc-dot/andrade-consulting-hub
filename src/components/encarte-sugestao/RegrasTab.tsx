@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import { Save } from "lucide-react";
 import { RegraRow, faixaLabel } from "./types";
+import ProdutosBloqueados from "./ProdutosBloqueados";
 
 interface Props {
   storeId: string;
@@ -25,6 +26,8 @@ interface RegrasLoja {
   venda_minima_periodo: number;
   carga_tributaria_pct: number;
   variacao_max_pct: number;
+  prioridade_promocao_dias: number;
+  estoque_dinamico_alto_dias: number;
 }
 
 const PADRAO: RegrasLoja = {
@@ -35,17 +38,21 @@ const PADRAO: RegrasLoja = {
   venda_minima_periodo: 0,
   carga_tributaria_pct: 0,
   variacao_max_pct: 40,
+  prioridade_promocao_dias: 60,
+  estoque_dinamico_alto_dias: 30,
 };
 
 const CAMPOS = Object.keys(PADRAO).join(", ");
 
 const ETAPAS = [
-  "Só entram produtos com preço de venda e que não estejam excluídos em Capa & Verso.",
+  "Só entram produtos com preço de venda e que não estejam na lista de produtos bloqueados ou excluídos em Capa & Verso.",
   "Produtos fixados em Capa & Verso ocupam primeiro as posições deles.",
   "Cada posição do modelo procura produtos do departamento (e da categoria, quando definida) com venda no período.",
   "Ficam de fora os que estão abaixo da margem mínima, os que saíram em encarte dentro da janela de não repetir e os sem estoque.",
   "Um produto nunca aparece duas vezes, e produtos da mesma família seguem a regra escolhida abaixo.",
-  "Entre os que sobraram, ganha o de maior pontuação: giro, folga de margem, preço do concorrente e estoque, com os pesos da faixa.",
+  "Entre os que sobraram, passam na frente os que estiveram em promoção recentemente e os com estoque dinâmico alto (quem tem os dois vem primeiro).",
+  "Depois vale a maior pontuação: giro, folga de margem, preço do concorrente e estoque, com os pesos da faixa.",
+  "Estoque dinâmico é a quantidade da última entrada menos o que vendeu desde essa entrada.",
   "O preço de oferta parte do desconto do calendário, mira 1% abaixo do concorrente e respeita o piso de margem e o desconto máximo da faixa.",
 ];
 
@@ -190,8 +197,14 @@ const RegrasTab = ({ storeId, isAdmin }: Props) => {
             "Usada no cálculo do preço margem zero (PMZ).", "0.1")}
           {numero("variacao_max_pct", "Variação máxima de preço (%)",
             "Acima disso a oferta recebe um alerta para conferência.", "0.1")}
+          {numero("prioridade_promocao_dias", "Priorizar quem esteve em promoção nos últimos (dias)",
+            "Produto que entrou em promoção nesse prazo passa na frente. 0 = não priorizar.")}
+          {numero("estoque_dinamico_alto_dias", "Estoque dinâmico alto a partir de (dias de venda)",
+            "A sobra da última entrada cobre mais que esse número de dias de venda. 0 = não priorizar.")}
         </div>
       </Card>
+
+      <ProdutosBloqueados storeId={storeId} isAdmin={isAdmin} />
 
       <Card className="p-4 space-y-3">
         <div>

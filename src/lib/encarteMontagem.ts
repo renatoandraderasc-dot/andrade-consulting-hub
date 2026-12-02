@@ -57,3 +57,16 @@ export function produtoNaLinha(item: ItemEncarte, l: LinhaManual, cargaPct: numb
     },
   };
 }
+
+export interface RegraBloqueio { codigo: string | null; ean: string | null }
+const semZeros = (v: unknown) => String(v ?? "").trim().replace(/^0+/, "");
+
+/** A blocked product is matched by internal code or barcode, ignoring leading zeros. */
+export function produtoBloqueado(
+  bloqueios: RegraBloqueio[], produto: { codigo?: string | null; ean?: string | null },
+): boolean {
+  const cod = semZeros(produto.codigo);
+  const ean = semZeros(produto.ean);
+  return bloqueios.some((b) =>
+    (!!cod && semZeros(b.codigo) === cod) || (!!ean && semZeros(b.ean) === ean));
+}

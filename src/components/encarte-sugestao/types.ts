@@ -86,6 +86,13 @@ export interface Alternativa {
   ultima_oferta_preco?: number | null;
   ultima_oferta_fim?: string | null;
   ultima_oferta_origem?: string | null;
+  estoque_dinamico?: number | null;
+  entrada_data?: string | null;
+  entrada_qtd?: number | null;
+  venda_desde_entrada?: number | null;
+  vendas_ate?: string | null;
+  ultima_entrada?: string | null;
+  prioridades?: string[];
 }
 
 export interface CalendarioRow {

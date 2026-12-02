@@ -12,7 +12,7 @@ import {
   AlertTriangle, CalendarClock, Check, Lock, Unlock, Pin, Plus, RefreshCw, Repeat, Save, Sparkles, Trash2,
 } from "lucide-react";
 import { formatBRL, formatBRDate } from "@/lib/formatters";
-import { ConcorrentePreco, diasDesde, motivoSugestao } from "@/lib/encartePromocao";
+import { ConcorrentePreco, diasDesde, estoqueDinamicoDoItem, motivoSugestao } from "@/lib/encartePromocao";
 import { hojeLocal } from "@/lib/repricingPrecos";
 import {
   FAIXAS_ENCARTE, departamentosDisponiveis, novaLinha, removerLinha,
@@ -113,6 +113,10 @@ const MontagemTab = (p: Props) => {
                 ultima_oferta_preco: a.ultima_oferta_preco ?? null,
                 ultima_oferta_fim: a.ultima_oferta_fim ?? null,
                 ultima_oferta_origem: a.ultima_oferta_origem ?? null,
+                estoque_dinamico: a.estoque_dinamico ?? null,
+                entrada_data: a.entrada_data ?? null, entrada_qtd: a.entrada_qtd ?? null,
+                venda_desde_entrada: a.venda_desde_entrada ?? null, vendas_ate: a.vendas_ate ?? null,
+                ultima_entrada: a.ultima_entrada ?? null, prioridades: a.prioridades ?? [],
               },
               nivel_relaxamento: 0, motivo_escolha: null,
             }
@@ -176,6 +180,7 @@ const MontagemTab = (p: Props) => {
                 <th className="py-2 pr-2 text-right">Preço base</th>
                 <th className="py-2 pr-2 text-right">Margem</th>
                 <th className="py-2 pr-2 text-right">Última promoção</th>
+                <th className="py-2 pr-2 text-right">Estoque dinâmico</th>
                 <th className="py-2 pr-2">Concorrentes</th>
                 <th className="py-2 pr-2 text-right">Oferta</th>
                 <th className="py-2 pr-2 text-right">Margem oferta</th>
@@ -186,14 +191,14 @@ const MontagemTab = (p: Props) => {
               {p.loading &&
                 Array.from({ length: 8 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={14} className="py-1.5">
+                    <td colSpan={15} className="py-1.5">
                       <Skeleton className="h-6 w-full" />
                     </td>
                   </tr>
                 ))}
               {!p.loading && linhas.length === 0 && (
                 <tr>
-                  <td colSpan={14} className="py-8 text-center text-muted-foreground">
+                  <td colSpan={15} className="py-8 text-center text-muted-foreground">
                     Nenhuma posição carregada. Escolha o encarte e clique em Gerar sugestão.
                   </td>
                 </tr>
@@ -340,6 +345,51 @@ const MontagemTab = (p: Props) => {
                               </span>
                             )}
                           </>
+                        );
+                      })()}
+                    </td>
+                    <td className="py-1.5 pr-2 text-right whitespace-nowrap">
+                      {(() => {
+                        const m = (i.motivo ?? {}) as Record<string, unknown>;
+                        const ed = i.codigo ? estoqueDinamicoDoItem(m) : null;
+                        const qtd = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+                        if (!ed) {
+                          const entrada = typeof m.ultima_entrada === "string" && m.ultima_entrada ? m.ultima_entrada : null;
+                          return (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="text-muted-foreground cursor-help">
+                                  —
+                                  {i.codigo && entrada && (
+                                    <span className="block text-[10px]">entrada {formatBRDate(entrada)}</span>
+                                  )}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent className="max-w-xs">
+                                Sem a quantidade da última entrada ou sem as vendas salvas desde ela, o estoque
+                                dinâmico não é calculado.
+                              </TooltipContent>
+                            </Tooltip>
+                          );
+                        }
+                        return (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="cursor-help">
+                                <span className={`font-medium ${ed.valor < 0 ? "text-destructive" : ""}`}>{qtd(ed.valor)}</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  {ed.entradaQtd != null && `${qtd(ed.entradaQtd)} − ${qtd(ed.vendido ?? 0)}`}
+                                  {ed.entradaData && ` · ${formatBRDate(ed.entradaData)}`}
+                                </span>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-xs">
+                              Última entrada{ed.entradaData ? ` em ${formatBRDate(ed.entradaData)}` : ""}:{" "}
+                              {ed.entradaQtd != null ? qtd(ed.entradaQtd) : "—"} · vendido desde então:{" "}
+                              {qtd(ed.vendido ?? 0)}
+                              {ed.vendasAte ? ` (vendas salvas até ${formatBRDate(ed.vendasAte)})` : ""}
+                            </TooltipContent>
+                          </Tooltip>
                         );
                       })()}
                     </td>
