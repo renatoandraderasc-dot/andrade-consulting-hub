@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  dimensionar, montarCurva, planejarSetor, fracaoAberta, setorDoErp, origemDoSetor, lerSetor, siglaSetor,
+  dimensionar, montarCurva, planejarSetor, codigosUnicos, fracaoAberta, setorDoErp, origemDoSetor, lerSetor, siglaSetor,
   type HorarioSemana, type LinhaVenda, type MarcoDim,
 } from "./dimensionamento";
 import { duracaoLiquidaTurno, sugerirJornadaDiaria } from "./escala-motor";
@@ -179,5 +179,20 @@ describe("turnos e cobertura para o gerador", () => {
     expect(siglaSetor("Frente de Caixa")).toBe("FC");
     expect(siglaSetor("Açougue")).toBe("ACO");
     expect(siglaSetor("Prevenção de Perdas")).toBe("PP");
+  });
+
+  it("setores com a mesma sigla não dividem código de turno", () => {
+    const plano = (departamento: string) => ({
+      departamento, cobertura: [], avisos: [],
+      turnos: ["A", "F"].map((x) => ({ departamento, codigo: `${siglaSetor(departamento)}-${x}`, nome: x, inicio: "07:00", fim: "15:20", intervalo_min: 60, pessoas: 2 })),
+    });
+    const codigos = (ps: ReturnType<typeof codigosUnicos>) => ps.map((p) => p.turnos.map((t) => t.codigo));
+    const primeira = codigosUnicos([plano("Perecíveis"), plano("Perfumaria"), plano("Açougue")], []);
+    expect(codigos(primeira)).toEqual([["PER-A", "PER-F"], ["PER2-A", "PER2-F"], ["ACO-A", "ACO-F"]]);
+    // ao aplicar de novo, com os turnos já gravados, cada setor mantém os seus códigos
+    const gravados = primeira.flatMap((p) => p.turnos.map((t) => ({ departamento: t.departamento, codigo: t.codigo })));
+    expect(codigos(codigosUnicos([plano("Perecíveis"), plano("Perfumaria"), plano("Açougue")], gravados))).toEqual(codigos(primeira));
+    // um turno cadastrado à mão com o mesmo código também não é regravado
+    expect(codigos(codigosUnicos([plano("Açougue")], [{ departamento: null, codigo: "ACO-A" }]))).toEqual([["ACO2-A", "ACO2-F"]]);
   });
 });

@@ -433,6 +433,25 @@ export function siglaSetor(departamento: string): string {
   return (palavras[0] || "SET").slice(0, 3);
 }
 
+/**
+ * Dois setores podem gerar a mesma sigla (PERECÍVEIS e PERFUMARIA → PER) e o código do turno é único por loja.
+ * Quando o código já pertence a outro setor, nesta leva ou entre os turnos já cadastrados, a sigla ganha um
+ * número (PER2-A), sempre o mesmo a cada aplicação, para um setor nunca regravar o turno de outro.
+ */
+export function codigosUnicos(planos: PlanoSetor[], existentes: { departamento: string | null; codigo: string }[]): PlanoSetor[] {
+  const dono = new Map<string, string | null>(existentes.map((t) => [t.codigo, t.departamento]));
+  return planos.map((plano) => {
+    if (!plano.turnos.length) return plano;
+    const livre = (codigo: string) => !dono.has(codigo) || dono.get(codigo) === plano.departamento;
+    const trocar = (codigo: string, n: number) => (n === 1 ? codigo : codigo.replace(/-([^-]+)$/, `${n}-$1`));
+    let n = 1;
+    while (!plano.turnos.every((t) => livre(trocar(t.codigo, n)))) n++;
+    const turnos = plano.turnos.map((t) => ({ ...t, codigo: trocar(t.codigo, n) }));
+    turnos.forEach((t) => dono.set(t.codigo, plano.departamento));
+    return n === 1 ? plano : { ...plano, turnos };
+  });
+}
+
 function hamilton(total: number, pesos: number[], minimoCada: number): number[] {
   const n = pesos.length;
   if (!n) return [];

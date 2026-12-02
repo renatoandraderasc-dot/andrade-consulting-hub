@@ -44,4 +44,15 @@ describe("client selection across tabs", () => {
     expect(restoreSelectedStore("renato", session, local)).toBe("f-silva");
     expect(restoreSelectedStore("renato", storage(), local)).toBe("f-silva");
   });
+  it("keeps a reloaded tab on its own store after another tab switched", () => {
+    const first = storage(), second = storage(), local = storage();
+    restoreSelectedStore("renato", first, local);
+    saveSelectedStore("cliente-a", first, local);
+    restoreSelectedStore("renato", second, local);
+    saveSelectedStore("cliente-b", second, local);
+    expect(restoreSelectedStore("renato", first, local)).toBe("cliente-a");
+    expect(first.getItem("selectedStoreId")).toBe("cliente-a");
+    // reloading the first tab does not change what new tabs inherit
+    expect(restoreSelectedStore("renato", storage(), local)).toBe("cliente-b");
+  });
 });

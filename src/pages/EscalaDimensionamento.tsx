@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { EscalaTopo, Campo, Seletor, useEscala, mensagemErro, DEPARTAMENTOS } from '@/components/escala/EscalaShared';
 import { MARCOS_PADRAO, marcoEfetivo } from '@/lib/escala/escala-motor';
 import {
-  dimensionar, montarCurva, planejarSetor, lerSetor, DIAS_SEMANA, DIAS_CURTO, TOLERANCIA,
+  dimensionar, montarCurva, planejarSetor, codigosUnicos, lerSetor, DIAS_SEMANA, DIAS_CURTO, TOLERANCIA,
   type CurvaVendas, type EntradaSetor, type HorarioSemana, type MarcoDim,
 } from '@/lib/escala/dimensionamento';
 import { buscarVendasHora } from '@/lib/escala/vendasHora';
@@ -95,7 +95,7 @@ export default function EscalaDimensionamento() {
     [setores, horario, curva, referencia, marcos, reserva],
   );
   const planos = useMemo(
-    () => resultado.setores.map((s) => planejarSetor(s, horario, marcos[iAlvo], { reserva: reserva / 100, intervalo_min: dados?.ctx.config.intervalo_min_minutos ?? 60 })),
+    () => codigosUnicos(resultado.setores.map((s) => planejarSetor(s, horario, marcos[iAlvo], { reserva: reserva / 100, intervalo_min: dados?.ctx.config.intervalo_min_minutos ?? 60 })), dados?.turnos || []),
     [resultado, horario, marcos, iAlvo, reserva, dados],
   );
   const total = resultado.totais[iAlvo];
