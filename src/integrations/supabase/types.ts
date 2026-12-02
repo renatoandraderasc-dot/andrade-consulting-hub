@@ -1146,6 +1146,9 @@ export type Database = {
           lista_manual_id: string | null
           modelo_id: string | null
           nome: string
+          promocao_itens: number | null
+          promocao_programada_em: string | null
+          promocao_programada_por: string | null
           status: string
           store_id: string
           tipo_faixa: string | null
@@ -1164,6 +1167,9 @@ export type Database = {
           lista_manual_id?: string | null
           modelo_id?: string | null
           nome: string
+          promocao_itens?: number | null
+          promocao_programada_em?: string | null
+          promocao_programada_por?: string | null
           status?: string
           store_id: string
           tipo_faixa?: string | null
@@ -1181,6 +1187,9 @@ export type Database = {
           lista_manual_id?: string | null
           modelo_id?: string | null
           nome?: string
+          promocao_itens?: number | null
+          promocao_programada_em?: string | null
+          promocao_programada_por?: string | null
           status?: string
           store_id?: string
           tipo_faixa?: string | null

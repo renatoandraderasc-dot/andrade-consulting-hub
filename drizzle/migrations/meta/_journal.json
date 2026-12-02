@@ -526,6 +526,13 @@
       "when": 1796223379716,
       "tag": "0074_book_identidade_logo_consultoria_logados",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796227820529,
+      "tag": "0075_encarte_promocao_programada",
+      "breakpoints": true
     }
   ]
 }

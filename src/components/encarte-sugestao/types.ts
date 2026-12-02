@@ -82,6 +82,10 @@ export interface Alternativa {
   estoque: number;
   preco_concorrente: number | null;
   concorrente: string | null;
+  concorrentes?: { nome: string; preco: number; coletado_em?: string | null }[];
+  ultima_oferta_preco?: number | null;
+  ultima_oferta_fim?: string | null;
+  ultima_oferta_origem?: string | null;
 }
 
 export interface CalendarioRow {

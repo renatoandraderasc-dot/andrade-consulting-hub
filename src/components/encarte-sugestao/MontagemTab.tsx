@@ -9,9 +9,11 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  AlertTriangle, Check, Lock, Unlock, Pin, RefreshCw, Repeat, Save, Sparkles, Trash2,
+  AlertTriangle, CalendarClock, Check, Lock, Unlock, Pin, RefreshCw, Repeat, Save, Sparkles, Trash2,
 } from "lucide-react";
-import { formatBRL } from "@/lib/formatters";
+import { formatBRL, formatBRDate } from "@/lib/formatters";
+import { ConcorrentePreco, diasDesde, motivoSugestao } from "@/lib/encartePromocao";
+import { hojeLocal } from "@/lib/repricingPrecos";
 import {
   Alternativa, CalendarioRow, DiagnosticoEncarte, Face, ItemEncarte, ModeloRow,
   faixaClass, faixaLabel, pct,
@@ -48,6 +50,12 @@ interface Props {
   onGerar: (manterTravados: boolean) => void;
   onSalvar: () => void;
   onAprovar: () => void;
+  /** loja VR: o sistema recebe a promoção direto do Hub */
+  podeProgramar?: boolean;
+  programadaEm?: string | null;
+  onProgramar?: () => void;
+  /** última promoção no sistema da loja, para o produto trocado à mão */
+  onBuscarUltimaOferta?: (codigo: string) => Promise<{ preco: number | null; data: string | null } | null>;
 }
 
 const MontagemTab = (p: Props) => {
@@ -70,7 +78,14 @@ const MontagemTab = (p: Props) => {
       prev.map((i) => (i.face === face && i.posicao === posicao ? { ...i, ...patch } : i)),
     );
 
-  const escolher = (face: Face, posicao: number, a: Alternativa) =>
+  const escolher = (face: Face, posicao: number, a: Alternativa) => {
+    p.onBuscarUltimaOferta?.(a.codigo).then((u) => {
+      if (!u || (u.preco == null && !u.data)) return;
+      p.setItens((prev) => prev.map((i) =>
+        i.face === face && i.posicao === posicao && i.codigo === a.codigo
+          ? { ...i, motivo: { ...(i.motivo ?? {}), ultima_oferta_preco: u.preco, ultima_oferta_fim: u.data, ultima_oferta_origem: "sistema da loja" } }
+          : i));
+    }).catch(() => undefined);
     p.setItens((prev) =>
       prev.map((i) =>
         i.face === face && i.posicao === posicao
@@ -82,11 +97,29 @@ const MontagemTab = (p: Props) => {
               margem_oferta: a.preco_oferta > 0 ? ((a.preco_oferta - a.pmz) / a.preco_oferta) * 100 : 0,
               categoria: a.categoria, score: a.score, estoque: a.estoque,
               volume_30d: a.volume_30d, origem: "manual", alerta: null, ciente: false,
-              motivo: { ...a.motivo, preco_concorrente: a.preco_concorrente, concorrente: a.concorrente },
+              motivo: {
+                ...a.motivo, preco_concorrente: a.preco_concorrente, concorrente: a.concorrente,
+                concorrentes: a.concorrentes ?? [],
+                ultima_oferta_preco: a.ultima_oferta_preco ?? null,
+                ultima_oferta_fim: a.ultima_oferta_fim ?? null,
+                ultima_oferta_origem: a.ultima_oferta_origem ?? null,
+              },
+              nivel_relaxamento: 0, motivo_escolha: null,
             }
           : i,
       ),
     );
+  };
+
+  const hoje = hojeLocal();
+  const concorrentesDe = (i: ItemEncarte): ConcorrentePreco[] => {
+    const m = (i.motivo ?? {}) as Record<string, unknown>;
+    const lista = Array.isArray(m.concorrentes) ? (m.concorrentes as ConcorrentePreco[]) : [];
+    if (lista.length) return lista;
+    return Number(m.preco_concorrente) > 0
+      ? [{ nome: String(m.concorrente ?? "Concorrente"), preco: Number(m.preco_concorrente), coletado_em: (m.coletado_em as string) ?? null }]
+      : [];
+  };
 
   const limpar = (face: Face, posicao: number) =>
     atualizar(face, posicao, {
@@ -127,8 +160,10 @@ const MontagemTab = (p: Props) => {
                 <th className="py-2 pr-2">Produto</th>
                 <th className="py-2 pr-2 text-right">Custo</th>
                 <th className="py-2 pr-2 text-right">PMZ</th>
-                <th className="py-2 pr-2 text-right">Venda</th>
+                <th className="py-2 pr-2 text-right">Preço base</th>
                 <th className="py-2 pr-2 text-right">Margem</th>
+                <th className="py-2 pr-2 text-right">Última promoção</th>
+                <th className="py-2 pr-2">Concorrentes</th>
                 <th className="py-2 pr-2 text-right">Oferta</th>
                 <th className="py-2 pr-2 text-right">Margem oferta</th>
                 <th className="py-2 pr-2 text-right">Ações</th>
@@ -138,14 +173,14 @@ const MontagemTab = (p: Props) => {
               {p.loading &&
                 Array.from({ length: 8 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={12} className="py-1.5">
+                    <td colSpan={14} className="py-1.5">
                       <Skeleton className="h-6 w-full" />
                     </td>
                   </tr>
                 ))}
               {!p.loading && linhas.length === 0 && (
                 <tr>
-                  <td colSpan={12} className="py-8 text-center text-muted-foreground">
+                  <td colSpan={14} className="py-8 text-center text-muted-foreground">
                     Nenhuma posição carregada. Escolha o encarte e clique em Gerar sugestão.
                   </td>
                 </tr>
@@ -225,11 +260,56 @@ const MontagemTab = (p: Props) => {
                           (i.descricao ?? "—")
                         )}
                       </div>
+                      {(() => {
+                        const mot = motivoSugestao(i);
+                        return mot ? (
+                          <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground max-w-xs">
+                            <span className="font-medium text-foreground/80">Motivo: {mot.principal}</span>
+                            {mot.detalhe && <span className="block">{mot.detalhe}</span>}
+                          </p>
+                        ) : null;
+                      })()}
                     </td>
                     <td className="py-1.5 pr-2 text-right">{i.custo != null ? formatBRL(i.custo) : "—"}</td>
                     <td className="py-1.5 pr-2 text-right">{i.pmz != null ? formatBRL(i.pmz) : "—"}</td>
                     <td className="py-1.5 pr-2 text-right">{i.venda_atual != null ? formatBRL(i.venda_atual) : "—"}</td>
                     <td className="py-1.5 pr-2 text-right">{pct(i.margem_atual)}</td>
+                    <td className="py-1.5 pr-2 text-right whitespace-nowrap">
+                      {(() => {
+                        const m = (i.motivo ?? {}) as Record<string, unknown>;
+                        const preco = Number(m.ultima_oferta_preco) > 0 ? Number(m.ultima_oferta_preco) : null;
+                        const data = typeof m.ultima_oferta_fim === "string" && m.ultima_oferta_fim ? m.ultima_oferta_fim : null;
+                        if (!i.codigo || (preco == null && !data)) return <span className="text-muted-foreground">—</span>;
+                        const dias = diasDesde(data, hoje);
+                        return (
+                          <>
+                            {preco != null ? formatBRL(preco) : "—"}
+                            {data && (
+                              <span className="block text-[10px] text-muted-foreground">
+                                {formatBRDate(data)}
+                                {dias != null && dias >= 0 && ` · há ${dias} dias`}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </td>
+                    <td className="py-1.5 pr-2 text-xs">
+                      {(() => {
+                        const lista = i.codigo ? concorrentesDe(i) : [];
+                        if (!lista.length) return <span className="text-muted-foreground">—</span>;
+                        const menor = Math.min(...lista.map((c) => c.preco));
+                        return lista.map((c) => (
+                          <span key={c.nome} className="block whitespace-nowrap">
+                            <span className={c.preco === menor ? "font-semibold" : ""}>{formatBRL(c.preco)}</span>
+                            <span className="text-muted-foreground"> · {c.nome}</span>
+                            {c.coletado_em && (
+                              <span className="text-[10px] text-muted-foreground"> ({formatBRDate(c.coletado_em)})</span>
+                            )}
+                          </span>
+                        ));
+                      })()}
+                    </td>
                     <td className="py-1.5 pr-2 text-right">
                       <Input
                         type="number"
@@ -430,6 +510,25 @@ const MontagemTab = (p: Props) => {
               <TooltipContent>Existem itens com alerta não reconhecido</TooltipContent>
             )}
           </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>
+                <Button
+                  variant="outline"
+                  onClick={p.onProgramar}
+                  disabled={!p.isAdmin || !p.podeProgramar || p.loading || !p.itens.some((i) => i.codigo)}
+                >
+                  <CalendarClock className="w-4 h-4 mr-2" /> Programar promoção no VR
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {!p.podeProgramar && <TooltipContent>Disponível só para lojas com sistema VR</TooltipContent>}
+          </Tooltip>
+          {p.programadaEm && (
+            <span className="self-center text-xs text-muted-foreground">
+              Promoção enviada ao VR em {new Date(p.programadaEm).toLocaleString("pt-BR")}
+            </span>
+          )}
         </div>
       </Card>
 

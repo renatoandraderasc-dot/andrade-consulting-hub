@@ -134,11 +134,11 @@ Deno.serve(async (req) => {
     const inicio90 = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
     const paramsBase = { inicio: inicio90, fim: hojeIso, limite: 5000, offset: 0 };
 
-    const consultarVr = async (nome: string) => {
+    const consultarVr = async (nome: string, parametros: Row = paramsBase) => {
       const resp = await fetch(`${supabaseUrl}/functions/v1/vr-proxy`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: authHeader, apikey: anonKey },
-        body: JSON.stringify({ store_id, relatorio: nome, params: paramsBase }),
+        body: JSON.stringify({ store_id, relatorio: nome, params: parametros }),
       });
       const body = await resp.json().catch(() => null) as Row | null;
       return { erro: txt(body?.erro), dados: (body?.dados as Row[]) ?? [] };
@@ -219,7 +219,8 @@ Deno.serve(async (req) => {
         volume_90d: volumePeriodo,
         margem_90d: num(pick(r, "margem_90d")) || margem,
         cobertura_dias: num(pick(r, "cobertura_dias", "cobertura")),
-        ultima_oferta_fim: txt(pick(r, "ultima_oferta_fim", "ultima_oferta")),
+        ultima_oferta_fim: txt(pick(r, "ultima_oferta_fim", "data_fim_ultima_oferta", "ultima_oferta")),
+        ultima_oferta_preco: num(pick(r, "preco_ultima_oferta", "ultima_oferta_preco")),
         ofertas_90d: num(pick(r, "ofertas_90d")),
       };
     }).filter((p) => p.codigo && p.preco_venda > 0);
@@ -228,11 +229,13 @@ Deno.serve(async (req) => {
     // ---------- concorrencia por EAN ----------
     const eans = Array.from(new Set(base.map((p) => p.ean).filter((e) => e && e.length >= 8)));
     const concorrentePorEan = new Map<string, { preco: number; coletado_em: string; nome: string }>();
+    // ultimo preco de cada concorrente, para mostrar na tela (a pontuacao segue usando o mais recente)
+    const concorrentesPorEan = new Map<string, { nome: string; preco: number; coletado_em: string }[]>();
     for (let i = 0; i < eans.length; i += 400) {
       const lote = eans.slice(i, i + 400);
       const { data } = await service
         .from("precos_concorrente")
-        .select("ean, preco, coletado_em, concorrentes(nome)")
+        .select("ean, preco, coletado_em, concorrente_id, concorrentes(nome)")
         .in("ean", lote)
         .eq("disponivel", true)
         .not("preco", "is", null)
@@ -240,7 +243,14 @@ Deno.serve(async (req) => {
         .limit(4000);
       for (const r of (data ?? []) as Row[]) {
         const ean = txt(r.ean);
-        if (!ean || concorrentePorEan.has(ean)) continue;
+        if (!ean) continue;
+        const nomeConc = txt((r.concorrentes as Row | null)?.nome) || "concorrente";
+        const lista = concorrentesPorEan.get(ean) ?? [];
+        if (num(r.preco) > 0 && lista.length < 6 && !lista.some((c) => c.nome === nomeConc)) {
+          lista.push({ nome: nomeConc, preco: num(r.preco), coletado_em: txt(r.coletado_em) });
+          concorrentesPorEan.set(ean, lista);
+        }
+        if (concorrentePorEan.has(ean)) continue;
         concorrentePorEan.set(ean, {
           preco: num(r.preco),
           coletado_em: txt(r.coletado_em),
@@ -269,6 +279,40 @@ Deno.serve(async (req) => {
         .filter((h: Row) => diasDesde(txt(h.data_fim)) <= janelaDias / 2)
         .map((h: Row) => txt(h.codigo)),
     );
+
+    // ---------- ultima promocao ----------
+    // Fontes: o sistema da loja (relatorio base / encarte_manual) e os encartes
+    // APROVADOS no Hub. Rascunhos nao contam como promocao realizada.
+    type Oferta = { preco: number | null; data: string | null; origem: string };
+    const ofertaHub = new Map<string, Oferta>();
+    {
+      const { data: aprovados } = await service
+        .from("encarte_historico_itens")
+        .select("codigo, data_fim, preco_oferta")
+        .eq("store_id", store_id).eq("status", "aprovado")
+        .lte("data_fim", hojeIso)
+        .order("data_fim", { ascending: false })
+        .limit(5000);
+      for (const h of (aprovados ?? []) as Row[]) {
+        const cod = txt(h.codigo);
+        if (!cod || ofertaHub.has(cod)) continue;
+        ofertaHub.set(cod, { preco: num(h.preco_oferta) || null, data: txt(h.data_fim).slice(0, 10) || null, origem: "encarte do Hub" });
+      }
+    }
+    const ofertaErp = new Map<string, Oferta>();
+    const semZeros = (c: string) => c.replace(/^0+/, "") || c;
+    const ultimaOfertaDe = (p: { codigo: string; ultima_oferta_fim: string; ultima_oferta_preco: number }): Oferta | null => {
+      const fontes: Oferta[] = [];
+      const erp = ofertaErp.get(semZeros(p.codigo));
+      if (erp) fontes.push(erp);
+      else if (p.ultima_oferta_fim || p.ultima_oferta_preco > 0) {
+        fontes.push({ preco: p.ultima_oferta_preco || null, data: p.ultima_oferta_fim.slice(0, 10) || null, origem: "sistema da loja" });
+      }
+      const hub = ofertaHub.get(p.codigo);
+      if (hub) fontes.push(hub);
+      if (!fontes.length) return null;
+      return fontes.sort((a, b) => (b.data ?? "").localeCompare(a.data ?? ""))[0];
+    };
 
     // ---------- categorias liberadas para a faixa ----------
     const cats = (catsRes.data ?? []) as Row[];
@@ -550,6 +594,10 @@ Deno.serve(async (req) => {
           categoria: txt(catDe.get(a.p.codigo)?.nome ?? ""),
           volume_30d: a.p.volume_30d, estoque: a.p.estoque,
           preco_concorrente: cp, concorrente: a.conc?.nome ?? null,
+          concorrentes: concorrentesPorEan.get(a.p.ean) ?? [],
+          ultima_oferta_preco: ultimaOfertaDe(a.p)?.preco ?? null,
+          ultima_oferta_fim: ultimaOfertaDe(a.p)?.data ?? null,
+          ultima_oferta_origem: ultimaOfertaDe(a.p)?.origem ?? null,
         };
       });
 
@@ -583,6 +631,11 @@ Deno.serve(async (req) => {
           preco_concorrente: concPreco,
           concorrente: melhor.conc?.nome ?? null,
           coletado_em: melhor.conc?.coletado_em ?? null,
+          concorrentes: concorrentesPorEan.get(p.ean) ?? [],
+          pesos: {
+            peso_giro: num(reg.peso_giro), peso_margem: num(reg.peso_margem),
+            peso_concorrente: num(reg.peso_concorrente), peso_estoque: num(reg.peso_estoque),
+          },
           agv_pct: agvPct,
           piso_margem_pct: num(reg.margem_minima_pct),
         },
@@ -652,7 +705,13 @@ Deno.serve(async (req) => {
         estoque: prod.estoque, giro_90d: prod.venda_90d, volume_30d: prod.volume_30d,
         score: null, origem: "fixo", travado: true, regra_posicao_id: r.id,
         nivel_relaxamento: 0, motivo_escolha: "fixado na aba Capa & Verso",
-        motivo: { fixo: true }, alerta: null,
+        motivo: {
+          fixo: true,
+          preco_concorrente: conc?.preco ?? null, concorrente: conc?.nome ?? null,
+          coletado_em: conc?.coletado_em ?? null,
+          concorrentes: concorrentesPorEan.get(prod.ean) ?? [],
+        },
+        alerta: null,
       });
     }
 
@@ -661,6 +720,41 @@ Deno.serve(async (req) => {
 
     itens.sort((a, b) =>
       txt(a.face) === txt(b.face) ? num(a.posicao) - num(b.posicao) : txt(a.face) === "capa" ? -1 : 1);
+
+    // ---------- ultima promocao dos escolhidos ----------
+    // O relatorio encarte_manual devolve a ultima oferta de cada codigo. Se a
+    // ponte nao tiver o relatorio, fica so o que veio da base e do Hub.
+    const escolhidos = Array.from(new Set(itens.map((i) => txt(i.codigo)).filter(Boolean)));
+    try {
+      for (let i = 0; i < escolhidos.length; i += 100) {
+        const lote = escolhidos.slice(i, i + 100);
+        const r = await consultarVr("encarte_manual", {
+          loja: txt(vrCfg.data?.codigo_loja), codigos: lote.join(","), ref: hojeIso,
+        });
+        if (r.erro && !r.dados.length) { console.log(`[sugerir-encarte] encarte_manual indisponivel: ${r.erro.slice(0, 120)}`); break; }
+        for (const bruto of r.dados) {
+          const l = lower(bruto);
+          const cod = semZeros(txt(pick(l, "codigo", "codigo_interno", "cod_reduzido", "codigo_digitado")));
+          const preco = num(pick(l, "preco_ultima_oferta"));
+          const data = txt(pick(l, "data_fim_ultima_oferta")).slice(0, 10);
+          if (cod && (preco > 0 || data)) ofertaErp.set(cod, { preco: preco || null, data: data || null, origem: "sistema da loja" });
+        }
+      }
+    } catch (e) {
+      console.log(`[sugerir-encarte] ultima oferta nao consultada: ${e instanceof Error ? e.message : e}`);
+    }
+    const porCodigo = new Map(base.map((p) => [p.codigo, p]));
+    for (const it of itens) {
+      const prod = porCodigo.get(txt(it.codigo));
+      if (!prod) continue;
+      const u = ultimaOfertaDe(prod);
+      it.motivo = {
+        ...((it.motivo as Row | null) ?? {}),
+        ultima_oferta_preco: u?.preco ?? null,
+        ultima_oferta_fim: u?.data ?? null,
+        ultima_oferta_origem: u?.origem ?? null,
+      };
+    }
 
     const totalItensCfg = Number(cfgLoja.data?.total_itens ?? 0);
     const avisosConfig: string[] = [];

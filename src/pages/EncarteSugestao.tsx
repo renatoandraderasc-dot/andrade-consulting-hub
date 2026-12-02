@@ -11,6 +11,9 @@ import InserirManualTab from "@/components/encarte-sugestao/InserirManualTab";
 import CapaVersoTab from "@/components/encarte-sugestao/CapaVersoTab";
 import ModeloTab from "@/components/encarte-sugestao/ModeloTab";
 import ImpressaoTab from "@/components/encarte-sugestao/ImpressaoTab";
+import ProgramarPromocaoDialog from "@/components/encarte-sugestao/ProgramarPromocaoDialog";
+import { chamarRelatorio } from "@/lib/vrReport";
+import { hojeLocal } from "@/lib/repricingPrecos";
 import {
   Alternativa, CalendarioRow, CategoriaRow, DiagnosticoEncarte, Face, ItemEncarte, ModeloRow,
 } from "@/components/encarte-sugestao/types";
@@ -44,6 +47,9 @@ const EncarteSugestao = () => {
   const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [aba, setAba] = useState("montagem");
+  const [codigoLoja, setCodigoLoja] = useState<string | null>(null);
+  const [promoAberta, setPromoAberta] = useState(false);
+  const [programadaEm, setProgramadaEm] = useState<string | null>(null);
   const [diagnostico, setDiagnostico] = useState<DiagnosticoEncarte | null>(null);
   const [categorias, setCategorias] = useState<CategoriaRow[]>([]);
 
@@ -98,8 +104,11 @@ const EncarteSugestao = () => {
   // sistema da loja
   useEffect(() => {
     if (!storeId) return;
-    supabase.from("store_vr_config").select("sistema").eq("store_id", storeId).maybeSingle()
-      .then(({ data }) => setSistema((data?.sistema ?? "VR").toUpperCase()));
+    supabase.from("store_vr_config").select("sistema, codigo_loja").eq("store_id", storeId).maybeSingle()
+      .then(({ data }) => {
+        setSistema((data?.sistema ?? "VR").toUpperCase());
+        setCodigoLoja(data?.codigo_loja != null ? String(data.codigo_loja) : null);
+      });
   }, [storeId]);
 
   // datas a partir do calendário escolhido
@@ -115,7 +124,18 @@ const EncarteSugestao = () => {
     setStoreId(id);
     saveSelectedStore(id);
     setItens([]); setAlternativas({}); setEncarteId(null); setStatus("rascunho");
-    setAviso(null); setDiagnostico(null);
+    setAviso(null); setDiagnostico(null); setProgramadaEm(null);
+  };
+
+  // última promoção no sistema da loja para um produto trocado à mão
+  const buscarUltimaOferta = async (codigo: string) => {
+    const r = await chamarRelatorio(storeId, "encarte_manual", { loja: codigoLoja ?? "", codigos: codigo, ref: hojeLocal() });
+    const l = (r.dados?.[0] ?? null) as Record<string, unknown> | null;
+    if (!l) return null;
+    const v = (k: string) => l[k] ?? l[k.toUpperCase()];
+    const preco = Number(v("preco_ultima_oferta"));
+    const data = String(v("data_fim_ultima_oferta") ?? "").slice(0, 10);
+    return { preco: preco > 0 ? preco : null, data: data || null };
   };
 
   // A sugestao automatica funciona em VR, Oracle, Director e WebSac.
@@ -156,6 +176,7 @@ const EncarteSugestao = () => {
     setDiagnostico((resp?.diagnostico as DiagnosticoEncarte) ?? null);
     setEncarteId(String(resp?.encarte_id ?? ""));
     setStatus("rascunho");
+    setProgramadaEm(null);
     const resumo = resp?.resumo as Record<string, number> | undefined;
     toast.success(
       `Sugestão gerada: ${resumo?.preenchidos ?? 0}/${resumo?.slots ?? 0} posições` +
@@ -236,6 +257,7 @@ const EncarteSugestao = () => {
     if (e2) { toast.error(e2.message); return; }
 
     setEncarteId(gerado.id);
+    setProgramadaEm(null);
     setItens(novos);
     setStatus("rascunho");
     setAba("impressao");
@@ -298,6 +320,10 @@ const EncarteSugestao = () => {
               diagnostico={diagnostico}
               isAdmin={isAdmin}
               onGerar={gerar}
+              podeProgramar={sistema === "VR"}
+              programadaEm={programadaEm}
+              onProgramar={() => setPromoAberta(true)}
+              onBuscarUltimaOferta={buscarUltimaOferta}
               onSalvar={() => persistir(false)}
               onAprovar={() => persistir(true)}
             />
@@ -333,6 +359,20 @@ const EncarteSugestao = () => {
             <ImpressaoTab itens={itensOrdenados} nomeEncarte={nomeEncarte} />
           </TabsContent>
         </Tabs>
+
+        <ProgramarPromocaoDialog
+          open={promoAberta}
+          onOpenChange={setPromoAberta}
+          storeId={storeId}
+          codigoLoja={codigoLoja}
+          encarteId={encarteId}
+          nomeEncarte={nomeEncarte}
+          dataInicio={dataInicio}
+          dataFim={dataFim}
+          itens={itensOrdenados}
+          programadaEm={programadaEm}
+          onProgramada={setProgramadaEm}
+        />
       </div>
     </ClientLayout>
   );
