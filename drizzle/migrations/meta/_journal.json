@@ -533,6 +533,13 @@
       "when": 1796227820529,
       "tag": "0075_encarte_promocao_programada",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796231036465,
+      "tag": "0076_encarte_regras_familia",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { familiaProduto, podeSelecionarFamilia } from "../../supabase/functions/sugerir-encarte/familia";
+import { expandirDescricao, familiaLivre, familiaProduto, podeSelecionarFamilia } from "../../supabase/functions/sugerir-encarte/familia";
 
 const produto = (codigo: string, descricao: string, extra = {}) =>
   ({ codigo, descricao, secao: "", grupo: "", subgrupo: "", ...extra });
@@ -30,8 +30,20 @@ describe("famílias na sugestão de encarte", () => {
     expect(familiaProduto(produto("2", "Produto", { grupo: "OUTROS" }), "Feijão"))
       .toBe("categoria::FEIJAO");
   });
-  it("deixa pendente produto sem família identificável em vez de arriscar duplicação", () => {
-    expect(podeSelecionarFamilia(familiaProduto(produto("1", "Produto", { grupo: "OUTROS" })), new Set()))
-      .toBe(false);
+  it("produto sem classificação usa o tipo da descrição e continua elegível", () => {
+    const lata = familiaProduto(produto("1", "CERV ANTARCTICA PILSEN LATA 350ML", { secao: "Bebidas" }));
+    const garrafa = familiaProduto(produto("2", "CERVEJA BRAHMA 600ML RT", { secao: "Bebidas" }));
+    const refri = familiaProduto(produto("3", "REFRI COCA COLA 2L PET", { secao: "Bebidas" }));
+    expect(lata).toBe("desc:BEBIDAS:CERVEJA");
+    expect(garrafa).toBe(lata);
+    expect(podeSelecionarFamilia(refri, new Set([lata]))).toBe(true);
+    expect(expandirDescricao("MILI PAPEL HIG 60M")).toBe("MILI PAPEL HIGIENICO 60M");
+  });
+  it("respeita onde a loja proíbe repetir família", () => {
+    const usadas = new Set(["tipo:DETERGENTE", "capa|tipo:PAPEL HIGIENICO"]);
+    expect(familiaLivre("tipo:DETERGENTE", "verso", "encarte", usadas)).toBe(false);
+    expect(familiaLivre("tipo:PAPEL HIGIENICO", "capa", "face", usadas)).toBe(false);
+    expect(familiaLivre("tipo:PAPEL HIGIENICO", "verso", "face", usadas)).toBe(true);
+    expect(familiaLivre("tipo:DETERGENTE", "verso", "desligado", usadas)).toBe(true);
   });
 });

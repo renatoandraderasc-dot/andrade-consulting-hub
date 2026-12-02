@@ -8,7 +8,10 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { familiaProduto, podeSelecionarFamilia } from "./familia.ts";
+import {
+  chaveFamilia, expandirDescricao, familiaLivre, familiaProduto, podeSelecionarFamilia,
+  type EscopoFamilia,
+} from "./familia.ts";
 
 type Row = Record<string, unknown>;
 
@@ -119,6 +122,9 @@ Deno.serve(async (req) => {
     const cargaTrib = num(cfgLoja.data?.carga_tributaria_pct);
     const variacaoMax = num(cfgLoja.data?.variacao_max_pct) || 40;
     const janelaSemanas = Number(cfgLoja.data?.janela_nao_repetir_semanas ?? 4);
+    const escopoCfg = txt(cfgLoja.data?.familia_escopo);
+    const escopoFamilia: EscopoFamilia = escopoCfg === "face" || escopoCfg === "desligado" ? escopoCfg : "encarte";
+    const repetirSemOpcao = txt(cfgLoja.data?.familia_sem_opcao) === "repetir";
 
     // ---------- base do ERP ----------
     // Algumas pontes registram o relatorio com prefixo (ex.: "02-encarte_base")
@@ -147,6 +153,28 @@ Deno.serve(async (req) => {
     let baseBruta: Row[] = [];
     const jaTentados = new Set<string>();
 
+    // Some bridges cap each answer (e.g. 500 rows): keep asking for the next page, one at a
+    // time, until it comes short, empty or repeated (bridge ignoring the offset).
+    const codigoBruto = (r: Row) => {
+      const l = lower(r);
+      return txt(pick(l, "codigo", "cod", "codigo_interno", "cod_reduzido", "id_produto", "produto_id"));
+    };
+    const completarPaginas = async (nome: string) => {
+      const pagina = baseBruta.length;
+      if (pagina < 100 || pagina % 100 !== 0) return;
+      const vistos = new Set(baseBruta.map(codigoBruto));
+      for (let n = 1; n < 8 && baseBruta.length < 5000; n++) {
+        let r: { erro: string; dados: Row[] };
+        try { r = await consultarVr(nome, { ...paramsBase, offset: pagina * n }); } catch { break; }
+        const novos = r.dados.filter((x) => !vistos.has(codigoBruto(x)));
+        console.log(`[sugerir-encarte] relatorio=${nome} pagina=${n + 1} linhas=${r.dados.length} novas=${novos.length}`);
+        if (novos.length === 0) break;
+        for (const x of novos) vistos.add(codigoBruto(x));
+        baseBruta = baseBruta.concat(novos);
+        if (r.dados.length < pagina) break;
+      }
+    };
+
     const tentar = async (nome: string) => {
       if (jaTentados.has(nome)) return false;
       jaTentados.add(nome);
@@ -154,7 +182,11 @@ Deno.serve(async (req) => {
       for (let t = 0; t < 2; t++) {
         const r = await consultarVr(nome);
         console.log(`[sugerir-encarte] relatorio=${nome} tentativa=${t + 1} linhas=${r.dados.length} erro=${r.erro.slice(0, 120)}`);
-        if (r.dados.length > 0) { baseBruta = r.dados; erroVr = ""; return true; }
+        if (r.dados.length > 0) {
+          baseBruta = r.dados; erroVr = "";
+          await completarPaginas(nome);
+          return true;
+        }
         if (r.erro) { erroVr = r.erro; if (/404|nao existe|not found/i.test(r.erro)) return false; }
       }
       return false;
@@ -325,7 +357,7 @@ Deno.serve(async (req) => {
 
     type Prod = typeof base[number];
     const categoriaDoProduto = (p: Prod): Row | null => {
-      const alvo = norm(`${p.secao} ${p.grupo} ${p.subgrupo} ${p.descricao}`);
+      const alvo = norm(`${p.secao} ${p.grupo} ${p.subgrupo} ${p.descricao} ${expandirDescricao(p.descricao)}`);
       for (const c of catsFaixa) {
         for (const m of mapaPorCat.get(txt(c.id)) ?? []) {
           const okSecao = !m.secao || norm(p.secao) === norm(txt(m.secao));
@@ -487,7 +519,7 @@ Deno.serve(async (req) => {
         apos_filtro_historico: 0, apos_filtro_estoque: 0, apos_dedupe: 0,
       };
 
-      const filtrar = (nivel: number, registrar: boolean): Prod2[] => {
+      const filtrar = (nivel: number, registrar: boolean, repetirFamilia = false): Prod2[] => {
         const saida: Prod2[] = [];
         for (const p of poolBase) {
           const c = catDe.get(p.codigo) ?? null;
@@ -520,7 +552,7 @@ Deno.serve(async (req) => {
           if (registrar) funil.apos_filtro_estoque++;
 
           if (usadosCodigos.has(p.codigo)) continue;
-          if (!podeSelecionarFamilia(familiaDe(p), usadasFamilias)) continue;
+          if (!repetirFamilia && !familiaLivre(familiaDe(p), face, escopoFamilia, usadasFamilias)) continue;
           if (!aceitaFace(p, face)) continue;
           if (nivel <= 2 && c && usadosCategoriaFace.has(`${face}|${txt(c.nome)}`)) continue;
           if (registrar) funil.apos_dedupe++;
@@ -536,6 +568,15 @@ Deno.serve(async (req) => {
         candidatos = filtrar(nivel, nivel === 0);
         if (candidatos.length) break;
       }
+      // Store rule: with no other family left, fill the slot anyway and flag it.
+      let familiaRepetida = false;
+      if (!candidatos.length && repetirSemOpcao && escopoFamilia !== "desligado") {
+        for (nivel = 0; nivel < NIVEIS.length; nivel++) {
+          candidatos = filtrar(nivel, false, true);
+          if (candidatos.length) break;
+        }
+        familiaRepetida = candidatos.length > 0;
+      }
 
       const chave = `${face}|${slot.posicao}`;
       if (!candidatos.length) {
@@ -546,7 +587,9 @@ Deno.serve(async (req) => {
             ? "os produtos da categoria nao tiveram venda no periodo"
             : funil.apos_filtro_margem === 0
               ? "os produtos da categoria estao abaixo da margem minima"
-              : "sem candidato de familia diferente identificada; produtos ou familias ja usados em outro slot";
+              : escopoFamilia === "desligado"
+                ? "os produtos deste departamento ja foram usados em outras posicoes"
+                : "todas as familias disponiveis deste departamento ja estao no encarte (regra de nao repetir familia)";
         diagnostico.push({
           slot: chave, posicao: slot.posicao, face,
           departamento: txt(slot.departamento), faixa: txt(slot.tipo_faixa),
@@ -580,9 +623,10 @@ Deno.serve(async (req) => {
       else if (concPreco && p.preco_venda > 0 && Math.abs(concPreco - p.preco_venda) / p.preco_venda > 0.6) {
         alerta = "possível divergência de embalagem — conferir EAN";
       }
+      if (familiaRepetida && !alerta) alerta = "família repetida — sem outra opção";
 
       usadosCodigos.add(p.codigo);
-      usadasFamilias.add(familiaDe(p));
+      usadasFamilias.add(chaveFamilia(familiaDe(p), face, escopoFamilia));
       if (cat) usadosCategoriaFace.add(`${face}|${txt(cat.nome)}`);
 
       alternativasPorSlot[chave] = avaliados.slice(0, 10).map((a) => {
@@ -604,16 +648,16 @@ Deno.serve(async (req) => {
         };
       });
 
-      const motivoEscolha = nivel === 0
+      const motivoEscolha = (nivel === 0
         ? "preenchido com todos os filtros"
-        : `preenchido ${NIVEIS[nivel]}`;
+        : `preenchido ${NIVEIS[nivel]}`) + (familiaRepetida ? " (repetindo familia por falta de opcao)" : "");
 
       diagnostico.push({
         slot: chave, posicao: slot.posicao, face,
         departamento: txt(slot.departamento), faixa: txt(slot.tipo_faixa),
         categoria: txt(cat?.nome ?? catFixa), ...funil,
         escolhido: p.codigo, nivel_relaxamento: nivel, motivo: motivoEscolha,
-        status: nivel === 0 ? "ok" : "relaxado",
+        status: nivel === 0 && !familiaRepetida ? "ok" : "relaxado",
       });
 
       itens.push({
@@ -661,7 +705,8 @@ Deno.serve(async (req) => {
         pendenciasFixos.push({ regra: cod, motivo: "produto nao encontrado na base da loja" });
         continue;
       }
-      if (usadosCodigos.has(prod.codigo) || !podeSelecionarFamilia(familiaDe(prod), usadasFamilias)) {
+      if (usadosCodigos.has(prod.codigo) ||
+        (escopoFamilia === "encarte" && !podeSelecionarFamilia(familiaDe(prod), usadasFamilias))) {
         pendenciasFixos.push({ regra: cod, motivo: `${prod.descricao}: familia ja usada no encarte ou nao identificada` });
         continue;
       }
@@ -691,7 +736,7 @@ Deno.serve(async (req) => {
       const conc = concorrentePorEan.get(prod.ean);
       const { pmz, preco } = precificar(prod, conc?.preco ?? null);
       usadosCodigos.add(prod.codigo);
-      usadasFamilias.add(familiaDe(prod));
+      usadasFamilias.add(chaveFamilia(familiaDe(prod), txt(slot.face), escopoFamilia));
       const cat = catDe.get(prod.codigo) ?? null;
       if (cat) usadosCategoriaFace.add(`${txt(slot.face)}|${txt(cat.nome)}`);
       const chave = `${txt(slot.face)}|${slot.posicao}`;
@@ -729,9 +774,11 @@ Deno.serve(async (req) => {
     for (const slot of slotsLivres) montarSlot(slot);
 
     // Alternatives were collected before later slots: exclude families used elsewhere too.
-    for (const it of itens) {
+    for (const it of escopoFamilia === "desligado" ? [] : itens) {
       const chave = `${txt(it.face)}|${it.posicao}`;
-      const outrasFamilias = new Set(itens.filter((outro) => outro !== it && outro.codigo)
+      const outrasFamilias = new Set(itens
+        .filter((outro) => outro !== it && outro.codigo &&
+          (escopoFamilia === "encarte" || txt(outro.face) === txt(it.face)))
         .map((outro) => txt((outro.motivo as Row | null)?.familia)).filter(Boolean));
       alternativasPorSlot[chave] = (alternativasPorSlot[chave] ?? [])
         .filter((a) => podeSelecionarFamilia(txt(a.familia), outrasFamilias));

@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tags } from "lucide-react";
 import MontagemTab from "@/components/encarte-sugestao/MontagemTab";
 import InserirManualTab from "@/components/encarte-sugestao/InserirManualTab";
+import RegrasTab from "@/components/encarte-sugestao/RegrasTab";
 import CapaVersoTab from "@/components/encarte-sugestao/CapaVersoTab";
 import ModeloTab from "@/components/encarte-sugestao/ModeloTab";
 import ImpressaoTab from "@/components/encarte-sugestao/ImpressaoTab";
@@ -291,6 +292,7 @@ const EncarteSugestao = () => {
             {isAdmin && <TabsTrigger value="modelo">Modelo e calendário</TabsTrigger>}
             <TabsTrigger value="manual">Inserir manualmente</TabsTrigger>
             <TabsTrigger value="capaverso">Capa &amp; Verso</TabsTrigger>
+            <TabsTrigger value="regras">Regras</TabsTrigger>
             <TabsTrigger value="impressao">Impressão / Export</TabsTrigger>
           </TabsList>
 
@@ -353,6 +355,10 @@ const EncarteSugestao = () => {
 
           <TabsContent value="capaverso" className="mt-4">
             <CapaVersoTab storeId={storeId} categorias={categorias} />
+          </TabsContent>
+
+          <TabsContent value="regras" className="mt-4">
+            <RegrasTab storeId={storeId} isAdmin={isAdmin} />
           </TabsContent>
 
           <TabsContent value="impressao" className="mt-4">

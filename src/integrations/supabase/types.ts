@@ -1080,6 +1080,8 @@ export type Database = {
         Row: {
           carga_tributaria_pct: number
           created_at: string
+          familia_escopo: string
+          familia_sem_opcao: string
           fecha_domingo: boolean
           id: string
           janela_nao_repetir_semanas: number
@@ -1096,6 +1098,8 @@ export type Database = {
         Insert: {
           carga_tributaria_pct?: number
           created_at?: string
+          familia_escopo?: string
+          familia_sem_opcao?: string
           fecha_domingo?: boolean
           id?: string
           janela_nao_repetir_semanas?: number
@@ -1111,6 +1115,8 @@ export type Database = {
         Update: {
           carga_tributaria_pct?: number
           created_at?: string
+          familia_escopo?: string
+          familia_sem_opcao?: string
           fecha_domingo?: boolean
           id?: string
           janela_nao_repetir_semanas?: number
