@@ -13,12 +13,15 @@ import CapaVersoTab from "@/components/encarte-sugestao/CapaVersoTab";
 import ModeloTab from "@/components/encarte-sugestao/ModeloTab";
 import ImpressaoTab from "@/components/encarte-sugestao/ImpressaoTab";
 import ProgramarPromocaoDialog from "@/components/encarte-sugestao/ProgramarPromocaoDialog";
-import { chamarRelatorio } from "@/lib/vrReport";
+import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
+import { produtoNaLinha } from "@/lib/encarteMontagem";
 import { hojeLocal } from "@/lib/repricingPrecos";
 import {
   Alternativa, CalendarioRow, CategoriaRow, DiagnosticoEncarte, Face, ItemEncarte, ModeloRow,
 } from "@/components/encarte-sugestao/types";
-import { LinhaManual, margemEncarte } from "@/components/encarte-sugestao/manualTypes";
+import {
+  LOJAS_CUSTO_MEDIO, LinhaManual, linhaDoRetorno, margemEncarte,
+} from "@/components/encarte-sugestao/manualTypes";
 
 interface Store { id: string; name: string }
 
@@ -137,6 +140,29 @@ const EncarteSugestao = () => {
     const preco = Number(v("preco_ultima_oferta"));
     const data = String(v("data_fim_ultima_oferta") ?? "").slice(0, 10);
     return { preco: preco > 0 ? preco : null, data: data || null };
+  };
+
+  // produto digitado pelo código na Montagem: lido no sistema da loja e colocado na linha
+  const adicionarPorCodigo = async (face: Face, posicao: number, codigo: string) => {
+    const r = await chamarRelatorio(storeId, "encarte_manual", { loja: codigoLoja ?? "", codigos: codigo, ref: hojeLocal() });
+    const msg = avisoRelatorio(r);
+    if (msg) { toast.error(msg); return false; }
+    const limpo = (v: unknown) => String(v ?? "").trim().replace(/^0+/, "");
+    const nomeLoja = stores.find((s) => s.id === storeId)?.name ?? "";
+    const linha = (r.dados as Record<string, unknown>[])
+      .map((d) => linhaDoRetorno(d, codigo, 1, LOJAS_CUSTO_MEDIO.test(nomeLoja)))
+      .find((l) => l.encontrado && l.codigo &&
+        [l.codigo, l.ean, l.codigo_digitado].some((v) => limpo(v) === limpo(codigo)));
+    if (!linha) { toast.error(`Produto ${codigo} não encontrado no sistema da loja`); return false; }
+    const repetido = itens.find((i) => i.codigo === linha.codigo && !(i.face === face && i.posicao === posicao));
+    if (repetido) { toast.error(`${linha.descricao} já está no encarte (${repetido.face})`); return false; }
+    const { data: cfg } = await supabase
+      .from("encarte_config_loja").select("carga_tributaria_pct").eq("store_id", storeId).maybeSingle();
+    const carga = Number(cfg?.carga_tributaria_pct ?? 0);
+    setItens((prev) => prev.map((i) =>
+      i.face === face && i.posicao === posicao ? produtoNaLinha(i, linha, carga) : i));
+    toast.success(`${linha.descricao} adicionado. Defina o preço de oferta.`);
+    return true;
   };
 
   // A sugestao automatica funciona em VR, Oracle, Director e WebSac.
@@ -326,6 +352,7 @@ const EncarteSugestao = () => {
               programadaEm={programadaEm}
               onProgramar={() => setPromoAberta(true)}
               onBuscarUltimaOferta={buscarUltimaOferta}
+              onAdicionarPorCodigo={adicionarPorCodigo}
               onSalvar={() => persistir(false)}
               onAprovar={() => persistir(true)}
             />

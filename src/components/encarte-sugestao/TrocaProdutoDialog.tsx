@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { formatBRL } from "@/lib/formatters";
@@ -9,6 +12,8 @@ interface Props {
   titulo: string;
   alternativas: Alternativa[];
   onEscolher: (alt: Alternativa) => void;
+  /** busca o produto no sistema da loja pelo código ou código de barras; devolve true quando achou */
+  onBuscarCodigo?: (codigo: string) => Promise<boolean>;
 }
 
 const motivoTexto = (m: Record<string, number> | undefined) => {
@@ -21,15 +26,46 @@ const motivoTexto = (m: Record<string, number> | undefined) => {
   return partes.join(" · ");
 };
 
-const TrocaProdutoDialog = ({ open, onOpenChange, titulo, alternativas, onEscolher }: Props) => (
+const TrocaProdutoDialog = ({ open, onOpenChange, titulo, alternativas, onEscolher, onBuscarCodigo }: Props) => {
+  const [codigo, setCodigo] = useState("");
+  const [buscando, setBuscando] = useState(false);
+  const buscar = async () => {
+    const c = codigo.trim();
+    if (!c || !onBuscarCodigo) return;
+    setBuscando(true);
+    const achou = await onBuscarCodigo(c).catch(() => false);
+    setBuscando(false);
+    if (achou) { setCodigo(""); onOpenChange(false); }
+  };
+  return (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-w-4xl">
       <DialogHeader>
-        <DialogTitle>Trocar produto — {titulo}</DialogTitle>
+        <DialogTitle>Escolher produto — {titulo}</DialogTitle>
       </DialogHeader>
+      {onBuscarCodigo && (
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(e) => { e.preventDefault(); buscar(); }}
+        >
+          <div className="flex-1 space-y-1">
+            <label htmlFor="troca-codigo" className="text-xs text-muted-foreground">
+              Adicionar pelo código ou código de barras
+            </label>
+            <Input
+              id="troca-codigo" value={codigo} inputMode="numeric" autoFocus
+              placeholder="Ex.: 14464 ou 7891234567890"
+              onChange={(e) => setCodigo(e.target.value)}
+            />
+          </div>
+          <Button type="submit" disabled={buscando || !codigo.trim()}>
+            <Search className="w-4 h-4 mr-2" /> {buscando ? "Buscando…" : "Buscar e usar"}
+          </Button>
+        </form>
+      )}
       {alternativas.length === 0 ? (
         <p className="text-sm text-muted-foreground py-6 text-center">
-          Nenhuma alternativa disponível para esta posição.
+          Nenhuma alternativa sugerida para esta posição.
         </p>
       ) : (
         <div className="max-h-[60vh] overflow-auto">
@@ -80,6 +116,7 @@ const TrocaProdutoDialog = ({ open, onOpenChange, titulo, alternativas, onEscolh
       )}
     </DialogContent>
   </Dialog>
-);
+  );
+};
 
 export default TrocaProdutoDialog;

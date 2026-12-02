@@ -9,11 +9,14 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  AlertTriangle, CalendarClock, Check, Lock, Unlock, Pin, RefreshCw, Repeat, Save, Sparkles, Trash2,
+  AlertTriangle, CalendarClock, Check, Lock, Unlock, Pin, Plus, RefreshCw, Repeat, Save, Sparkles, Trash2,
 } from "lucide-react";
 import { formatBRL, formatBRDate } from "@/lib/formatters";
 import { ConcorrentePreco, diasDesde, motivoSugestao } from "@/lib/encartePromocao";
 import { hojeLocal } from "@/lib/repricingPrecos";
+import {
+  FAIXAS_ENCARTE, departamentosDisponiveis, novaLinha, removerLinha,
+} from "@/lib/encarteMontagem";
 import {
   Alternativa, CalendarioRow, DiagnosticoEncarte, Face, ItemEncarte, ModeloRow,
   faixaClass, faixaLabel, pct,
@@ -56,7 +59,14 @@ interface Props {
   onProgramar?: () => void;
   /** última promoção no sistema da loja, para o produto trocado à mão */
   onBuscarUltimaOferta?: (codigo: string) => Promise<{ preco: number | null; data: string | null } | null>;
+  /** coloca na linha o produto digitado pelo código; devolve true quando achou */
+  onAdicionarPorCodigo?: (face: Face, posicao: number, codigo: string) => Promise<boolean>;
 }
+
+const DEPARTAMENTOS_PADRAO = [
+  "ACOUGUE", "BAZAR", "BEBIDAS", "CONGELADOS", "FRIOS", "HIGIENE", "HORTIFRUTI",
+  "LATICINIOS", "LIMPEZA", "MERCEARIA", "PADARIA",
+];
 
 const MontagemTab = (p: Props) => {
   const [troca, setTroca] = useState<{ face: Face; posicao: number } | null>(null);
@@ -121,12 +131,15 @@ const MontagemTab = (p: Props) => {
       : [];
   };
 
-  const limpar = (face: Face, posicao: number) =>
-    atualizar(face, posicao, {
-      codigo: null, descricao: null, ean: null, custo: null, pmz: null,
-      venda_atual: null, margem_atual: null, preco_oferta: null, margem_oferta: null,
-      categoria: null, score: null, motivo: null, alerta: null, ciente: false, origem: "manual",
-    });
+  const excluir = (face: Face, posicao: number) => p.setItens((prev) => removerLinha(prev, face, posicao));
+
+  const adicionar = (face: Face) => {
+    const nova = novaLinha(p.itens, face);
+    p.setItens((prev) => [...prev, nova]);
+    setTroca({ face, posicao: nova.posicao });
+  };
+
+  const departamentos = departamentosDisponiveis(p.itens, DEPARTAMENTOS_PADRAO);
 
   const alertasPendentes = p.itens.some((i) => i.alerta && !i.ciente);
 
@@ -186,19 +199,55 @@ const MontagemTab = (p: Props) => {
                 </tr>
               )}
               {!p.loading &&
-                linhas.map((i) => (
+                linhas.map((i, idx) => (
                   <tr
                     key={`${i.face}-${i.posicao}`}
                     className={`border-b border-border/50 ${i.alerta ? "bg-amber-500/10" : ""}`}
                   >
-                    <td className="py-1.5 pr-2 text-muted-foreground">{i.posicao}</td>
+                    <td className="py-1.5 pr-2 text-muted-foreground">{idx + 1}</td>
                     <td className="py-1.5 pr-2">
-                      <span className={`px-2 py-0.5 rounded border text-xs ${faixaClass(String(i.tipo_faixa))}`}>
-                        {faixaLabel(String(i.tipo_faixa))}
-                      </span>
+                      {p.isAdmin ? (
+                        <Select
+                          value={String(i.tipo_faixa)}
+                          onValueChange={(v) => atualizar(i.face, i.posicao, { tipo_faixa: v })}
+                        >
+                          <SelectTrigger
+                            aria-label={`Faixa da posição ${idx + 1}`}
+                            className={`h-7 w-[104px] px-2 text-xs ${faixaClass(String(i.tipo_faixa))}`}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {FAIXAS_ENCARTE.map((f) => (
+                              <SelectItem key={f} value={f}>{faixaLabel(f)}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded border text-xs ${faixaClass(String(i.tipo_faixa))}`}>
+                          {faixaLabel(String(i.tipo_faixa))}
+                        </span>
+                      )}
                     </td>
                     <td className="py-1.5 pr-2">
-                      {i.departamento ?? "—"}
+                      {p.isAdmin ? (
+                        <Select
+                          value={i.departamento ?? ""}
+                          onValueChange={(v) => atualizar(i.face, i.posicao, { departamento: v })}
+                        >
+                          <SelectTrigger
+                            aria-label={`Departamento da posição ${idx + 1}`}
+                            className="h-7 w-[140px] px-2 text-xs"
+                          >
+                            <SelectValue placeholder="Departamento" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {departamentos.map((d) => (
+                              <SelectItem key={d} value={d}>{d}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (i.departamento ?? "—")}
                       {i.categoria && (
                         <span className="block text-xs text-muted-foreground">{i.categoria}</span>
                       )}
@@ -354,7 +403,7 @@ const MontagemTab = (p: Props) => {
                               <Repeat className="w-4 h-4" />
                             </Button>
                           </TooltipTrigger>
-                          <TooltipContent>Trocar produto</TooltipContent>
+                          <TooltipContent>Trocar ou adicionar produto</TooltipContent>
                         </Tooltip>
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -373,12 +422,12 @@ const MontagemTab = (p: Props) => {
                             <Button
                               size="icon" variant="ghost" className="h-7 w-7"
                               disabled={!p.isAdmin}
-                              onClick={() => limpar(i.face, i.posicao)}
+                              onClick={() => excluir(i.face, i.posicao)}
                             >
                               <Trash2 className="w-4 h-4" />
                             </Button>
                           </TooltipTrigger>
-                          <TooltipContent>Limpar posição</TooltipContent>
+                          <TooltipContent>Excluir produto e linha</TooltipContent>
                         </Tooltip>
                       </div>
                     </td>
@@ -387,6 +436,11 @@ const MontagemTab = (p: Props) => {
             </tbody>
           </table>
         </div>
+        {p.isAdmin && !p.loading && linhas.length > 0 && (
+          <Button size="sm" variant="outline" onClick={() => adicionar(face)}>
+            <Plus className="w-4 h-4 mr-2" /> Adicionar produto {face === "capa" ? "na capa" : "no verso"}
+          </Button>
+        )}
         <div className="flex flex-wrap gap-4 text-xs text-muted-foreground border-t border-border pt-2">
           <span>
             Preenchidos: <strong className="text-foreground">{preenchidos}</strong> / {linhas.length} posições
@@ -543,11 +597,18 @@ const MontagemTab = (p: Props) => {
         onOpenChange={(v) => !v && setTroca(null)}
         titulo={
           itemTroca
-            ? `${itemTroca.face === "capa" ? "Capa" : "Verso"} nº ${itemTroca.posicao} · ${itemTroca.departamento ?? ""}`
+            ? `${itemTroca.face === "capa" ? "Capa" : "Verso"} nº ${
+                p.itens.filter((x) => x.face === itemTroca.face && x.posicao <= itemTroca.posicao).length
+              }${itemTroca.departamento ? ` · ${itemTroca.departamento}` : ""}`
             : ""
         }
         alternativas={troca ? (p.alternativas[`${troca.face}|${troca.posicao}`] ?? []) : []}
         onEscolher={(a) => troca && escolher(troca.face, troca.posicao, a)}
+        onBuscarCodigo={
+          p.onAdicionarPorCodigo && troca
+            ? (codigo) => p.onAdicionarPorCodigo!(troca.face, troca.posicao, codigo)
+            : undefined
+        }
       />
     </div>
   );
