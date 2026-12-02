@@ -1,4 +1,4 @@
-/** Logotipos do Book: um da consultoria (leitura pública) e, opcionalmente, um por loja. */
+/** Logotipos do Book: um da consultoria (lido por qualquer usuário aprovado) e, opcionalmente, um por loja. */
 import { supabase } from "@/integrations/supabase/client";
 
 const BUCKET = "book-identidade";

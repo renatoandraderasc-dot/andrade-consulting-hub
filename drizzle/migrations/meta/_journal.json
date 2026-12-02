@@ -519,6 +519,13 @@
       "when": 1796222545942,
       "tag": "0073_book_identidade_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796223379716,
+      "tag": "0074_book_identidade_logo_consultoria_logados",
+      "breakpoints": true
     }
   ]
 }
