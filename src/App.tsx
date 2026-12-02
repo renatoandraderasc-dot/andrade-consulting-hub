@@ -81,6 +81,7 @@ import NotFound from "./pages/NotFound";
 import Apresentacao from "./pages/Apresentacao";
 import Carteira from "./pages/Carteira";
 import Book from "./pages/Book";
+import AdminIdentidadeBook from "./pages/AdminIdentidadeBook";
 import BookAtalho from "./components/book/BookAtalho";
 import ModuleGuard from "@/components/ModuleGuard";
 
@@ -167,6 +168,7 @@ const App = () => (
             <Route path="/carteira" element={g("carteira", <Carteira />)} />
             <Route path="/book" element={g("book", <BookAtalho />)} />
             <Route path="/book/:storeId" element={g("book", <Book />)} />
+            <Route path="/admin/identidade-book" element={g("admin_identidade_book", <AdminIdentidadeBook />)} />
             <Route path="/admin/parametrizacoes" element={g("admin_parametrizacoes", <AdminParametrizacoes />)} />
             <Route path="/admin/conexoes" element={g("admin_conexoes", <AdminConexoes />)} />
             <Route path="/admin/diagnostico" element={g("admin_diagnostico", <Diagnostico />)} />

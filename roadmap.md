@@ -144,3 +144,5 @@
 - [ ] Conferir Carteira e botão "Sincronizar book" com login de administrador (o login disponível para testes não é admin).
 - [x] Fechamento do Book: tabela book_fechamentos, função gerar-insights-book, "Gerar books do mês" e coluna Book na Carteira, edição com Salvar rascunho / Aprovar no Book
 - [ ] Conferir com login de administrador: "Gerar books do mês", "Gerar com IA", Salvar rascunho e Aprovar (o login disponível para testes não é admin; a IA foi testada fora da tela com os números do Oliveira).
+- [x] Identidade do book (Admin, logotipos) e botão "Baixar PDF" no Book, com "Marcar como enviado" para admin
+- [ ] Conferir com login de administrador: tela Identidade do book (enviar/trocar/remover logotipo) e "Marcar como enviado".

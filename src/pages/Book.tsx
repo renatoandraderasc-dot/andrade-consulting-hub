@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Loader2, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Download, Loader2, Save, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,8 +19,18 @@ import {
   type DefIndicador, type FontesMes,
 } from "@/lib/book";
 import {
-  STATUS_BOOK, carregarBook, carregarFechamento, carregarProdutosBook, gerarInsights, salvarFechamento, type Fechamento,
+  STATUS_BOOK, carregarBook, carregarFechamento, carregarProdutosBook, gerarInsights, marcarEnviado, salvarFechamento, type Fechamento,
 } from "@/lib/bookDados";
+
+import { FolhasPdf, type FolhaBook } from "@/components/book/BookPdf";
+import { baixarLogo, nomeArquivoPdf } from "@/lib/bookIdentidade";
+import { baixarArquivo, gerarPdf } from "@/lib/bookPdf";
+import logoPadrao from "@/assets/andrade-logo.png";
+
+type EstadoPdf =
+  | { fase: "preparando"; feitas: number; logo?: string; logoLoja?: string | null }
+  | { fase: "pronto"; blob: Blob; baixado: boolean }
+  | { fase: "erro" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Variacao = ({ v }: { v: number | null }) => (
@@ -103,6 +114,40 @@ const Book = () => {
     gerar.mutate();
   };
 
+  // PDF: as folhas são desenhadas fora da tela, viram imagem e só então o arquivo fica pronto para baixar
+  const [pdf, setPdf] = useState<EstadoPdf | null>(null);
+  const iniciarPdf = async () => {
+    setPdf({ fase: "preparando", feitas: 0 });
+    try {
+      const [logo, logoLoja] = await Promise.all([
+        baixarLogo(),
+        baixarLogo(storeId),
+        qc.fetchQuery({ queryKey: ["book-produtos", storeId, mes], queryFn: () => carregarProdutosBook(storeId, mes) }),
+      ]);
+      setPdf((p) => (p?.fase === "preparando" ? { ...p, logo: logo ?? logoPadrao, logoLoja } : p));
+    } catch {
+      setPdf({ fase: "erro" });
+    }
+  };
+  const montarArquivo = async (folhas: HTMLElement[]) => {
+    try {
+      const blob = await gerarPdf(folhas, (feitas) => setPdf((p) => (p?.fase === "preparando" ? { ...p, feitas } : p)));
+      setPdf((p) => (p?.fase === "preparando" ? { fase: "pronto", blob, baixado: false } : p));
+    } catch (e) {
+      console.error("PDF do book", e);
+      setPdf((p) => (p ? { fase: "erro" } : p));
+    }
+  };
+  const enviar = useMutation({
+    mutationFn: () => marcarEnviado(storeId, mes),
+    onSuccess: (f) => {
+      qc.setQueryData<Fechamento | null>(chaveFechamento, f);
+      qc.invalidateQueries({ queryKey: ["carteira-books"] });
+      toast.success("Book marcado como enviado");
+    },
+    onError: () => toast.error("Não foi possível marcar como enviado"),
+  });
+
   const fontes: Record<string, FontesMes> = dados.data?.fontes ?? {};
   const mAnt = somarMeses(mes, -1), mAno = somarMeses(mes, -12);
   const deptos = useMemo(
@@ -110,6 +155,7 @@ const Book = () => {
     [fontes, mes],
   );
   const deptoAtivo = deptos.find((d) => d.chave === depto);
+  const deptoTela = deptoAtivo;
 
   const paginas = useMemo(() => [
     { id: "resumo", titulo: "Resumo do mês" },
@@ -169,6 +215,9 @@ const Book = () => {
   );
 
   // ---------- páginas ----------
+  const montar = (pagina: { id: string; titulo: string }, pdf = false) => {
+  // no PDF vale sempre a loja toda, mesmo com um departamento filtrado na tela
+  const deptoAtivo = pdf ? undefined : deptoTela;
   let titulo = pagina.titulo;
   let corpo: React.ReactNode = null;
   let insightId: string | null = pagina.id;
@@ -276,6 +325,8 @@ const Book = () => {
       : `${pagina.titulo} respondeu por ${pct(part)} do faturamento da loja em ${nomeMes(mes)}`;
     const evolucao = Array.from({ length: m }, (_, i) => i + 1).flatMap((i) => {
       const a = fat(`${ano - 1}-${p2(i)}`), b = fat(`${ano}-${p2(i)}`);
+      // no PDF, mês sem dado nos dois anos não ocupa espaço da folha
+      if (pdf && a == null && b == null) return [];
       return [
         { rotulo: nomeMesCurto(`${ano - 1}-${p2(i)}`), valor: a, texto: a == null ? "sem histórico" : moeda(a) },
         {
@@ -339,6 +390,7 @@ const Book = () => {
       corpo = <Aviso>Dado ainda não sincronizado: falta a venda por produto de {nomeMes(mAnt)} ou de {nomeMes(mes)}.</Aviso>;
     } else {
       const itens = produtosQueDeixaramDeVender(p.anterior, p.atual);
+      const limite = pdf ? 14 : 200;
       const perdida = itens.reduce((s, i) => s + i.vendaPerdida, 0);
       titulo = `${itens.length.toLocaleString("pt-BR")} produtos deixaram de vender em ${nomeMes(mes)}, com ${moeda(perdida)} de venda perdida estimada`;
       corpo = (
@@ -356,7 +408,7 @@ const Book = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {itens.slice(0, 200).map((i) => (
+                {itens.slice(0, limite).map((i) => (
                   <TableRow key={i.codigo}>
                     <TableCell>
                       <div className="font-medium">{i.descricao || "Sem descrição"}</div>
@@ -374,7 +426,7 @@ const Book = () => {
               </TableBody>
             </Table>
           </div>
-          {itens.length > 200 && <p className="text-xs text-muted-foreground">Mostrando os 200 itens com maior venda perdida, de {itens.length.toLocaleString("pt-BR")}.</p>}
+          {itens.length > limite && <p className="text-xs text-muted-foreground">Mostrando os {limite} itens com maior venda perdida, de {itens.length.toLocaleString("pt-BR")}.</p>}
           <p className="text-xs text-muted-foreground">Venda perdida estimada = venda do mês anterior menos a venda do mês atual.</p>
         </div>
       );
@@ -387,7 +439,15 @@ const Book = () => {
         .filter(([k, t]) => t.trim() && (k === p.id || k.startsWith(`${p.id}@`)))
         .map(([k, t]) => ({ k, titulo: p.titulo + (k.includes("@") ? ` — ${deptos.find((d) => d.chave === k.split("@")[1])?.nome ?? k.split("@")[1]}` : ""), t })));
     titulo = `Insights e plano de ação de ${nomeMes(mes)}`;
-    corpo = (
+    // no PDF cada insight já está na folha do seu indicador; esta folha traz só o plano
+    corpo = pdf ? (
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-primary">Plano de ação</h3>
+        <p className="whitespace-pre-wrap text-lg leading-relaxed">
+          {plano.trim() || <span className="text-muted-foreground">Sem plano de ação registrado.</span>}
+        </p>
+      </div>
+    ) : (
       <div className="space-y-6">
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">Insights do mês</h3>
@@ -407,7 +467,25 @@ const Book = () => {
     );
   }
 
+  return { titulo, corpo, insightId, def };
+  };
+  const { titulo, corpo, insightId, def } = montar(pagina);
+
   const ehIndicador = !!def;
+  // a loja só baixa o book aprovado (o banco nem entrega o rascunho a ela); o administrador baixa sempre
+  const publicado = salvo?.status === "aprovado" || salvo?.status === "enviado";
+  const podeBaixar = isGlobalAdmin || publicado;
+  const nomeLoja = loja.data?.name ?? "";
+  const totalFolhas = paginas.length + 1;
+  const folhasPdf: FolhaBook[] = pdf?.fase === "preparando" && pdf.logo
+    ? paginas.map((p) => {
+        const m = montar(p, true);
+        return {
+          id: p.id, titulo: m.titulo, corpo: m.corpo, rotulo: p.titulo,
+          insight: m.insightId ? (textos[m.insightId] || "").trim() : null,
+        };
+      })
+    : [];
 
   return (
     <ClientLayout>
@@ -422,6 +500,11 @@ const Book = () => {
             <h1 className="text-2xl font-bold">Book {loja.data ? `· ${loja.data.name}` : ""}</h1>
           </div>
           <div className="flex flex-wrap items-end gap-3">
+            {podeBaixar && (
+              <Button variant="outline" disabled={!!pdf || !dados.data} onClick={iniciarPdf}>
+                <Download className="h-4 w-4" /> Baixar PDF
+              </Button>
+            )}
             <label className="text-sm space-y-1">
               <span className="block text-muted-foreground">Mês</span>
               <Input type="month" value={mes} className="w-44"
@@ -496,6 +579,50 @@ const Book = () => {
           </div>
         )}
       </div>
+
+      {pdf?.fase === "preparando" && pdf.logo && (
+        <FolhasPdf
+          loja={nomeLoja} mes={nomeMes(mes)} logo={pdf.logo} logoLoja={pdf.logoLoja ?? null}
+          rascunho={!publicado || alterado} folhas={folhasPdf} onPronto={montarArquivo}
+        />
+      )}
+      <Dialog open={!!pdf} onOpenChange={(o) => !o && pdf?.fase !== "preparando" && setPdf(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>PDF do book</DialogTitle>
+            <DialogDescription>{nomeLoja} · {nomeMes(mes)}</DialogDescription>
+          </DialogHeader>
+          {pdf?.fase === "preparando" && (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Loader2 className="h-4 w-4 animate-spin" /> Montando a página {Math.min(pdf.feitas + 1, totalFolhas)} de {totalFolhas}...
+            </p>
+          )}
+          {pdf?.fase === "erro" && <p className="text-sm text-destructive">Não foi possível montar o PDF. Feche e tente de novo.</p>}
+          {pdf?.fase === "pronto" && (
+            <>
+              <p className="text-sm">
+                O arquivo <span className="font-medium break-all">{nomeArquivoPdf(nomeLoja, mes)}</span> está pronto, com {totalFolhas} páginas.
+                {isGlobalAdmin && !publicado && " Este book ainda é rascunho; as páginas saem marcadas como rascunho."}
+              </p>
+              {isGlobalAdmin && salvo?.status === "enviado" && salvo.enviado_em && (
+                <p className="text-sm text-muted-foreground">
+                  Marcado como enviado em {new Date(salvo.enviado_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.
+                </p>
+              )}
+              <DialogFooter className="gap-2 sm:gap-2">
+                {isGlobalAdmin && salvo?.status === "aprovado" && !alterado && pdf.baixado && (
+                  <Button variant="outline" disabled={enviar.isPending} onClick={() => enviar.mutate()}>
+                    {enviar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Marcar como enviado
+                  </Button>
+                )}
+                <Button onClick={() => { baixarArquivo(pdf.blob, nomeArquivoPdf(nomeLoja, mes)); setPdf({ ...pdf, baixado: true }); }}>
+                  <Download className="h-4 w-4" /> Salvar arquivo
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </ClientLayout>
   );
 };

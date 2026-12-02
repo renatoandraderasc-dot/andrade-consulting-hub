@@ -9,8 +9,7 @@ import {
   BarChart3, CheckSquare, Settings, Settings2, Users, LogOut, Menu, X, ArrowLeft,
   Activity, Target, ClipboardList, DollarSign, Database, RefreshCw, Trophy, Store, ShoppingCart, LayoutTemplate, TrendingUp, Package, KeyRound, Plug, ScanLine, Tags, ChevronDown, Globe, Network,
   Thermometer, LayoutDashboard, FileSpreadsheet, Layers,
-  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase, BookOpen,
-} from "lucide-react";
+  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase, BookOpen, ImageIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -149,6 +148,7 @@ export const navGroups: NavGroup[] = [
       { key: "admin_whatsapp", path: "/admin/whatsapp", label: "Mensagens WhatsApp", icon: Send, globalAdmin: true },
       { key: "admin_tv", path: "/admin/tv", label: "Gerenciador de TV", icon: LayoutTemplate, globalAdmin: true },
       { key: "admin_site", path: "/admin/site", label: "Página Inicial", icon: LayoutTemplate, globalAdmin: true },
+      { key: "admin_identidade_book", path: "/admin/identidade-book", label: "Identidade do book", icon: ImageIcon, globalAdmin: true },
     ],
   },
   {

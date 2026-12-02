@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import type { Cor } from "@/lib/carteira";
 
@@ -21,6 +22,9 @@ export const Aviso = ({ children = "Dado ainda não sincronizado" }: { children?
   </div>
 );
 
+/** Ligado nas folhas do PDF: barras mais baixas, para a página caber em uma folha. */
+export const Compacto = createContext(false);
+
 export interface Barra {
   rotulo: string;
   valor: number | null;
@@ -34,18 +38,20 @@ export interface Barra {
 
 /** Barras horizontais com o rótulo e o valor sempre visíveis. `marca` desenha uma linha de referência. */
 export const Barras = ({ barras, marca, maximo }: { barras: Barra[]; marca?: { valor: number; rotulo: string }; maximo?: number }) => {
+  const compacto = useContext(Compacto);
+  const h = compacto ? "h-5" : "h-8";
   const max = Math.max(maximo || 0, marca?.valor || 0, ...barras.map((b) => Math.abs(b.valor ?? 0)), 0) || 1;
   return (
-    <div className="space-y-3" role="list">
+    <div className={compacto ? "space-y-1.5" : "space-y-3"} role="list">
       {barras.map((b, i) => (
         <div key={`${b.rotulo}-${i}`} role="listitem" className="grid grid-cols-1 sm:grid-cols-[11rem_1fr] gap-x-4 gap-y-1 items-center">
           <div className={`text-sm ${b.destaque ? "font-semibold" : "text-muted-foreground"}`}>{b.rotulo}</div>
           <div>
             <div className="flex items-center gap-3">
-              <div className="relative h-8 flex-1 rounded bg-muted/50">
+              <div className={`relative ${h} flex-1 rounded bg-muted/50`}>
                 {b.valor != null && (
                   <div
-                    className="h-8 rounded"
+                    className={`${h} rounded`}
                     style={{
                       width: `${Math.max((Math.abs(b.valor) / max) * 100, 0.5)}%`,
                       backgroundColor: b.cor ?? (b.destaque ? "hsl(var(--primary))" : "hsl(var(--muted-foreground) / 0.35)"),
@@ -60,7 +66,7 @@ export const Barras = ({ barras, marca, maximo }: { barras: Barra[]; marca?: { v
                 {b.texto}
               </div>
             </div>
-            {b.extra && <div className="mt-1 text-xs">{b.extra}</div>}
+            {b.extra && <div className={`${compacto ? "mt-0.5" : "mt-1"} text-xs`}>{b.extra}</div>}
           </div>
         </div>
       ))}

@@ -41,6 +41,14 @@ export async function salvarFechamento(
   return data;
 }
 
+/** Registra que o book aprovado foi entregue à loja; o banco grava a data do envio. */
+export async function marcarEnviado(storeId: string, mes: string): Promise<Fechamento> {
+  const { data, error } = await db.from("book_fechamentos").update({ status: "enviado" })
+    .eq("store_id", storeId).eq("mes", mes).eq("status", "aprovado").select(CAMPOS).single();
+  if (error) throw error;
+  return data;
+}
+
 export interface ResultadoGeracao {
   status: "gerado" | "mantido" | "sem_dados" | "erro";
   motivo?: string;
