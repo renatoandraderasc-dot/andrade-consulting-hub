@@ -9,7 +9,7 @@ import {
   BarChart3, CheckSquare, Settings, Settings2, Users, LogOut, Menu, X, ArrowLeft,
   Activity, Target, ClipboardList, DollarSign, Database, RefreshCw, Trophy, Store, ShoppingCart, LayoutTemplate, TrendingUp, Package, KeyRound, Plug, ScanLine, Tags, ChevronDown, Globe, Network,
   Thermometer, LayoutDashboard, FileSpreadsheet, Layers,
-  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb,
+  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -42,6 +42,7 @@ export const navGroups: NavGroup[] = [
     globalAdmin: true,
     items: [
       { key: "admin_rede", path: "/admin/rede", label: "Visão da Rede", icon: Network },
+      { key: "carteira", path: "/carteira", label: "Carteira", icon: Briefcase, globalAdmin: true },
     ],
   },
   {
