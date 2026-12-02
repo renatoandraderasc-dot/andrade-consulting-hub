@@ -1,0 +1,1 @@
+- Adapt LOJA_FECHADA to a non-working FERIADO only at the supplied engine boundary; retain the distinct stored status for editing, locked cells and exports, keeping the supplied engine unchanged.

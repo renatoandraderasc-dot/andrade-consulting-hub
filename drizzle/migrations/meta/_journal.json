@@ -477,6 +477,13 @@
       "when": 1796151325595,
       "tag": "0067_recebimento_xml_upload",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796217220571,
+      "tag": "0068_escala_loja_fechada",
+      "breakpoints": true
     }
   ]
 }

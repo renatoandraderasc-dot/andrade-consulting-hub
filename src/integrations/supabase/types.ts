@@ -5959,6 +5959,7 @@ export type Database = {
         | "ATESTADO"
         | "AFASTADO"
         | "FERIADO"
+        | "LOJA_FECHADA"
       escala_status_periodo: "rascunho" | "publicada"
       escala_tipo_data: "feriado" | "pico"
       jornada_cadencia: "diaria" | "semanal" | "mensal" | "quinzenal"
@@ -6100,6 +6101,7 @@ export const Constants = {
         "ATESTADO",
         "AFASTADO",
         "FERIADO",
+        "LOJA_FECHADA",
       ],
       escala_status_periodo: ["rascunho", "publicada"],
       escala_tipo_data: ["feriado", "pico"],

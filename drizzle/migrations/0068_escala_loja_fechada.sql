@@ -1,0 +1,1 @@
+ALTER TYPE public.escala_status_dia ADD VALUE IF NOT EXISTS 'LOJA_FECHADA';
