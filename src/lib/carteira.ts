@@ -83,7 +83,9 @@ export function situacaoGeral(cores: Cor[]): Situacao {
 
 const primeira = (dados: unknown): Record<string, unknown> | null => {
   const l = Array.isArray(dados) ? dados[0] : dados;
-  return l && typeof l === "object" ? (l as Record<string, unknown>) : null;
+  if (!l || typeof l !== "object") return null;
+  // alguns sistemas devolvem as colunas em maiúsculas
+  return Object.fromEntries(Object.entries(l as Record<string, unknown>).map(([k, v]) => [k.toLowerCase(), v]));
 };
 
 /** Faturamento do relatório de indicadores do mês; os sistemas usam nomes diferentes. */
@@ -92,6 +94,9 @@ export function faturamentoDeKpis(dados: unknown): number | null {
   if (!l) return null;
   return positivo(l.faturamento) ?? positivo(l.vendas) ?? positivo(l.total_vendido) ?? positivo(l.venda);
 }
+
+/** Compras informadas no próprio relatório de indicadores, quando o sistema manda. */
+export const comprasDeKpis = (dados: unknown): number | null => positivo(primeira(dados)?.compras);
 
 const CHAVES_COMPRA = ["compras", "compra", "total_compra", "total_compras", "valor_compra", "valor_compras"];
 

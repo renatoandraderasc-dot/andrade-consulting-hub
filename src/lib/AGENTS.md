@@ -1,0 +1,3 @@
+- Carteira and Book read monthly numbers from existing sources first (Hub full-month kpis_periodo / vendas_secao_periodo, compras_historico, store_metrics) and only then from book_kpis_mensais; missing data stays null and renders as "sem histórico"/"não sincronizado", never zero.
+- book_kpis_mensais, book_produtos_mensais and book_sync_status are written only by the sync-book-metrics function (service role); the browser reads them through store-access RLS.
+- /carteira is global-admin only; /book/:storeId is gated by store-access RLS (stores row must be readable), not by a module permission; book_insights is written by admins only.

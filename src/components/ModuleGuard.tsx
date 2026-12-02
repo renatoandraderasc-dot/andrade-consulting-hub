@@ -72,6 +72,8 @@ const ModuleGuard = ({ module, children }: ModuleGuardProps) => {
   if (isDemo) return <DemoWorkspace />;
   // The physical player continues using its original store-access RLS, not manager module permissions.
   if (module === "tv_player") return <>{children}</>;
+  // O Book abre para quem tem acesso à loja; as regras do banco decidem quais lojas cada um enxerga.
+  if (module === "book") return <>{children}</>;
 
   // módulos que dão acesso à mesma rota (ex.: visualizador só de %)
   // Controladoria: a rota /controladoria abre se o usuário tiver o módulo

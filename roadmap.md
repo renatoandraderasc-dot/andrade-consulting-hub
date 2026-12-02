@@ -136,3 +136,9 @@
 # Dashboard — sugestão de meta da loja
 - [x] Usar a participação de vendas dos últimos 12 meses fechados somente quando não houver metas por departamento; preservar PIC e todas as metas já criadas.
 - [x] Seis testes do rateio e 26 testes relacionados aprovados; compilação OK e Oliveira conferido com rateio visual, sem escritas nas metas.
+
+## Book (dez/2026)
+- [x] Publicar e agendar sync-book-metrics (dia 1, madrugada) e conferir o botão "Sincronizar book" na Carteira
+- [x] Tela /book/:storeId com seletor de mês e 14 páginas (um indicador por página, barras horizontais, filtro Loja toda / Departamento), conforme o arquivo enviado
+- [ ] Instalar os relatórios book_kpis_mes e book_produtos_mes nas pontes das lojas (depende de quem mantém cada ponte); sem eles ruptura, cupons por departamento e venda por produto ficam "não sincronizado".
+- [ ] Conferir Carteira e botão "Sincronizar book" com login de administrador (o login disponível para testes não é admin).

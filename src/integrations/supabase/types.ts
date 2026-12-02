@@ -120,6 +120,186 @@ export type Database = {
         }
         Relationships: []
       }
+      book_insights: {
+        Row: {
+          atualizado_em: string
+          atualizado_por: string | null
+          id: string
+          mes: string
+          pagina: string
+          store_id: string
+          texto: string
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          atualizado_por?: string | null
+          id?: string
+          mes: string
+          pagina: string
+          store_id: string
+          texto?: string
+        }
+        Update: {
+          atualizado_em?: string
+          atualizado_por?: string | null
+          id?: string
+          mes?: string
+          pagina?: string
+          store_id?: string
+          texto?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_insights_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      book_kpis_mensais: {
+        Row: {
+          atualizado_em: string
+          compras: number | null
+          cupons: number | null
+          departamento: string
+          id: string
+          mes: string
+          mix_itens: number | null
+          ruptura_pct: number | null
+          store_id: string
+          volume: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          compras?: number | null
+          cupons?: number | null
+          departamento?: string
+          id?: string
+          mes: string
+          mix_itens?: number | null
+          ruptura_pct?: number | null
+          store_id: string
+          volume?: number | null
+        }
+        Update: {
+          atualizado_em?: string
+          compras?: number | null
+          cupons?: number | null
+          departamento?: string
+          id?: string
+          mes?: string
+          mix_itens?: number | null
+          ruptura_pct?: number | null
+          store_id?: string
+          volume?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_kpis_mensais_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      book_produtos_mensais: {
+        Row: {
+          atualizado_em: string
+          codigo: string
+          departamento: string | null
+          descricao: string | null
+          ean: string | null
+          estoque_fim_mes: number | null
+          id: string
+          mes: string
+          quantidade: number | null
+          store_id: string
+          valor: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          codigo: string
+          departamento?: string | null
+          descricao?: string | null
+          ean?: string | null
+          estoque_fim_mes?: number | null
+          id?: string
+          mes: string
+          quantidade?: number | null
+          store_id: string
+          valor?: number | null
+        }
+        Update: {
+          atualizado_em?: string
+          codigo?: string
+          departamento?: string | null
+          descricao?: string | null
+          ean?: string | null
+          estoque_fim_mes?: number | null
+          id?: string
+          mes?: string
+          quantidade?: number | null
+          store_id?: string
+          valor?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_produtos_mensais_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      book_sync_status: {
+        Row: {
+          atualizado_em: string
+          erro: string | null
+          id: string
+          linhas: number
+          mes: string
+          relatorio: string
+          status: string
+          store_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          erro?: string | null
+          id?: string
+          linhas?: number
+          mes: string
+          relatorio: string
+          status: string
+          store_id: string
+        }
+        Update: {
+          atualizado_em?: string
+          erro?: string | null
+          id?: string
+          linhas?: number
+          mes?: string
+          relatorio?: string
+          status?: string
+          store_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_sync_status_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       calendario_promocional: {
         Row: {
           agv_pct: number | null

@@ -58,6 +58,7 @@ describe("carteira", () => {
     expect(faturamentoDeKpis([{ faturamento: 1140501.38 }])).toBeCloseTo(1140501.38);
     expect(faturamentoDeKpis([{ vendas: "604314.82", compras: "284152.37" }])).toBeCloseTo(604314.82);
     expect(faturamentoDeKpis([{ faturamento: 0 }])).toBeNull();
+    expect(faturamentoDeKpis([{ FATURAMENTO: 500, VOLUME: 3 }])).toBe(500);
     expect(comprasDeRelatorio([{ compras: 10 }, { compras: "5.5" }])).toBeCloseTo(15.5);
     expect(comprasDeRelatorio([{ total_venda: 10 }])).toBeNull();
   });

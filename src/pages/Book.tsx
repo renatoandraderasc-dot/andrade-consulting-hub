@@ -1,0 +1,440 @@
+import { useMemo } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import ClientLayout from "@/components/ClientLayout";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Aviso, Barras, COR, Insight, Semaforo } from "@/components/book/BookPartes";
+import { corVariacao, mesValido, moeda, pct, pctSinal, somarMeses, ultimoMesFechado, limitesMes } from "@/lib/carteira";
+import {
+  INDICADORES, acumuladoPorDepartamento, categoriasQueMaisVariaram, comparar, deptosDoMes, formatarValor,
+  fraseResultado, indicadoresDoMes, nomeMes, nomeMesCurto, picPorDepartamento, produtosQueDeixaramDeVender,
+  type DefIndicador, type FontesMes,
+} from "@/lib/book";
+import { carregarBook, carregarProdutosBook, salvarInsight, type DadosBook } from "@/lib/bookDados";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const Variacao = ({ v }: { v: number | null }) => (
+  <Semaforo cor={corVariacao(v)}>{v == null ? "sem histórico" : pctSinal(v)}</Semaforo>
+);
+
+const Book = () => {
+  const { storeId = "" } = useParams();
+  const { user, isGlobalAdmin, loading } = useAuth();
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const mesUrl = params.get("mes");
+  const mes = mesValido(mesUrl) ? mesUrl : ultimoMesFechado();
+  const depto = params.get("depto") || "";
+  const paginaUrl = params.get("p") || "resumo";
+  const idValido = UUID.test(storeId);
+
+  const mudar = (novos: Record<string, string | null>) =>
+    setParams((p) => {
+      const nv = new URLSearchParams(p);
+      for (const [k, v] of Object.entries(novos)) v ? nv.set(k, v) : nv.delete(k);
+      return nv;
+    }, { replace: true });
+
+  // a loja só vem se o banco liberar o acesso a ela para este usuário
+  const loja = useQuery({
+    queryKey: ["book-loja", storeId, user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("stores").select("id, name").eq("id", storeId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: idValido && !!user,
+  });
+  const chaveDados = ["book", storeId, mes];
+  const dados = useQuery({ queryKey: chaveDados, queryFn: () => carregarBook(storeId, mes), enabled: !!loja.data });
+  const produtos = useQuery({
+    queryKey: ["book-produtos", storeId, mes],
+    queryFn: () => carregarProdutosBook(storeId, mes),
+    enabled: !!loja.data && paginaUrl === "produtos",
+  });
+  const salvar = useMutation({
+    mutationFn: (v: { pagina: string; texto: string }) => salvarInsight(storeId, mes, v.pagina, v.texto, user?.id),
+    onSuccess: (_, v) => {
+      qc.setQueryData<DadosBook>(chaveDados, (d) => d && { ...d, insights: { ...d.insights, [v.pagina]: v.texto } });
+      toast.success("Texto salvo");
+    },
+    onError: () => toast.error("Não foi possível salvar o texto"),
+  });
+
+  const fontes: Record<string, FontesMes> = dados.data?.fontes ?? {};
+  const mAnt = somarMeses(mes, -1), mAno = somarMeses(mes, -12);
+  const deptos = useMemo(
+    () => [...deptosDoMes(fontes[mes]).values()].sort((a, b) => b.faturamento - a.faturamento),
+    [fontes, mes],
+  );
+  const deptoAtivo = deptos.find((d) => d.chave === depto);
+
+  const paginas = useMemo(() => [
+    { id: "resumo", titulo: "Resumo do mês" },
+    ...INDICADORES.map((i) => ({ id: i.id, titulo: i.titulo })),
+    { id: "pic", titulo: "PIC por departamento" },
+    { id: "departamentos", titulo: "Departamentos no acumulado" },
+    ...deptos.map((d) => ({ id: `depto:${d.chave}`, titulo: d.nome })),
+    { id: "produtos", titulo: "Produtos que deixaram de vender" },
+    { id: "plano", titulo: "Insights e plano de ação" },
+  ], [deptos]);
+  const indice = Math.max(paginas.findIndex((p) => p.id === paginaUrl), 0);
+  const pagina = paginas[indice];
+
+  if (loading) return null;
+  if (!idValido || (loja.isSuccess && !loja.data)) {
+    return (
+      <ClientLayout>
+        <div className="p-6"><Aviso>Loja não encontrada ou você não tem acesso a ela.</Aviso></div>
+      </ClientLayout>
+    );
+  }
+
+  const insights = dados.data?.insights ?? {};
+  const campoInsight = (id: string, titulo?: string, linhas?: number) => (
+    <Insight
+      key={`${id}|${mes}`}
+      titulo={titulo}
+      linhas={linhas}
+      texto={insights[id] || ""}
+      podeEditar={isGlobalAdmin}
+      onSalvar={(texto) => salvar.mutate({ pagina: id, texto })}
+    />
+  );
+
+  // ---------- páginas ----------
+  let titulo = pagina.titulo;
+  let corpo: React.ReactNode = null;
+  let insightId: string | null = pagina.id;
+
+  const def = INDICADORES.find((i) => i.id === pagina.id);
+  if (pagina.id === "resumo") {
+    const a = indicadoresDoMes(fontes[mes]), b = indicadoresDoMes(fontes[mAnt]), c = indicadoresDoMes(fontes[mAno]);
+    titulo = a.faturamento == null
+      ? `Resumo de ${nomeMes(mes)}: faturamento ainda não sincronizado`
+      : fraseResultado(INDICADORES[0], mes, a.faturamento, b.faturamento);
+    corpo = (
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {INDICADORES.map((i) => {
+          const v = a[i.campo];
+          return (
+            <button key={i.id} type="button" onClick={() => mudar({ p: i.id })}
+              className="rounded-lg border bg-card p-4 text-left hover:border-primary transition-colors">
+              <div className="text-xs text-muted-foreground">{i.titulo}</div>
+              <div className={`mt-1 tabular-nums ${v == null ? "text-sm text-muted-foreground" : "text-xl font-bold"}`}>
+                {v == null ? "dado ainda não sincronizado" : formatarValor(i.tipo, v)}
+              </div>
+              <div className="mt-2 space-y-0.5 text-xs">
+                <div className="flex justify-between gap-2"><span className="text-muted-foreground">vs. mês anterior</span>
+                  <Semaforo cor={comparar(i, v, b[i.campo]).cor}>{comparar(i, v, b[i.campo]).texto}</Semaforo></div>
+                <div className="flex justify-between gap-2"><span className="text-muted-foreground">vs. ano anterior</span>
+                  <Semaforo cor={comparar(i, v, c[i.campo]).cor}>{comparar(i, v, c[i.campo]).texto}</Semaforo></div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    );
+  } else if (def) {
+    const chave = deptoAtivo?.chave;
+    const v = (m: string) => indicadoresDoMes(fontes[m], chave)[def.campo];
+    const atual = v(mes), ant = v(mAnt), ano = v(mAno);
+    titulo = fraseResultado(def, mes, atual, ant) + (deptoAtivo ? ` — ${deptoAtivo.nome}` : "");
+    insightId = deptoAtivo ? `${def.id}@${deptoAtivo.chave}` : def.id;
+    const ref = (rotulo: string, base: number | null) => {
+      const c = comparar(def, atual, base);
+      return {
+        rotulo, valor: base, texto: base == null ? "sem histórico" : formatarValor(def.tipo, base),
+        extra: <span className="text-muted-foreground">Mês atual contra este: <Semaforo cor={c.cor}>{c.texto}</Semaforo></span>,
+      };
+    };
+    corpo = atual == null ? <Aviso /> : (
+      <Barras barras={[
+        ref(`Ano anterior · ${nomeMes(mAno)}`, ano),
+        ref(`Mês anterior · ${nomeMes(mAnt)}`, ant),
+        { rotulo: `Mês atual · ${nomeMes(mes)}`, valor: atual, texto: formatarValor(def.tipo, atual), destaque: true },
+      ]} />
+    );
+  } else if (pagina.id === "pic") {
+    const linhas = picPorDepartamento(dados.data?.metasPic ?? [], fontes[mes], dados.data?.mapaSecoes ?? {});
+    const comDado = linhas.filter((l) => l.pct != null);
+    titulo = linhas.length === 0
+      ? "PIC por departamento: sem meta de vendas cadastrada no mês"
+      : `${comDado.filter((l) => l.pct! >= 100).length} de ${comDado.length} departamentos bateram a meta de vendas em ${nomeMes(mes)}`;
+    corpo = linhas.length === 0 ? <Aviso>Sem meta de vendas cadastrada no PIC para este mês.</Aviso> : (
+      <Barras
+        maximo={120}
+        marca={{ valor: 100, rotulo: "a meta (100%)" }}
+        barras={linhas.map((l) => ({
+          rotulo: l.departamento, valor: l.pct, destaque: true, cor: COR[l.cor],
+          texto: l.pct == null ? "dado ainda não sincronizado" : pct(l.pct),
+          extra: <span className="text-muted-foreground">
+            {l.realizado == null ? "Realizado não sincronizado" : moeda(l.realizado)} de {moeda(l.meta)} de meta
+          </span>,
+        }))}
+      />
+    );
+  } else if (pagina.id === "departamentos") {
+    const linhas = acumuladoPorDepartamento(fontes, mes);
+    const inicioAno = `${mes.slice(0, 4)}-01`;
+    titulo = linhas.length === 0
+      ? "Departamentos no acumulado: dado ainda não sincronizado"
+      : `${linhas[0].nome} lidera o acumulado de ${nomeMes(inicioAno)} a ${nomeMes(mes)}, com ${moeda(linhas[0].acumulado)}`;
+    corpo = linhas.length === 0 ? <Aviso /> : (
+      <Barras barras={linhas.map((l) => ({
+        rotulo: l.nome, valor: l.acumulado, texto: moeda(l.acumulado), destaque: true,
+        extra: (
+          <span className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+            <span>Ano vs. ano anterior: <Variacao v={l.varAno} /></span>
+            <span>Mês vs. mês anterior: <Variacao v={l.varMes} /></span>
+            <span>Mês vs. mesmo mês do ano anterior: <Variacao v={l.varMesAno} /></span>
+          </span>
+        ),
+      }))} />
+    );
+  } else if (pagina.id.startsWith("depto:")) {
+    const chave = pagina.id.slice(6);
+    const { ano, mes: m } = limitesMes(mes);
+    const p2 = (x: number) => String(x).padStart(2, "0");
+    const fat = (k: string) => indicadoresDoMes(fontes[k], chave).faturamento;
+    const atual = indicadoresDoMes(fontes[mes], chave);
+    const fatLoja = indicadoresDoMes(fontes[mes]).faturamento;
+    const part = atual.faturamento && fatLoja ? (atual.faturamento / fatLoja) * 100 : null;
+    const cats = categoriasQueMaisVariaram(
+      deptosDoMes(fontes[mes]).get(chave)?.categorias ?? {},
+      deptosDoMes(fontes[mAnt]).get(chave)?.categorias ?? {},
+    );
+    const temAnterior = !!deptosDoMes(fontes[mAnt]).get(chave);
+    titulo = part == null
+      ? `${pagina.titulo}: dado ainda não sincronizado`
+      : `${pagina.titulo} respondeu por ${pct(part)} do faturamento da loja em ${nomeMes(mes)}`;
+    const evolucao = Array.from({ length: m }, (_, i) => i + 1).flatMap((i) => {
+      const a = fat(`${ano - 1}-${p2(i)}`), b = fat(`${ano}-${p2(i)}`);
+      return [
+        { rotulo: nomeMesCurto(`${ano - 1}-${p2(i)}`), valor: a, texto: a == null ? "sem histórico" : moeda(a) },
+        {
+          rotulo: nomeMesCurto(`${ano}-${p2(i)}`), valor: b, destaque: true,
+          texto: b == null ? "não sincronizado" : moeda(b),
+          extra: <span className="text-muted-foreground">Contra o ano anterior: <Variacao v={a != null && b != null ? ((b - a) / a) * 100 : null} /></span>,
+        },
+      ];
+    });
+    const listaCat = (tit: string, itens: typeof cats.cresceram) => (
+      <div className="rounded-lg border p-4">
+        <h3 className="text-sm font-semibold mb-2">{tit}</h3>
+        {!temAnterior ? <p className="text-sm text-muted-foreground">sem histórico</p>
+          : itens.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma categoria.</p>
+          : (
+            <ul className="space-y-1 text-sm">
+              {itens.map((c) => (
+                <li key={c.categoria} className="flex justify-between gap-3">
+                  <span className="truncate">{c.categoria}</span>
+                  <span className="tabular-nums whitespace-nowrap" style={{ color: COR[c.diferenca > 0 ? "verde" : "vermelho"] }}>
+                    {c.diferenca > 0 ? "+" : "−"}{moeda(Math.abs(c.diferenca))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+    );
+    corpo = (
+      <div className="space-y-6">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border p-4">
+            <div className="text-xs text-muted-foreground">Participação no faturamento da loja</div>
+            <div className="mt-1 text-xl font-bold tabular-nums">{part == null ? <span className="text-sm font-normal text-muted-foreground">dado ainda não sincronizado</span> : pct(part)}</div>
+          </div>
+          <div className="rounded-lg border p-4">
+            <div className="text-xs text-muted-foreground">Compras contra vendas</div>
+            <div className="mt-1 text-xl font-bold tabular-nums">
+              {atual.comprasVendasPct == null ? <span className="text-sm font-normal text-muted-foreground">dado ainda não sincronizado</span> : pct(atual.comprasVendasPct)}
+            </div>
+            {atual.compras != null && atual.faturamento != null && (
+              <div className="text-xs text-muted-foreground">{moeda(atual.compras)} de compras para {moeda(atual.faturamento)} de vendas</div>
+            )}
+          </div>
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold mb-3">Evolução mês a mês: {ano} contra {ano - 1}</h3>
+          <Barras barras={evolucao} />
+        </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          {listaCat("Categorias que mais cresceram contra o mês anterior", cats.cresceram)}
+          {listaCat("Categorias que mais caíram contra o mês anterior", cats.cairam)}
+        </div>
+      </div>
+    );
+  } else if (pagina.id === "produtos") {
+    const p = produtos.data;
+    if (produtos.isLoading) corpo = <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin" /></div>;
+    else if (!p || p.atual.length === 0 || p.anterior.length === 0) {
+      titulo = "Produtos que deixaram de vender: dado ainda não sincronizado";
+      corpo = <Aviso>Dado ainda não sincronizado: falta a venda por produto de {nomeMes(mAnt)} ou de {nomeMes(mes)}.</Aviso>;
+    } else {
+      const itens = produtosQueDeixaramDeVender(p.anterior, p.atual);
+      const perdida = itens.reduce((s, i) => s + i.vendaPerdida, 0);
+      titulo = `${itens.length.toLocaleString("pt-BR")} produtos deixaram de vender em ${nomeMes(mes)}, com ${moeda(perdida)} de venda perdida estimada`;
+      corpo = (
+        <div className="space-y-2">
+          <div className="overflow-x-auto rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Produto</TableHead>
+                  <TableHead>Departamento</TableHead>
+                  <TableHead className="text-right">Venda em {nomeMesCurto(mAnt)}</TableHead>
+                  <TableHead className="text-right">Venda em {nomeMesCurto(mes)}</TableHead>
+                  <TableHead className="text-right">Estoque</TableHead>
+                  <TableHead className="text-right">Venda perdida estimada</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {itens.slice(0, 200).map((i) => (
+                  <TableRow key={i.codigo}>
+                    <TableCell>
+                      <div className="font-medium">{i.descricao || "Sem descrição"}</div>
+                      <div className="text-xs text-muted-foreground">Cód. {i.codigo}{i.ean ? ` · EAN ${i.ean}` : ""}</div>
+                    </TableCell>
+                    <TableCell>{i.departamento || "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{moeda(i.vendaAnterior)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{moeda(i.vendaAtual)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {i.estoque == null ? <span className="text-muted-foreground">sem dado</span> : i.estoque.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums font-medium">{moeda(i.vendaPerdida)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          {itens.length > 200 && <p className="text-xs text-muted-foreground">Mostrando os 200 itens com maior venda perdida, de {itens.length.toLocaleString("pt-BR")}.</p>}
+          <p className="text-xs text-muted-foreground">Venda perdida estimada = venda do mês anterior menos a venda do mês atual.</p>
+        </div>
+      );
+    }
+  } else if (pagina.id === "plano") {
+    insightId = null;
+    const escritos = paginas
+      .filter((p) => p.id !== "plano")
+      .flatMap((p) => Object.entries(insights)
+        .filter(([k, t]) => t.trim() && (k === p.id || k.startsWith(`${p.id}@`)))
+        .map(([k, t]) => ({ k, titulo: p.titulo + (k.includes("@") ? ` — ${deptos.find((d) => d.chave === k.split("@")[1])?.nome ?? k.split("@")[1]}` : ""), t })));
+    titulo = `Insights e plano de ação de ${nomeMes(mes)}`;
+    corpo = (
+      <div className="space-y-6">
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold">Insights do mês</h3>
+          {escritos.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum insight registrado nas páginas deste mês.</p>
+            : escritos.map((e) => (
+              <div key={e.k} className="rounded-lg border p-3">
+                <div className="text-xs font-semibold text-muted-foreground">{e.titulo}</div>
+                <p className="mt-1 whitespace-pre-wrap text-sm">{e.t}</p>
+              </div>
+            ))}
+        </div>
+        {campoInsight("plano", "Plano de ação", 10)}
+      </div>
+    );
+  }
+
+  const ehIndicador = !!def;
+
+  return (
+    <ClientLayout>
+      <div className="p-4 md:p-6 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            {isGlobalAdmin && (
+              <Link to={`/carteira?mes=${mes}`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="h-4 w-4" /> Carteira
+              </Link>
+            )}
+            <h1 className="text-2xl font-bold">Book {loja.data ? `· ${loja.data.name}` : ""}</h1>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm space-y-1">
+              <span className="block text-muted-foreground">Mês</span>
+              <Input type="month" value={mes} className="w-44"
+                onChange={(e) => mesValido(e.target.value) && mudar({ mes: e.target.value })} />
+            </label>
+            <label className="text-sm space-y-1">
+              <span className="block text-muted-foreground">Loja toda / Departamento</span>
+              <Select value={deptoAtivo?.chave ?? "loja"} onValueChange={(v) => mudar({ depto: v === "loja" ? null : v })}>
+                <SelectTrigger className="w-56" aria-label="Loja toda ou departamento"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="loja">Loja toda</SelectItem>
+                  {deptos.map((d) => <SelectItem key={d.chave} value={d.chave}>{d.nome}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="text-sm space-y-1 lg:hidden">
+              <span className="block text-muted-foreground">Página</span>
+              <Select value={pagina.id} onValueChange={(v) => mudar({ p: v })}>
+                <SelectTrigger className="w-56" aria-label="Página"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {paginas.map((p, i) => <SelectItem key={p.id} value={p.id}>{i + 1}. {p.titulo}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
+          </div>
+        </div>
+
+        {loja.isLoading || dados.isLoading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Montando o book...
+          </div>
+        ) : dados.error || loja.error ? (
+          <p className="py-16 text-center text-sm text-destructive">Não foi possível carregar o book. Tente novamente.</p>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-[15rem_1fr]">
+            <nav aria-label="Páginas do book" className="hidden lg:block rounded-lg border bg-card p-2 self-start">
+              <ol className="space-y-0.5">
+                {paginas.map((p, i) => (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => mudar({ p: p.id })} aria-current={p.id === pagina.id ? "page" : undefined}
+                      className={`w-full rounded px-2 py-1.5 text-left text-sm ${p.id === pagina.id ? "bg-primary text-primary-foreground font-medium" : "hover:bg-muted"}`}>
+                      <span className="tabular-nums opacity-70">{i + 1}.</span> {p.titulo}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+
+            <section className="rounded-lg border bg-card p-4 md:p-6 space-y-6 min-w-0">
+              <header className="space-y-1">
+                <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                  <span>{loja.data?.name} · {nomeMes(mes)}{ehIndicador ? ` · ${deptoAtivo ? deptoAtivo.nome : "Loja toda"}` : ""}</span>
+                  <span>Página {indice + 1} de {paginas.length} · {pagina.titulo}</span>
+                </div>
+                <h2 className="text-xl md:text-2xl font-bold leading-snug">{titulo}</h2>
+              </header>
+
+              {corpo}
+
+              {insightId && campoInsight(insightId)}
+
+              <footer className="flex justify-between gap-2 pt-2 border-t">
+                <Button variant="outline" disabled={indice === 0} onClick={() => mudar({ p: paginas[indice - 1].id })}>
+                  <ChevronLeft className="h-4 w-4" /> Anterior
+                </Button>
+                <Button variant="outline" disabled={indice === paginas.length - 1} onClick={() => mudar({ p: paginas[indice + 1].id })}>
+                  Próxima <ChevronRight className="h-4 w-4" />
+                </Button>
+              </footer>
+            </section>
+          </div>
+        )}
+      </div>
+    </ClientLayout>
+  );
+};
+
+export default Book;

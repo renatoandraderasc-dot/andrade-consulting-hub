@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2 } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import ClientLayout from "@/components/ClientLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -8,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  SITUACOES, comprasDeRelatorio, corMeta, corVariacao, dataBr, faturamentoDeKpis, limitesMes, mesValido, moeda,
+  SITUACOES, comprasDeKpis, comprasDeRelatorio, corMeta, corVariacao, dataBr, faturamentoDeKpis, limitesMes, mesValido, moeda,
   montarLinha, ordenar, pct, pctSinal, positivo, somarMeses, ultimoMesFechado,
   type ColunaOrdem, type Cor, type Situacao, type ValoresMes,
 } from "@/lib/carteira";
@@ -79,7 +83,7 @@ async function carregar(mes: string) {
       const v = de(r.store_id);
       if (r.relatorio === "kpis_periodo") {
         v.faturamento ??= faturamentoDeKpis(r.dados);
-        kpiCompras[r.store_id] ??= positivo((Array.isArray(r.dados) ? r.dados[0] : r.dados)?.compras);
+        kpiCompras[r.store_id] ??= comprasDeKpis(r.dados);
       }
     }
     // 2) histórico de Compras × Vendas, somando só departamentos
@@ -120,6 +124,42 @@ async function carregar(mes: string) {
     montarLinha(s, porMes[0][s.id], porMes[1][s.id], porMes[2][s.id], metas[s.id] ?? null));
 }
 
+interface RelatorioSync { relatorio: string; status: string; linhas: number; erro: string | null }
+interface LojaSync { id: string; nome: string; relatorios: RelatorioSync[] }
+const STATUS_SYNC: Record<string, string> = {
+  ok: "Sincronizado",
+  sem_conexao: "Sem conexão cadastrada",
+  offline: "Ponte fora do ar",
+  sem_relatorio: "Ponte sem o relatório",
+  vazio: "Sem linhas",
+  pendente: "Pendente",
+  erro: "Erro",
+};
+const RELATORIOS_BOOK = ["book_kpis_mes", "book_produtos_mes"];
+
+/** Sincroniza o Book loja a loja (4 por vez); uma falha não interrompe as demais. */
+async function sincronizarBook(lojas: { id: string; nome: string }[], mes: string, progresso: (feitas: number) => void) {
+  const fila = [...lojas];
+  const out: LojaSync[] = [];
+  const trabalhador = async () => {
+    for (let loja = fila.shift(); loja; loja = fila.shift()) {
+      let relatorios: RelatorioSync[];
+      try {
+        const { data, error } = await supabase.functions.invoke("sync-book-metrics", { body: { store_id: loja.id, mes } });
+        if (error) throw error;
+        relatorios = data?.relatorios || [];
+      } catch (e) {
+        const erro = e instanceof Error ? e.message : String(e);
+        relatorios = RELATORIOS_BOOK.map((relatorio) => ({ relatorio, status: "erro", linhas: 0, erro }));
+      }
+      out.push({ ...loja, relatorios });
+      progresso(out.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, trabalhador));
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
 const Semaforo = ({ cor, children }: { cor: Cor; children: React.ReactNode }) => (
   <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums" style={{ color: COR[cor] }}>
     <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: COR[cor] }} aria-hidden />
@@ -157,6 +197,22 @@ const Carteira = () => {
     enabled: isGlobalAdmin,
   });
 
+  const [feitas, setFeitas] = useState(0);
+  const [resultado, setResultado] = useState<LojaSync[] | null>(null);
+  const sync = useMutation({
+    mutationFn: () => {
+      setFeitas(0);
+      return sincronizarBook((data || []).map((l) => ({ id: l.id, nome: l.nome })), mes, setFeitas);
+    },
+    onSuccess: (r) => {
+      setResultado(r);
+      const ok = r.filter((l) => l.relatorios.length > 0 && l.relatorios.every((x) => x.status === "ok")).length;
+      if (ok === r.length) toast.success(`Book sincronizado em ${ok} loja(s)`);
+      else toast.warning(`Book sincronizado em ${ok} de ${r.length} lojas`, { description: "Veja o resultado por loja." });
+    },
+    onError: () => toast.error("Não foi possível sincronizar o book"),
+  });
+
   if (loading) return null;
   if (!isGlobalAdmin) return <Navigate to="/dashboard" replace />;
 
@@ -191,6 +247,10 @@ const Carteira = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
+            <Button variant="outline" disabled={sync.isPending || !data?.length} onClick={() => sync.mutate()}>
+              {sync.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {sync.isPending ? `Sincronizando ${feitas} de ${data?.length ?? 0}` : "Sincronizar book"}
+            </Button>
             <label className="text-sm space-y-1">
               <span className="block text-muted-foreground">Mês</span>
               <Input type="month" value={mes} className="w-44"
@@ -260,6 +320,43 @@ const Carteira = () => {
           </div>
         )}
       </div>
+
+      <Dialog open={!!resultado} onOpenChange={(o) => !o && setResultado(null)}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Sincronização do book</DialogTitle>
+            <DialogDescription>Resultado por loja para {dataBr(lim.inicio)} a {dataBr(lim.fim)}.</DialogDescription>
+          </DialogHeader>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Loja</TableHead>
+                <TableHead>Indicadores do mês</TableHead>
+                <TableHead>Venda por produto</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(resultado || []).map((l) => (
+                <TableRow key={l.id}>
+                  <TableCell className="font-medium">{l.nome}</TableCell>
+                  {RELATORIOS_BOOK.map((nome) => {
+                    const r = l.relatorios.find((x) => x.relatorio === nome);
+                    const ok = r?.status === "ok";
+                    return (
+                      <TableCell key={nome} title={r?.erro || undefined}>
+                        <Semaforo cor={ok ? "verde" : r?.status === "erro" || r?.status === "offline" ? "vermelho" : "cinza"}>
+                          {r ? STATUS_SYNC[r.status] || r.status : "Sem resposta"}
+                          {ok ? ` (${r.linhas.toLocaleString("pt-BR")})` : ""}
+                        </Semaforo>
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DialogContent>
+      </Dialog>
     </ClientLayout>
   );
 };

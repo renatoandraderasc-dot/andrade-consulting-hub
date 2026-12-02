@@ -9,7 +9,7 @@ import {
   BarChart3, CheckSquare, Settings, Settings2, Users, LogOut, Menu, X, ArrowLeft,
   Activity, Target, ClipboardList, DollarSign, Database, RefreshCw, Trophy, Store, ShoppingCart, LayoutTemplate, TrendingUp, Package, KeyRound, Plug, ScanLine, Tags, ChevronDown, Globe, Network,
   Thermometer, LayoutDashboard, FileSpreadsheet, Layers,
-  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase,
+  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase, BookOpen,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -52,6 +52,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { key: "dashboard", path: "/dashboard", label: "Dashboard", icon: BarChart3 },
       { key: "pic", path: "/pic", label: "PIC", icon: Trophy },
+      { key: "book", path: "/book", label: "Book", icon: BookOpen },
       { key: "gestao_produtos", path: "/gestao-produtos", label: "Gestão Produtos sem giro e em queda", icon: CheckSquare },
       { key: "analise_anual", path: "/analise-anual", label: "Análise Anual", icon: TrendingUp },
       { key: "relatorios", path: "/relatorios", label: "Relatórios", icon: FileSpreadsheet },
@@ -199,6 +200,7 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
     "controladoria_dados_vr", "controladoria_classificacao_vr",
   ];
   const canSee = (key: string) => {
+    if (key === "book") return true; // acesso por loja, não por módulo
     if (key === "sugestao_mix") return isGlobalAdmin || !!allowedModules?.has(key);
     if (isAdmin || allowedModules === null || allowedModules.size === 0 || allowedModules.has(key)) return true;
     if (key === "gestao_produtos") return allowedModules.has("pic") || allowedModules.has("pic_percentual");
@@ -215,7 +217,7 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
   // cada tela mostra a data dos proprios dados
   useEffect(() => { limparAtualizacao(); }, [location.pathname]);
 
-  const isActive = (path: string) => location.pathname === path;
+  const isActive = (path: string) => location.pathname === path || (path === "/book" && location.pathname.startsWith("/book/"));
 
   const visibleGroups = navGroups
     .filter((g) => isDemo || (g.globalAdmin ? isGlobalAdmin : g.admin ? isAdmin : true))

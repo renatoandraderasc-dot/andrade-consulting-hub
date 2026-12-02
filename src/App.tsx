@@ -80,6 +80,8 @@ import TvPlayer from "./pages/TvPlayer";
 import NotFound from "./pages/NotFound";
 import Apresentacao from "./pages/Apresentacao";
 import Carteira from "./pages/Carteira";
+import Book from "./pages/Book";
+import BookAtalho from "./components/book/BookAtalho";
 import ModuleGuard from "@/components/ModuleGuard";
 
 const queryClient = new QueryClient({
@@ -163,6 +165,8 @@ const App = () => (
             <Route path="/admin/stores" element={g("admin_stores", <AdminStores />)} />
             <Route path="/admin/rede" element={g("admin_rede", <AdminRede />)} />
             <Route path="/carteira" element={g("carteira", <Carteira />)} />
+            <Route path="/book" element={g("book", <BookAtalho />)} />
+            <Route path="/book/:storeId" element={g("book", <Book />)} />
             <Route path="/admin/parametrizacoes" element={g("admin_parametrizacoes", <AdminParametrizacoes />)} />
             <Route path="/admin/conexoes" element={g("admin_conexoes", <AdminConexoes />)} />
             <Route path="/admin/diagnostico" element={g("admin_diagnostico", <Diagnostico />)} />
