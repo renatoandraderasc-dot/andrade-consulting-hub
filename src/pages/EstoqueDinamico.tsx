@@ -188,11 +188,6 @@ const EstoqueDinamico = () => {
     } else if (tipo === "90") setRange({ from: subDays(hoje, 89), to: hoje });
   };
 
-  const vendeuAposEntrada = (venda: string, compra: string) => {
-    const v = String(venda || "").slice(0, 10), c = String(compra || "").slice(0, 10);
-    return /^\d{4}-\d{2}-\d{2}$/.test(v) && /^\d{4}-\d{2}-\d{2}$/.test(c) && v >= c;
-  };
-
   const [etapa, setEtapa] = useState({ pct: 0, status: "" });
 
   const buscar = async () => {
@@ -303,29 +298,18 @@ const EstoqueDinamico = () => {
       l.codigo && l.departamento && (codigosAtivos.size === 0 || codigosAtivos.has(l.codigo)),
     );
 
-    // Compras seguem o filtro; vendas precisam da última entrada real até D-1.
-    const precisaComplemento = base.length > 0 && (
-      usarEntradas ||
-      base.every(l => l.qtdVenda === 0 && l.valorVenda === 0) ||
-      base.some(l => !l.ultimaCompra) ||
-      // Venda registrada depois da última entrada com quantidade zerada é inconsistente.
-      base.some(l => l.qtdVenda === 0 && vendeuAposEntrada(l.ultimaVenda, l.ultimaCompra))
-    );
+    // Compras seguem o filtro; as vendas são SEMPRE recalculadas da entrada do período
+    // até ontem (D-1). O número pronto da ponte não é usado: pode cobrir só o último dia.
     base = aplicarComprasFiltradas(base, ac.dados);
-    if (precisaComplemento) {
+    {
       let n = 0;
       base = await complementarVendasEstoque(base, iso(range.from), iso(range.to), ontemIso(),
         (relatorio, params) => {
           n++;
           const desde = typeof params.inicio === "string" ? fmtDate(params.inicio) : "";
-          passo(Math.min(96, 72 + n * 3), relatorio === "analise_compras"
-            ? "Localizando a última entrada de cada produto..."
-            : `Somando vendas desde a entrada de ${desde} até ontem (consulta ${n})...`);
+          passo(Math.min(96, 72 + n * 3), `Somando vendas desde a entrada de ${desde} até ontem (consulta ${n})...`);
           return chamarRelatorio(storeId, relatorio, params, { forcar: true });
         });
-    } else {
-      base = base.map(l => ({ ...l, progresso: l.qtdCompra > 0 ? l.qtdVenda / l.qtdCompra * 100 : 0,
-        estoqueDinamico: l.qtdCompra - l.qtdVenda }));
     }
 
     passo(98, "Calculando curva ABC e montando a tabela...");

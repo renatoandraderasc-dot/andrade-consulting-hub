@@ -35,36 +35,38 @@ const conferir = (r: RelatorioResultado) => {
   if (r.offline || r.indisponivel || r.erro || r.aviso) throw new Error(r.erro || "Vendas desde a última entrada indisponíveis. Mantivemos os dados anteriores.");
 };
 
+/**
+ * Vendas sempre recalculadas: da última entrada DENTRO do período filtrado de compras
+ * (data vinda de aplicarComprasFiltradas) até D-1. Entradas posteriores ao filtro não
+ * mudam o início, pois o estoque dinâmico mede o que resta das compras do período.
+ */
 export async function complementarVendasEstoque<T extends EstoqueVendaLinha>(
-  linhas: T[], inicioCompras: string, fimCompras: string, d1: string, consultar: Consultar,
+  linhas: T[], _inicioCompras: string, _fimCompras: string, d1: string, consultar: Consultar,
 ): Promise<T[]> {
   if (!linhas.length) return linhas;
-  // Inclui novas entradas após o fim do filtro, sem adicioná-las às compras exibidas.
-  const entradas = await consultar("analise_compras", { inicio: inicioCompras, fim: d1 });
-  conferir(entradas);
-  const ultimas = new Map<string, string>();
-  for (const l of entradas.dados) {
-    const data = dataValida(pick(l, "data_entrada", "ultima_compra", "data_ultima_compra"));
-    const cod = codigo(l);
-    if (data && data <= d1 && data > (ultimas.get(cod) ?? "")) ultimas.set(cod, data);
-  }
   const grupos = new Map<string, Set<string>>();
+  const semVendaAinda = new Set<string>();
   for (const l of linhas) {
-    const data = ultimas.get(l.codigo) || (fimCompras >= d1 ? dataValida(l.ultimaCompra) : "");
-    if (!data || data > d1) throw new Error(`Última entrada não disponível para o produto ${l.codigo}. Mantivemos os dados anteriores.`);
+    const data = dataValida(l.ultimaCompra);
+    if (!data) throw new Error(`Última entrada não disponível para o produto ${l.codigo}. Mantivemos os dados anteriores.`);
+    // Entrada de hoje: ainda não há dia fechado de venda depois dela.
+    if (data > d1) { semVendaAinda.add(l.codigo); continue; }
     const codigos = grupos.get(data) ?? new Set<string>();
     codigos.add(l.codigo); grupos.set(data, codigos);
   }
-  const vendas = new Map<string, { qtd: number; valor: number; data: string }>();
-  for (const [inicio, codigos] of grupos) {
+  const vendas = new Map<string, { qtd: number; valor: number }>();
+  for (const cod of semVendaAinda) vendas.set(cod, { qtd: 0, valor: 0 });
+  // Uma consulta por data de entrada, em sequência (pontes lentas caem com consultas paralelas).
+  for (const [inicio, codigos] of [...grupos].sort(([a], [b]) => a.localeCompare(b))) {
     const r = await consultar("ranking_produtos", { inicio, fim: d1, limite: 200000 });
     conferir(r);
     // Uma resposta possivelmente truncada não comprova ausência de vendas.
     if (r.dados.length >= 200000) throw new Error("Relatório de vendas incompleto. Mantivemos os dados anteriores.");
-    for (const cod of codigos) vendas.set(cod, { qtd: 0, valor: 0, data: inicio });
+    for (const cod of codigos) vendas.set(cod, { qtd: 0, valor: 0 });
     for (const l of r.dados) {
-      const v = vendas.get(codigo(l));
-      if (!v || !codigos.has(codigo(l))) continue;
+      const cod = codigo(l);
+      if (!codigos.has(cod)) continue;
+      const v = vendas.get(cod)!;
       v.qtd += num(pick(l, "quantidade", "qtd", "volume", "qtde", "qtd_venda"));
       v.valor += num(pick(l, "total_vendido", "valor_venda", "venda", "vendas", "valor"));
     }
@@ -72,7 +74,7 @@ export async function complementarVendasEstoque<T extends EstoqueVendaLinha>(
   return linhas.map(l => {
     const v = vendas.get(l.codigo);
     if (!v) return l;
-    return { ...l, ultimaCompra: v.data, qtdVenda: v.qtd, valorVenda: v.valor,
+    return { ...l, ultimaCompra: dataValida(l.ultimaCompra), qtdVenda: v.qtd, valorVenda: v.valor,
       progresso: l.qtdCompra > 0 ? v.qtd / l.qtdCompra * 100 : 0,
       estoqueDinamico: l.qtdCompra - v.qtd };
   });
