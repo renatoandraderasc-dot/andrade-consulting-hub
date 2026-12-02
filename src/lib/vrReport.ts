@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { pick } from "@/lib/pick";
 import { registrarAtualizacao } from "@/lib/ultimaAtualizacao";
 import { montarDoHub, RELATORIOS_DIARIOS, diasEntre, agregarDias } from "@/lib/hubDiario";
 
@@ -31,21 +32,7 @@ export interface RelatorioResultado {
 const INDISPONIVEL = /relatorio nao encontrado|nao encontrado|nao existe|nao cadastrado|parametro ausente|parametros obrigatorios|404|ORA-\d+|illegal variable|invalid identifier|not supported/i;
 const OFFLINE = /tls handshake|handshake eof|tunnel instavel|sem conexao|connection refused|failed to fetch|timeout|ngrok|tunnel|econnrefused/i;
 
-/** Le uma coluna sem se importar com a caixa do nome. */
-export function pick(o: any, ...keys: string[]): any {
-  if (!o) return undefined;
-  for (const k of keys) {
-    for (const v of [k, k.toUpperCase(), k.toLowerCase()]) {
-      if (o[v] !== undefined && o[v] !== null) return o[v];
-    }
-  }
-  // ultima tentativa: comparacao normalizada das chaves do objeto
-  const alvo = keys.map((k) => k.toLowerCase());
-  for (const key of Object.keys(o)) {
-    if (alvo.includes(key.toLowerCase()) && o[key] !== undefined && o[key] !== null) return o[key];
-  }
-  return undefined;
-}
+export { pick };
 
 /** Nomes equivalentes usados pelos conectores para EAN e estoque. */
 export const ALIAS_EAN = [

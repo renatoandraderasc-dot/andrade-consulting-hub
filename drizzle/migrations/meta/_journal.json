@@ -505,6 +505,13 @@
       "when": 1796221362848,
       "tag": "0071_book_insights",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796222031123,
+      "tag": "0072_book_fechamentos",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Loader2, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import { useAuth } from "@/hooks/useAuth";
@@ -17,7 +17,9 @@ import {
   fraseResultado, indicadoresDoMes, nomeMes, nomeMesCurto, picPorDepartamento, produtosQueDeixaramDeVender,
   type DefIndicador, type FontesMes,
 } from "@/lib/book";
-import { carregarBook, carregarProdutosBook, salvarInsight, type DadosBook } from "@/lib/bookDados";
+import {
+  STATUS_BOOK, carregarBook, carregarFechamento, carregarProdutosBook, gerarInsights, salvarFechamento, type Fechamento,
+} from "@/lib/bookDados";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Variacao = ({ v }: { v: number | null }) => (
@@ -59,14 +61,47 @@ const Book = () => {
     queryFn: () => carregarProdutosBook(storeId, mes),
     enabled: !!loja.data && paginaUrl === "produtos",
   });
+  // Fechamento do mês: para quem não é administrador o banco só entrega o que já foi aprovado.
+  const chaveFechamento = ["book-fechamento", storeId, mes];
+  const fechamento = useQuery({ queryKey: chaveFechamento, queryFn: () => carregarFechamento(storeId, mes), enabled: !!loja.data });
+  const salvo = fechamento.data ?? null;
+  const [textos, setTextos] = useState<Record<string, string>>({});
+  const [plano, setPlano] = useState("");
+  const [alterado, setAlterado] = useState(false);
+  // recarrega os campos quando muda a loja, o mês ou a versão salva
+  useEffect(() => {
+    setTextos(salvo?.insights ?? {});
+    setPlano(salvo?.plano_de_acao ?? "");
+    setAlterado(false);
+  }, [storeId, mes, salvo?.atualizado_em]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const salvar = useMutation({
-    mutationFn: (v: { pagina: string; texto: string }) => salvarInsight(storeId, mes, v.pagina, v.texto, user?.id),
-    onSuccess: (_, v) => {
-      qc.setQueryData<DadosBook>(chaveDados, (d) => d && { ...d, insights: { ...d.insights, [v.pagina]: v.texto } });
-      toast.success("Texto salvo");
+    mutationFn: (status: "rascunho" | "aprovado") => salvarFechamento(storeId, mes, status, textos, plano),
+    onSuccess: (f, status) => {
+      qc.setQueryData<Fechamento | null>(chaveFechamento, f);
+      qc.invalidateQueries({ queryKey: ["carteira-books"] });
+      toast.success(status === "aprovado" ? "Book aprovado: a loja já pode ver os textos" : "Rascunho salvo");
     },
-    onError: () => toast.error("Não foi possível salvar o texto"),
+    onError: () => toast.error("Não foi possível salvar o book"),
   });
+  const gerar = useMutation({
+    mutationFn: () => gerarInsights(storeId, mes, true),
+    onSuccess: (r) => {
+      if (r.status === "gerado") {
+        qc.invalidateQueries({ queryKey: chaveFechamento });
+        qc.invalidateQueries({ queryKey: ["carteira-books"] });
+        toast.success(`Rascunho gerado para ${r.paginas} página(s)`, r.descartados
+          ? { description: `${r.descartados} texto(s) descartado(s) por citar número que não estava no book.` } : undefined);
+      } else toast.error(r.motivo || "Não foi possível gerar os insights");
+    },
+  });
+  const pedirGeracao = () => {
+    if ((salvo || alterado) && !window.confirm(
+      salvo && salvo.status !== "rascunho"
+        ? "Este book já foi aprovado. Gerar de novo substitui os textos e volta para rascunho, e a loja deixa de ver até nova aprovação. Continuar?"
+        : "Gerar de novo substitui os textos atuais deste mês. Continuar?")) return;
+    gerar.mutate();
+  };
 
   const fontes: Record<string, FontesMes> = dados.data?.fontes ?? {};
   const mAnt = somarMeses(mes, -1), mAno = somarMeses(mes, -12);
@@ -97,16 +132,40 @@ const Book = () => {
     );
   }
 
-  const insights = dados.data?.insights ?? {};
-  const campoInsight = (id: string, titulo?: string, linhas?: number) => (
+  const insights = textos;
+  const ocupado = salvar.isPending || gerar.isPending;
+  const campoInsight = (id: string) => (
     <Insight
       key={`${id}|${mes}`}
-      titulo={titulo}
-      linhas={linhas}
-      texto={insights[id] || ""}
-      podeEditar={isGlobalAdmin}
-      onSalvar={(texto) => salvar.mutate({ pagina: id, texto })}
+      texto={textos[id] || ""}
+      podeEditar={isGlobalAdmin && !ocupado}
+      onMudar={(texto) => { setTextos((t) => ({ ...t, [id]: texto })); setAlterado(true); }}
     />
+  );
+  const acoesAdmin = isGlobalAdmin && (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
+      <p className="text-sm">
+        <span className="font-semibold">{salvo ? STATUS_BOOK[salvo.status] : "Book ainda não gerado"}</span>
+        <span className="text-muted-foreground">
+          {alterado ? " · alterações não salvas"
+            : !salvo ? ""
+            : salvo.status === "rascunho" ? " · a loja ainda não vê estes textos"
+            : " · visível para a loja"}
+        </span>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" size="sm" disabled={ocupado} onClick={pedirGeracao}>
+          {gerar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+          {gerar.isPending ? "Gerando..." : "Gerar com IA"}
+        </Button>
+        <Button variant="outline" size="sm" disabled={ocupado} onClick={() => salvar.mutate("rascunho")}>
+          <Save className="h-4 w-4" /> Salvar rascunho
+        </Button>
+        <Button size="sm" disabled={ocupado} onClick={() => salvar.mutate("aprovado")}>
+          <Check className="h-4 w-4" /> Aprovar
+        </Button>
+      </div>
+    </div>
   );
 
   // ---------- páginas ----------
@@ -340,7 +399,10 @@ const Book = () => {
               </div>
             ))}
         </div>
-        {campoInsight("plano", "Plano de ação", 10)}
+        <Insight
+          titulo="Plano de ação" linhas={10} texto={plano} podeEditar={isGlobalAdmin && !ocupado}
+          onMudar={(t) => { setPlano(t); setAlterado(true); }}
+        />
       </div>
     );
   }
@@ -387,11 +449,11 @@ const Book = () => {
           </div>
         </div>
 
-        {loja.isLoading || dados.isLoading ? (
+        {loja.isLoading || dados.isLoading || fechamento.isLoading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Montando o book...
           </div>
-        ) : dados.error || loja.error ? (
+        ) : dados.error || loja.error || fechamento.error ? (
           <p className="py-16 text-center text-sm text-destructive">Não foi possível carregar o book. Tente novamente.</p>
         ) : (
           <div className="grid gap-4 lg:grid-cols-[15rem_1fr]">
@@ -420,6 +482,7 @@ const Book = () => {
               {corpo}
 
               {insightId && campoInsight(insightId)}
+              {acoesAdmin}
 
               <footer className="flex justify-between gap-2 pt-2 border-t">
                 <Button variant="outline" disabled={indice === 0} onClick={() => mudar({ p: paginas[indice - 1].id })}>

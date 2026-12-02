@@ -1,4 +1,4 @@
-import { pick } from "@/lib/vrReport";
+import { pick } from "@/lib/pick";
 
 export const MERCADOLOGICOS_INICIAIS = ["PADARIA", "AÇOUGUE", "HORTIFRUTI"];
 

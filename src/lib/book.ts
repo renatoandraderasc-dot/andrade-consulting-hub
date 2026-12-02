@@ -1,5 +1,5 @@
 /** Regras do Book: leitura das fontes por mês, indicadores, comparações e listas. Sem acesso a banco. */
-import { pick } from "@/lib/vrReport";
+import { pick } from "@/lib/pick";
 import { mercadologicoNivel1, mercadologicoNivel2 } from "@/lib/mercadologico";
 import { corMeta, corVariacao, limitesMes, pctMeta, positivo, somarMeses, variacao, type Cor } from "@/lib/carteira";
 

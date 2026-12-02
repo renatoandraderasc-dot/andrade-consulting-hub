@@ -1,3 +1,6 @@
 - Carteira and Book read monthly numbers from existing sources first (Hub full-month kpis_periodo / vendas_secao_periodo, compras_historico, store_metrics) and only then from book_kpis_mensais; missing data stays null and renders as "sem histórico"/"não sincronizado", never zero.
 - book_kpis_mensais, book_produtos_mensais and book_sync_status are written only by the sync-book-metrics function (service role); the browser reads them through store-access RLS.
-- /carteira is global-admin only; /book/:storeId is gated by store-access RLS (stores row must be readable), not by a module permission; book_insights is written by admins only.
+- /carteira is global-admin only; /book/:storeId is gated by store-access RLS (stores row must be readable), not by a module permission.
+- Book texts live in book_fechamentos (one row per store+month: insights jsonb keyed by page id, plano_de_acao, status); admins read/write, store users read only aprovado/enviado through RLS, so drafts never reach the browser of a store user. book_insights is deprecated.
+- gerar-insights-book reuses the screen's calculations through book.gen.js, bundled from src/lib/bookServidor.ts by `bun run book:bundle` (a test fails when it is stale); pick lives in src/lib/pick.ts so this bundle stays free of browser imports.
+- AI book texts are kept only when every number they cite appears verbatim in the summary sent (conferirResposta); generation never replaces an existing book unless the admin asks (substituir).

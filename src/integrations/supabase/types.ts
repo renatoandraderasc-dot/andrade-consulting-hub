@@ -120,6 +120,57 @@ export type Database = {
         }
         Relationships: []
       }
+      book_fechamentos: {
+        Row: {
+          aprovado_em: string | null
+          aprovado_por: string | null
+          atualizado_em: string
+          enviado_em: string | null
+          gerado_em: string | null
+          id: string
+          insights: NonNullable<Json>
+          mes: string
+          plano_de_acao: string
+          status: string
+          store_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          aprovado_em?: string | null
+          aprovado_por?: string | null
+          atualizado_em?: string
+          enviado_em?: string | null
+          gerado_em?: string | null
+          id?: string
+          insights?: NonNullable<Json>
+          mes: string
+          plano_de_acao?: string
+          status?: string
+          store_id: string
+        }
+        Update: {
+          aprovado_em?: string | null
+          aprovado_por?: string | null
+          atualizado_em?: string
+          enviado_em?: string | null
+          gerado_em?: string | null
+          id?: string
+          insights?: NonNullable<Json>
+          mes?: string
+          plano_de_acao?: string
+          status?: string
+          store_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_fechamentos_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       book_insights: {
         Row: {
           atualizado_em: string

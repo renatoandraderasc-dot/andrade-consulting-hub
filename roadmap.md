@@ -142,3 +142,5 @@
 - [x] Tela /book/:storeId com seletor de mês e 14 páginas (um indicador por página, barras horizontais, filtro Loja toda / Departamento), conforme o arquivo enviado
 - [ ] Instalar os relatórios book_kpis_mes e book_produtos_mes nas pontes das lojas (depende de quem mantém cada ponte); sem eles ruptura, cupons por departamento e venda por produto ficam "não sincronizado".
 - [ ] Conferir Carteira e botão "Sincronizar book" com login de administrador (o login disponível para testes não é admin).
+- [x] Fechamento do Book: tabela book_fechamentos, função gerar-insights-book, "Gerar books do mês" e coluna Book na Carteira, edição com Salvar rascunho / Aprovar no Book
+- [ ] Conferir com login de administrador: "Gerar books do mês", "Gerar com IA", Salvar rascunho e Aprovar (o login disponível para testes não é admin; a IA foi testada fora da tela com os números do Oliveira).

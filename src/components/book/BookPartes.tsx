@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import type { Cor } from "@/lib/carteira";
 
@@ -70,29 +69,24 @@ export const Barras = ({ barras, marca, maximo }: { barras: Barra[]; marca?: { v
   );
 };
 
-/** Espaço de texto "Insight": o administrador escreve, os demais só leem. Salva ao sair do campo. */
+/** Espaço de texto "Insight": o administrador edita, os demais só leem o que foi aprovado. */
 export const Insight = ({
-  texto, podeEditar, onSalvar, titulo = "Insight", linhas = 4,
-}: { texto: string; podeEditar: boolean; onSalvar: (t: string) => void; titulo?: string; linhas?: number }) => {
-  const [valor, setValor] = useState(texto);
-  useEffect(() => setValor(texto), [texto]);
-  return (
-    <div className="space-y-1.5">
-      <h3 className="text-sm font-semibold">{titulo}</h3>
-      {podeEditar ? (
-        <Textarea
-          aria-label={titulo}
-          rows={linhas}
-          value={valor}
-          placeholder="Escreva aqui a leitura deste resultado."
-          onChange={(e) => setValor(e.target.value)}
-          onBlur={() => valor !== texto && onSalvar(valor)}
-        />
-      ) : (
-        <p className="min-h-16 whitespace-pre-wrap rounded-md border bg-muted/30 px-3 py-2 text-sm">
-          {texto || <span className="text-muted-foreground">Sem insight registrado.</span>}
-        </p>
-      )}
-    </div>
-  );
-};
+  texto, podeEditar, onMudar, titulo = "Insight", linhas = 4,
+}: { texto: string; podeEditar: boolean; onMudar: (t: string) => void; titulo?: string; linhas?: number }) => (
+  <div className="space-y-1.5">
+    <h3 className="text-sm font-semibold">{titulo}</h3>
+    {podeEditar ? (
+      <Textarea
+        aria-label={titulo}
+        rows={linhas}
+        value={texto}
+        placeholder="Escreva aqui a leitura deste resultado."
+        onChange={(e) => onMudar(e.target.value)}
+      />
+    ) : (
+      <p className="min-h-16 whitespace-pre-wrap rounded-md border bg-muted/30 px-3 py-2 text-sm">
+        {texto || <span className="text-muted-foreground">Sem texto publicado para este mês.</span>}
+      </p>
+    )}
+  </div>
+);

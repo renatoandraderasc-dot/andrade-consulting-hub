@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +16,7 @@ import {
   montarLinha, ordenar, pct, pctSinal, positivo, somarMeses, ultimoMesFechado,
   type ColunaOrdem, type Cor, type Situacao, type ValoresMes,
 } from "@/lib/carteira";
+import { STATUS_BOOK, gerarInsights, type ResultadoGeracao, type StatusBook } from "@/lib/bookDados";
 
 const COR: Record<Cor, string> = {
   verde: "hsl(var(--success))",
@@ -160,6 +161,27 @@ async function sincronizarBook(lojas: { id: string; nome: string }[], mes: strin
   return out.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
+interface LojaGeracao extends ResultadoGeracao { id: string; nome: string }
+const TEXTO_GERACAO: Record<ResultadoGeracao["status"], string> = {
+  gerado: "Rascunho gerado", mantido: "Mantido como estava", sem_dados: "Sem números no mês", erro: "Erro",
+};
+const COR_GERACAO: Record<ResultadoGeracao["status"], Cor> = { gerado: "verde", mantido: "cinza", sem_dados: "cinza", erro: "vermelho" };
+const COR_BOOK: Record<StatusBook, Cor> = { rascunho: "ambar", aprovado: "verde", enviado: "verde" };
+
+/** Gera o rascunho loja a loja (3 por vez). Books que já existem são mantidos; uma falha não interrompe as demais. */
+async function gerarBooks(lojas: { id: string; nome: string }[], mes: string, progresso: (feitas: number) => void) {
+  const fila = [...lojas];
+  const out: LojaGeracao[] = [];
+  const trabalhador = async () => {
+    for (let loja = fila.shift(); loja; loja = fila.shift()) {
+      out.push({ ...loja, ...(await gerarInsights(loja.id, mes)) });
+      progresso(out.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, trabalhador));
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
 const Semaforo = ({ cor, children }: { cor: Cor; children: React.ReactNode }) => (
   <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums" style={{ color: COR[cor] }}>
     <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: COR[cor] }} aria-hidden />
@@ -195,6 +217,34 @@ const Carteira = () => {
     queryKey: ["carteira", mes],
     queryFn: () => carregar(mes),
     enabled: isGlobalAdmin,
+  });
+
+  const qc = useQueryClient();
+  const books = useQuery({
+    queryKey: ["carteira-books", mes],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("book_fechamentos").select("store_id, status").eq("mes", mes);
+      if (error) throw error;
+      return Object.fromEntries((data || []).map((b: any) => [b.store_id, b.status])) as Record<string, StatusBook>;
+    },
+    enabled: isGlobalAdmin,
+  });
+  const [geradas, setGeradas] = useState(0);
+  const [geracao, setGeracao] = useState<LojaGeracao[] | null>(null);
+  const gerar = useMutation({
+    mutationFn: () => {
+      setGeradas(0);
+      return gerarBooks((data || []).map((l) => ({ id: l.id, nome: l.nome })), mes, setGeradas);
+    },
+    onSuccess: (r) => {
+      setGeracao(r);
+      qc.invalidateQueries({ queryKey: ["carteira-books", mes] });
+      const n = r.filter((l) => l.status === "gerado").length;
+      const erros = r.filter((l) => l.status === "erro").length;
+      if (erros) toast.warning(`${n} book(s) gerado(s), ${erros} com erro`, { description: "Veja o resultado por loja." });
+      else toast.success(`${n} book(s) gerado(s) como rascunho`);
+    },
+    onError: () => toast.error("Não foi possível gerar os books"),
   });
 
   const [feitas, setFeitas] = useState(0);
@@ -247,6 +297,10 @@ const Carteira = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
+            <Button disabled={gerar.isPending || !data?.length} onClick={() => gerar.mutate()}>
+              {gerar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              {gerar.isPending ? `Gerando ${geradas} de ${data?.length ?? 0}` : "Gerar books do mês"}
+            </Button>
             <Button variant="outline" disabled={sync.isPending || !data?.length} onClick={() => sync.mutate()}>
               {sync.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               {sync.isPending ? `Sincronizando ${feitas} de ${data?.length ?? 0}` : "Sincronizar book"}
@@ -287,11 +341,12 @@ const Carteira = () => {
                   <Cabecalho col="compras" direita>Compras do mês</Cabecalho>
                   <Cabecalho col="pctMeta">Meta de vendas</Cabecalho>
                   <Cabecalho col="situacao">Situação geral</Cabecalho>
+                  <TableHead>Book</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {linhas.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Nenhuma loja nesta situação.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhuma loja nesta situação.</TableCell></TableRow>
                 )}
                 {linhas.map((l) => (
                   <TableRow key={l.id} tabIndex={0} role="link" className="cursor-pointer"
@@ -312,6 +367,11 @@ const Carteira = () => {
                     </TableCell>
                     <TableCell>
                       <Semaforo cor={COR_SITUACAO[l.situacao]}>{SITUACOES.find((s) => s.value === l.situacao)!.label}</Semaforo>
+                    </TableCell>
+                    <TableCell>
+                      {books.data?.[l.id]
+                        ? <Semaforo cor={COR_BOOK[books.data[l.id]]}>{STATUS_BOOK[books.data[l.id]]}</Semaforo>
+                        : <SemDado>{books.isError ? "não carregou" : "não gerado"}</SemDado>}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -351,6 +411,37 @@ const Carteira = () => {
                       </TableCell>
                     );
                   })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!geracao} onOpenChange={(o) => !o && setGeracao(null)}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Books do mês</DialogTitle>
+            <DialogDescription>
+              Resultado por loja para {dataBr(lim.inicio)} a {dataBr(lim.fim)}. Books que já existiam não foram alterados.
+            </DialogDescription>
+          </DialogHeader>
+          <Table>
+            <TableHeader>
+              <TableRow><TableHead>Loja</TableHead><TableHead>Resultado</TableHead></TableRow>
+            </TableHeader>
+            <TableBody>
+              {(geracao || []).map((l) => (
+                <TableRow key={l.id}>
+                  <TableCell className="font-medium">{l.nome}</TableCell>
+                  <TableCell>
+                    <Semaforo cor={COR_GERACAO[l.status]}>{TEXTO_GERACAO[l.status] || l.status}</Semaforo>
+                    <div className="text-xs text-muted-foreground">
+                      {l.status === "gerado"
+                        ? `${l.paginas} página(s)${l.descartados ? ` · ${l.descartados} texto(s) descartado(s) por número fora do book` : ""}`
+                        : l.motivo}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
