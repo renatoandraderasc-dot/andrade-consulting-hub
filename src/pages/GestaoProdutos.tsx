@@ -274,7 +274,7 @@ export default function GestaoProdutos() {
                         ))}
                         <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Média 3 meses</th>
                         <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Queda</th>
-                        <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Estoque</th>
+                        <th className="px-3 py-2 font-medium whitespace-nowrap text-right" title="Compras dos últimos 90 dias menos as vendas desde a última entrada até ontem. Sem entrada no período: estoque do cadastro da loja.">Estoque</th>
                       </>
                     ) : (
                       <>

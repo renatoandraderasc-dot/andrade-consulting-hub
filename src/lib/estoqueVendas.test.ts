@@ -1,5 +1,5 @@
-import { expect, it, vi } from "vitest";
-import { aplicarComprasFiltradas, complementarVendasEstoque } from "./estoqueVendas";
+import { describe, expect, it, vi } from "vitest";
+import { aplicarComprasFiltradas, complementarVendasEstoque, estoquePorEntrada } from "./estoqueVendas";
 const linha = { codigo: "270410", ultimaCompra: "", qtdCompra: 75, valorCompra: 1150, qtdVenda: 0, valorVenda: 0, progresso: 0, estoqueDinamico: 75 };
 const resposta = (dados: unknown[]) => ({ dados, offline: false, indisponivel: false, erro: null });
 
@@ -41,4 +41,35 @@ it("sem data de entrada do período não inventa o início das vendas", async ()
   const consultar = vi.fn();
   await expect(complementarVendasEstoque([linha], "2026-09-01", "2026-09-30", "2026-10-27", consultar)).rejects.toThrow("Última entrada");
   expect(consultar).not.toHaveBeenCalled();
+});
+
+describe("estoquePorEntrada (Gestão de Produtos e PIC)", () => {
+  const dias = (mapa: Record<string, unknown[]>) => vi.fn(async (pedidos: string[]) => new Map(pedidos.filter(d => d in mapa).map(d => [d, mapa[d]])));
+  const todos = (inicio: string, fim: string, extra: Record<string, unknown[]> = {}) => {
+    const m: Record<string, unknown[]> = {};
+    for (const d = new Date(`${inicio}T12:00:00Z`); d.toISOString().slice(0, 10) <= fim; d.setUTCDate(d.getUTCDate() + 1)) m[d.toISOString().slice(0, 10)] = [];
+    return { ...m, ...extra };
+  };
+  it("Coca 600ml: 324 compradas em 20/10 menos 292 vendidas até ontem deixa 32, não 322", async () => {
+    const ler = dias(todos("2026-10-20", "2026-12-01", {
+      "2026-10-20": [{ codigo: 20172, volume: 100 }], "2026-11-10": [{ codigo: "020172", quantidade: 190 }], "2026-12-01": [{ codigo: 20172, volume: 2 }, { codigo: 9, volume: 50 }],
+    }));
+    const r = await estoquePorEntrada([{ codigo: "20172", data: "2026-10-20", qtd: 324 }], "2026-12-01", ler);
+    expect(r.get("20172")).toBe(32);
+  });
+  it("vendas anteriores à entrada não são descontadas", async () => {
+    const ler = dias(todos("2026-11-01", "2026-12-01", { "2026-11-05": [{ codigo: 1, volume: 40 }, { codigo: 2, volume: 7 }], "2026-11-20": [{ codigo: 1, volume: 10 }] }));
+    const r = await estoquePorEntrada([{ codigo: "1", data: "2026-11-10", qtd: 100 }, { codigo: "2", data: "2026-11-01", qtd: 50 }], "2026-12-01", ler);
+    expect(r.get("1")).toBe(90); expect(r.get("2")).toBe(43);
+  });
+  it("dia de venda ausente depois da entrada deixa o produto desconhecido, nunca com venda zero", async () => {
+    const mapa = todos("2026-11-01", "2026-12-01"); delete mapa["2026-11-15"];
+    const r = await estoquePorEntrada([{ codigo: "1", data: "2026-11-10", qtd: 100 }, { codigo: "2", data: "2026-11-20", qtd: 30 }], "2026-12-01", dias(mapa));
+    expect(r.has("1")).toBe(false); expect(r.get("2")).toBe(30);
+  });
+  it("entrada de hoje fica com a quantidade comprada e sem data ou quantidade fica desconhecido", async () => {
+    const ler = dias({});
+    const r = await estoquePorEntrada([{ codigo: "1", data: "2026-12-02", qtd: 12 }, { codigo: "2", data: "", qtd: 5 }, { codigo: "3", data: "2026-12-02", qtd: "" }], "2026-12-01", ler);
+    expect(ler).not.toHaveBeenCalled(); expect(r.get("1")).toBe(12); expect(r.has("2")).toBe(false); expect(r.has("3")).toBe(false);
+  });
 });

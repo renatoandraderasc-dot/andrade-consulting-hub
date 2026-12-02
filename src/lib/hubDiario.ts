@@ -60,6 +60,29 @@ export async function lerRelatorioSalvo(storeId: string, relatorio: string, para
   return selecionarLeituraHub(data, params);
 }
 
+/**
+ * Dias guardados de um relatório diário, lidos direto do Hub (sem consultar a loja).
+ * Dia ausente, incompleto ou truncado fica fora do mapa.
+ */
+export async function lerDiasSalvos(storeId: string, relatorio: string, dias: string[]): Promise<Map<string, LinhaHub[]>> {
+  const salvos = new Map<string, LinhaHub[]>();
+  if (!storeId) return salvos;
+  // Em blocos, um por vez: cada dia pode ter milhares de linhas.
+  for (let i = 0; i < dias.length; i += 10) {
+    const bloco = dias.slice(i, i + 10);
+    const chaves = bloco.flatMap(d => [chaveDia({ fim: d, inicio: d }), chaveDia({ fim: d, inicio: d, limite: 200000 })]);
+    const { data, error } = await supabase.from("relatorio_cache")
+      .select("params, dados, atualizado_em")
+      .eq("store_id", storeId).eq("relatorio", relatorio).in("params_chave", chaves);
+    if (error || !data) continue;
+    for (const dia of bloco) {
+      const leitura = selecionarLeituraHub(data, { inicio: dia, fim: dia });
+      if (leitura) salvos.set(dia, leitura.dados);
+    }
+  }
+  return salvos;
+}
+
 /** Monta o periodo a partir dos dias guardados; null se faltar algum dia. */
 async function montarDiasDoHub(storeId: string, relatorio: string, params: Record<string, unknown>): Promise<LeituraHub | null> {
   if (!(RELATORIOS_DIARIOS as readonly string[]).includes(relatorio)) return null;

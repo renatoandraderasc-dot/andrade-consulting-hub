@@ -2,70 +2,29 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { AlertTriangle, ChevronDown, Download, FileText, PackageX, TrendingDown } from "lucide-react";
 import { useHierarquiaVendas, LinhaHierarquia } from "@/hooks/useHierarquiaVendas";
-import { ALIAS_EAN, ALIAS_ESTOQUE, chamarRelatorio, num, pick } from "@/lib/vrReport";
-import { carregarBaseCatalogo, normalizarCodigo } from "@/lib/catalogoProdutos";
+import { carregarBaseEstoque, type BaseEstoque } from "@/lib/estoqueBase";
 
-// Estoque atual e codigo de barras por produto.
-// Fonte 1: relatorio estoque_dinamico (VR/ORACLE).
-// Fonte 2 (fallback, usada pelo WebSac): catalogo da loja
-// (produtos / produtos_precos / estoque_atual), que traz EAN e estoque.
+// Estoque e codigo de barras por produto (carregarBaseEstoque):
+// compras dos ultimos 90 dias - vendas desde a ultima entrada ate ontem;
+// sem entrada no periodo, estoque do cadastro da loja.
 // Chave: codigo reduzido normalizado (sem zeros a esquerda) ou EAN.
 const chaveCod = (v: unknown) => {
   const s = String(v ?? "").trim();
   return s.replace(/^0+/, "") || s;
 };
 
-interface BaseProduto {
-  estoque: Map<string, number>;
-  ean: Map<string, string>;
-}
-
-function useEstoqueAtual(storeId: string, inicio: string, fim: string) {
-  const [base, setBase] = useState<BaseProduto | null>(null);
+function useEstoqueAtual(storeId: string) {
+  const [base, setBase] = useState<BaseEstoque | null>(null);
 
   useEffect(() => {
     let vivo = true;
     setBase(null);
     if (!storeId) return;
-
-    (async () => {
-      const estoque = new Map<string, number>();
-      const ean = new Map<string, string>();
-
-      const r = await chamarRelatorio(storeId, "estoque_dinamico", { inicio, fim }).catch(() => null);
-      for (const l of (r?.dados ?? []) as Record<string, unknown>[]) {
-        // estoque_dinamico primeiro: algumas pontes devolvem estoque_sistema = 0
-        const estRaw = pick(l, "estoque_dinamico") ?? pick(l, ...ALIAS_ESTOQUE);
-        const qtdC = num(pick(l, "qtd_compra", "quantidade_compra"));
-        const qtdV = num(pick(l, "qtd_venda", "quantidade_venda"));
-        const est =
-          estRaw !== undefined && String(estRaw).trim() !== "" ? num(estRaw) : qtdC - qtdV;
-        const cod = chaveCod(pick(l, "codigo", "cod_produto", "id_produto"));
-        const cb = String(pick(l, ...ALIAS_EAN) ?? "").trim();
-        if (cod) estoque.set(`c:${cod}`, est);
-        if (cb) estoque.set(`e:${cb}`, est);
-        if (cod && cb) ean.set(cod, cb);
-      }
-
-      // Complementa (ou supre, no WebSac) com o catalogo da loja.
-      const catalogo = await carregarBaseCatalogo(storeId).catch(() => []);
-      for (const p of catalogo) {
-        const cod = normalizarCodigo(p.codigo);
-        const cb = String(p.ean ?? "").trim();
-        if (cod && cb && !ean.has(cod)) ean.set(cod, cb);
-        if (p.estoque !== null && p.estoque !== undefined) {
-          if (cod && !estoque.has(`c:${cod}`)) estoque.set(`c:${cod}`, p.estoque);
-          if (cb && !estoque.has(`e:${cb}`)) estoque.set(`e:${cb}`, p.estoque);
-        }
-      }
-
-      if (vivo) setBase({ estoque, ean });
-    })();
-
+    void carregarBaseEstoque(storeId).then((b) => { if (vivo) setBase(b); });
     return () => {
       vivo = false;
     };
-  }, [storeId, inicio, fim]);
+  }, [storeId]);
 
   return base;
 }
@@ -119,14 +78,7 @@ const ProdutosSemGiro = ({ storeId, ano, mes }: Props) => {
   const m1 = useHierarquiaVendas(storeId, periodos[1].inicio, periodos[1].fim);
   const m2 = useHierarquiaVendas(storeId, periodos[2].inicio, periodos[2].fim);
   const m3 = useHierarquiaVendas(storeId, periodos[3].inicio, periodos[3].fim);
-  // Estoque atual: janela de 90 dias (as pontes aceitam no maximo 93 dias
-  // neste relatorio) para cobrir tambem os produtos sem movimento no mes.
-  const inicioEstoque = useMemo(() => {
-    const d = new Date(`${periodos[0].fim}T12:00:00`);
-    d.setDate(d.getDate() - 89);
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }, [periodos]);
-  const baseProduto = useEstoqueAtual(storeId, inicioEstoque, periodos[0].fim);
+  const baseProduto = useEstoqueAtual(storeId);
   const estoqueDe = useCallback(
     (l: { codigo: string; ean: string }): number | null => {
       if (!baseProduto) return null;

@@ -79,3 +79,49 @@ export async function complementarVendasEstoque<T extends EstoqueVendaLinha>(
       estoqueDinamico: l.qtdCompra - v.qtd };
   });
 }
+
+export interface EntradaProduto { codigo: string; data: string; qtd: unknown }
+const semZeros = (v: unknown) => { const s = String(v ?? "").trim(); return s.replace(/^0+/, "") || s; };
+
+/**
+ * Estoque dinâmico a partir das vendas guardadas dia a dia: compra do período − vendas
+ * da última entrada até D-1. Produto sem data/quantidade de entrada, ou com algum dia de
+ * venda ausente desde a entrada, fica fora do resultado (desconhecido, nunca zero).
+ */
+export async function estoquePorEntrada(
+  entradas: EntradaProduto[], d1: string, lerDias: (dias: string[]) => Promise<Map<string, unknown[]>>,
+): Promise<Map<string, number>> {
+  const resultado = new Map<string, number>();
+  const pendentes = new Map<string, { data: string; qtd: number }>();
+  for (const e of entradas) {
+    const cod = semZeros(e.codigo), data = dataValida(e.data);
+    if (!cod || !data || e.qtd === undefined || e.qtd === null || String(e.qtd).trim() === "") continue;
+    const qtd = num(e.qtd);
+    // Entrada de hoje: ainda não há dia fechado de venda depois dela.
+    if (data > d1) resultado.set(cod, qtd); else pendentes.set(cod, { data, qtd });
+  }
+  if (!pendentes.size) return resultado;
+  const inicio = [...pendentes.values()].reduce((m, p) => p.data < m ? p.data : m, d1);
+  const dias: string[] = [];
+  for (const d = new Date(`${inicio}T12:00:00Z`); d.toISOString().slice(0, 10) <= d1 && dias.length < 400; d.setUTCDate(d.getUTCDate() + 1)) dias.push(d.toISOString().slice(0, 10));
+  const salvos = await lerDias(dias);
+  const ultimoAusente = dias.filter(d => !salvos.has(d)).pop() ?? "";
+  // Vendas acumuladas do dia mais recente para o mais antigo.
+  const acumulado = new Map<string, number>();
+  const vendidoDesde = new Map<string, Map<string, number>>();
+  const datas = new Set([...pendentes.values()].map(p => p.data));
+  for (const dia of [...dias].reverse()) {
+    for (const l of salvos.get(dia) ?? []) {
+      const cod = semZeros(codigo(l));
+      if (!pendentes.has(cod)) continue;
+      acumulado.set(cod, (acumulado.get(cod) ?? 0) + num(pick(l, "quantidade", "qtd", "volume", "qtde", "qtd_venda")));
+    }
+    if (datas.has(dia)) vendidoDesde.set(dia, new Map(acumulado));
+  }
+  for (const [cod, p] of pendentes) {
+    // Um dia sem leitura depois da entrada não comprova ausência de vendas.
+    if (ultimoAusente && ultimoAusente >= p.data) continue;
+    resultado.set(cod, p.qtd - (vendidoDesde.get(p.data)?.get(cod) ?? 0));
+  }
+  return resultado;
+}
