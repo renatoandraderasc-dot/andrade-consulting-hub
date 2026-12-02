@@ -1,2 +1,3 @@
 - Encarte suggestion details that have no column (last promotion, per-competitor prices, score weights) travel inside encarte_item.motivo jsonb; last promotion merges the store ERP with approved Hub encartes only, since drafts are not real promotions.
 - VR promotion scheduling goes through the bridge report named in ProgramarPromocaoDialog (RELATORIO_PROMOCAO) with a unique `envio` param and forcar, so a cached read can never be reported as a successful write; eligibility rules live in src/lib/encartePromocao.ts.
+- Suggestion family eligibility lives in sugerir-encarte/familia.ts; fixed items, all relaxation levels and alternatives share a global guard, including both leaflet faces, to prevent duplicate families.

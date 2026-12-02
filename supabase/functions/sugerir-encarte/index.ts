@@ -7,11 +7,8 @@
 //         manter_travados?: boolean, encarte_id?: string }
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { familiaProduto, podeSelecionarFamilia } from "./familia.ts";
 
 type Row = Record<string, unknown>;
 
@@ -206,6 +203,7 @@ Deno.serve(async (req) => {
         secao: txt(pick(r, "secao", "departamento", "n1")),
         grupo: txt(pick(r, "grupo", "categoria", "n2")),
         subgrupo: txt(pick(r, "subgrupo", "subcategoria", "n3")),
+        familia: txt(pick(r, "id_familia", "codigo_familia", "cod_familia", "familia_id", "familia", "descricao_familia", "desc_familia")),
         preco_venda: preco,
         custo,
         custo_medio: num(pick(r, "custo_medio", "custo")),
@@ -412,6 +410,8 @@ Deno.serve(async (req) => {
 
     // ---------- montagem por slot ----------
     const usadosCodigos = new Set<string>();
+    const usadasFamilias = new Set<string>();
+    const familiaDe = (p: Prod2) => familiaProduto(p, txt(catDe.get(p.codigo)?.nome));
     const usadosCategoriaFace = new Set<string>();
     const itens: Row[] = [];
     const alternativasPorSlot: Record<string, Row[]> = {};
@@ -520,6 +520,7 @@ Deno.serve(async (req) => {
           if (registrar) funil.apos_filtro_estoque++;
 
           if (usadosCodigos.has(p.codigo)) continue;
+          if (!podeSelecionarFamilia(familiaDe(p), usadasFamilias)) continue;
           if (!aceitaFace(p, face)) continue;
           if (nivel <= 2 && c && usadosCategoriaFace.has(`${face}|${txt(c.nome)}`)) continue;
           if (registrar) funil.apos_dedupe++;
@@ -545,7 +546,7 @@ Deno.serve(async (req) => {
             ? "os produtos da categoria nao tiveram venda no periodo"
             : funil.apos_filtro_margem === 0
               ? "os produtos da categoria estao abaixo da margem minima"
-              : "todos os candidatos ja foram usados em outro slot";
+              : "sem candidato de familia diferente identificada; produtos ou familias ja usados em outro slot";
         diagnostico.push({
           slot: chave, posicao: slot.posicao, face,
           departamento: txt(slot.departamento), faixa: txt(slot.tipo_faixa),
@@ -581,6 +582,7 @@ Deno.serve(async (req) => {
       }
 
       usadosCodigos.add(p.codigo);
+      usadasFamilias.add(familiaDe(p));
       if (cat) usadosCategoriaFace.add(`${face}|${txt(cat.nome)}`);
 
       alternativasPorSlot[chave] = avaliados.slice(0, 10).map((a) => {
@@ -588,6 +590,7 @@ Deno.serve(async (req) => {
         const pr = precificar(a.p, cp);
         return {
           codigo: a.p.codigo, descricao: a.p.descricao, ean: a.p.ean,
+          familia: familiaDe(a.p),
           custo: a.p.custo, pmz: pr.pmz, preco_venda: a.p.preco_venda,
           margem_atual: a.p.preco_venda > 0 ? ((a.p.preco_venda - pr.pmz) / a.p.preco_venda) * 100 : 0,
           preco_oferta: pr.preco, score: a.score, motivo: a.componentes,
@@ -627,6 +630,7 @@ Deno.serve(async (req) => {
         nivel_relaxamento: nivel,
         motivo_escolha: motivoEscolha,
         motivo: {
+          familia: familiaDe(p),
           ...melhor.componentes,
           preco_concorrente: concPreco,
           concorrente: melhor.conc?.nome ?? null,
@@ -657,6 +661,10 @@ Deno.serve(async (req) => {
         pendenciasFixos.push({ regra: cod, motivo: "produto nao encontrado na base da loja" });
         continue;
       }
+      if (usadosCodigos.has(prod.codigo) || !podeSelecionarFamilia(familiaDe(prod), usadasFamilias)) {
+        pendenciasFixos.push({ regra: cod, motivo: `${prod.descricao}: familia ja usada no encarte ou nao identificada` });
+        continue;
+      }
       const posRegra = txt(r.posicao);
       const faixaRegra = txt(r.tipo_faixa);
       const compativel = (s: Row) => {
@@ -683,6 +691,7 @@ Deno.serve(async (req) => {
       const conc = concorrentePorEan.get(prod.ean);
       const { pmz, preco } = precificar(prod, conc?.preco ?? null);
       usadosCodigos.add(prod.codigo);
+      usadasFamilias.add(familiaDe(prod));
       const cat = catDe.get(prod.codigo) ?? null;
       if (cat) usadosCategoriaFace.add(`${txt(slot.face)}|${txt(cat.nome)}`);
       const chave = `${txt(slot.face)}|${slot.posicao}`;
@@ -706,6 +715,7 @@ Deno.serve(async (req) => {
         score: null, origem: "fixo", travado: true, regra_posicao_id: r.id,
         nivel_relaxamento: 0, motivo_escolha: "fixado na aba Capa & Verso",
         motivo: {
+          familia: familiaDe(prod),
           fixo: true,
           preco_concorrente: conc?.preco ?? null, concorrente: conc?.nome ?? null,
           coletado_em: conc?.coletado_em ?? null,
@@ -717,6 +727,15 @@ Deno.serve(async (req) => {
 
     // ---------- 2) sugestao normal nos slots restantes ----------
     for (const slot of slotsLivres) montarSlot(slot);
+
+    // Alternatives were collected before later slots: exclude families used elsewhere too.
+    for (const it of itens) {
+      const chave = `${txt(it.face)}|${it.posicao}`;
+      const outrasFamilias = new Set(itens.filter((outro) => outro !== it && outro.codigo)
+        .map((outro) => txt((outro.motivo as Row | null)?.familia)).filter(Boolean));
+      alternativasPorSlot[chave] = (alternativasPorSlot[chave] ?? [])
+        .filter((a) => podeSelecionarFamilia(txt(a.familia), outrasFamilias));
+    }
 
     itens.sort((a, b) =>
       txt(a.face) === txt(b.face) ? num(a.posicao) - num(b.posicao) : txt(a.face) === "capa" ? -1 : 1);
