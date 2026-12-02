@@ -10,6 +10,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
+import { hojeLocal, amanhaDe } from "@/lib/repricingPrecos";
 
 export interface ItemAplicar {
   idProduto: number;
@@ -20,6 +21,10 @@ export interface ItemAplicar {
   precoMeta: number;
   margemMeta?: number | null;
   custo: number;
+  /** preço da pesquisa do dia usado como referência, e de onde veio */
+  precoPesquisa?: number | null;
+  pesquisaOrigem?: string | null;
+  precoSugerido?: number | null;
 }
 
 const brl = (v: number | null | undefined) =>
@@ -32,12 +37,14 @@ interface Props {
   codigoLoja: string | null;
   itens: ItemAplicar[];
   propagarInicial?: boolean;
+  /** false = loja cujo sistema não recebe preço do Hub: o preço é assumido a partir do dia seguinte */
+  aplicaNoSistema?: boolean;
   /** chamado apos aplicar com sucesso (limpar selecao, recarregar) */
   onAplicado?: () => void;
 }
 
 const AplicarPrecosDialog = ({
-  open, onOpenChange, storeId, codigoLoja, itens, propagarInicial = true, onAplicado,
+  open, onOpenChange, storeId, codigoLoja, itens, propagarInicial = true, aplicaNoSistema = true, onAplicado,
 }: Props) => {
   const [propagar, setPropagar] = useState(propagarInicial);
   const [idUsuario, setIdUsuario] = useState("");
@@ -62,7 +69,7 @@ const AplicarPrecosDialog = ({
   const extremos = validos.filter((i) => Math.abs(delta(i)) > 30);
 
   const confirmar = async () => {
-    if (!validos.length || !idUsuario.trim()) return;
+    if (!validos.length || (aplicaNoSistema && !idUsuario.trim())) return;
     setEnviando(true);
     setErro(null);
     try {
@@ -75,7 +82,8 @@ const AplicarPrecosDialog = ({
       let falha: string | null = null;
       // 25 itens por chamada mantem a URL curta o bastante para pontes que
       // so aceitam GET (algumas lojas nao expoem POST em /relatorios).
-      for (let i = 0; i < payload.length; i += 25) {
+      if (!aplicaNoSistema) enviados = payload.length;
+      for (let i = 0; aplicaNoSistema && i < payload.length; i += 25) {
         const lote = payload.slice(i, i + 25);
         const r = await chamarRelatorio(storeId, "aplicar_precos", {
           itens: JSON.stringify(lote),
@@ -90,23 +98,41 @@ const AplicarPrecosDialog = ({
       }
       const aplicados = validos.slice(0, enviados);
       const { data: auth } = await supabase.auth.getUser();
-      if (aplicados.length) await supabase.from("historico_aplicacao_preco").insert(
-        aplicados.map((i) => ({
-          store_id: storeId,
-          id_produto: i.idProduto,
-          descricao: i.descricao,
-          ean: i.ean || null,
-          fornecedor: i.fornecedor || null,
-          preco_anterior: i.precoAtual || null,
-          preco_aplicado: i.precoMeta,
-          margem_meta: i.margemMeta ?? null,
-          custo_referencia: i.custo || null,
-          propagou_familia: propagar,
-          qtd_produtos_afetados: afetados,
-          id_usuario_vr: parseInt(idUsuario, 10) || null,
-          applied_by: auth.user?.id ?? null,
-        })),
-      );
+      const hoje = hojeLocal();
+      const registros = aplicados.map((i) => ({
+        store_id: storeId,
+        id_produto: i.idProduto,
+        descricao: i.descricao,
+        ean: i.ean || null,
+        fornecedor: i.fornecedor || null,
+        preco_anterior: i.precoAtual || null,
+        preco_aplicado: i.precoMeta,
+        margem_meta: i.margemMeta ?? null,
+        custo_referencia: i.custo || null,
+        propagou_familia: aplicaNoSistema ? propagar : false,
+        qtd_produtos_afetados: aplicaNoSistema ? afetados : aplicados.length,
+        id_usuario_vr: aplicaNoSistema ? parseInt(idUsuario, 10) || null : null,
+        applied_by: auth.user?.id ?? null,
+        preco_pesquisa: i.precoPesquisa ?? null,
+        pesquisa_origem: i.pesquisaOrigem ?? null,
+        preco_sugerido: i.precoSugerido ?? null,
+        modo: aplicaNoSistema ? "erp" : "proximo_dia",
+        vigencia: aplicaNoSistema ? hoje : amanhaDe(hoje),
+      }));
+      let erroRegistro: string | null = null;
+      for (let i = 0; i < registros.length; i += 500) {
+        const { error } = await supabase.from("historico_aplicacao_preco").insert(registros.slice(i, i + 500));
+        if (error) { erroRegistro = error.message; break; }
+      }
+      if (erroRegistro) {
+        setErro(
+          aplicaNoSistema
+            ? `Os preços foram enviados ao sistema da loja, mas não ficaram registrados na Administração de preços: ${erroRegistro}`
+            : `Não foi possível registrar os preços: ${erroRegistro}`,
+        );
+        if (aplicaNoSistema) onAplicado?.();
+        return;
+      }
 
       if (falha) {
         setErro(
@@ -119,8 +145,10 @@ const AplicarPrecosDialog = ({
       }
 
       toast({
-        title: "Preços enviados",
-        description: `${validos.length} preço(s) enfileirado(s). O sistema da loja aplica em alguns minutos.`,
+        title: aplicaNoSistema ? "Preços enviados" : "Preços registrados",
+        description: aplicaNoSistema
+          ? `${validos.length} preço(s) enfileirado(s). O sistema da loja aplica em alguns minutos.`
+          : `${validos.length} preço(s) passam a valer a partir de amanhã.`,
       });
       onOpenChange(false);
       onAplicado?.();
@@ -135,8 +163,16 @@ const AplicarPrecosDialog = ({
     <Dialog open={open} onOpenChange={(o) => !enviando && onOpenChange(o)}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Aplicar {validos.length} preços meta no sistema da loja</DialogTitle>
-          <DialogDescription>Confira os preços antes de enviar. A alteração é definitiva.</DialogDescription>
+          <DialogTitle>
+            {aplicaNoSistema
+              ? `Aplicar ${validos.length} preços no sistema da loja`
+              : `Assumir ${validos.length} preços a partir de amanhã`}
+          </DialogTitle>
+          <DialogDescription>
+            {aplicaNoSistema
+              ? "Confira os preços antes de enviar. A alteração é definitiva."
+              : "O sistema desta loja não recebe preço direto do Hub. Os preços ficam registrados na Administração de preços e passam a valer aqui a partir de amanhã; a alteração no sistema da loja é feita por lá."}
+          </DialogDescription>
         </DialogHeader>
 
         {extremos.length > 0 && (
@@ -159,12 +195,12 @@ const AplicarPrecosDialog = ({
                 <TableHead className="text-[11px]">EAN</TableHead>
                 <TableHead className="text-[11px]">Descrição</TableHead>
                 <TableHead className="text-right text-[11px]">Preço atual</TableHead>
-                <TableHead className="text-right text-[11px]">Preço meta</TableHead>
+                <TableHead className="text-right text-[11px]">Preço novo</TableHead>
                 <TableHead className="text-right text-[11px]">Δ%</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {validos.map((i) => {
+              {validos.slice(0, 200).map((i) => {
                 const d = delta(i);
                 return (
                   <TableRow key={`${i.idProduto}-${i.ean}`}>
@@ -181,8 +217,11 @@ const AplicarPrecosDialog = ({
             </TableBody>
           </Table>
         </div>
+        {validos.length > 200 && (
+          <p className="text-xs text-muted-foreground">Mostrando os 200 primeiros de {validos.length} produtos.</p>
+        )}
 
-        <div className="flex flex-wrap items-center gap-4">
+        {aplicaNoSistema && <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm">
             <Switch checked={propagar} onCheckedChange={setPropagar} aria-label="Propagar para a família" />
             Propagar para a família
@@ -199,15 +238,15 @@ const AplicarPrecosDialog = ({
               placeholder="obrigatório"
             />
           </div>
-        </div>
+        </div>}
 
         {erro && <p className="text-sm text-destructive">{erro}</p>}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={enviando}>Cancelar</Button>
-          <Button onClick={confirmar} disabled={enviando || !idUsuario.trim() || validos.length === 0}>
+          <Button onClick={confirmar} disabled={enviando || (aplicaNoSistema && !idUsuario.trim()) || validos.length === 0}>
             {enviando && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
-            Confirmar e aplicar
+            {aplicaNoSistema ? "Confirmar e aplicar" : "Confirmar"}
           </Button>
         </DialogFooter>
       </DialogContent>

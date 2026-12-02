@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import BasesAutoPanel from "@/components/repricing/BasesAutoPanel";
@@ -66,11 +66,16 @@ const Repricing = () => {
               Carregue as bases do próprio sistema para cruzar preços e analisar competitividade
             </p>
           </div>
-          {allLoaded && (
-            <Button variant="outline" size="sm" onClick={handleReset}>
-              <RotateCcw className="w-4 h-4 mr-1" /> Nova Análise
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/repricing/administracao">Administração de preços</Link>
             </Button>
-          )}
+            {allLoaded && (
+              <Button variant="outline" size="sm" onClick={handleReset}>
+                <RotateCcw className="w-4 h-4 mr-1" /> Nova Análise
+              </Button>
+            )}
+          </div>
         </div>
 
         <Tabs defaultValue="bases">

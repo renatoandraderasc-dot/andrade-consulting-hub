@@ -45,6 +45,7 @@ import PainelAnalitico from "./pages/PainelAnalitico";
 import PainelComparativo from "./pages/PainelComparativo";
 import ComparativoProdutos from "./pages/ComparativoProdutos";
 import Repricing from "./pages/Repricing";
+import AdministracaoPrecos from "./pages/AdministracaoPrecos";
 import Pricing from "./pages/Pricing";
 import VtexCollector from "./pages/VtexCollector";
 import WebSacSync from "./pages/WebSacSync";
@@ -149,6 +150,7 @@ const App = () => (
             <Route path="/comparativo-produtos" element={g("comparativo_produtos", <ComparativoProdutos />)} />
             <Route path="/precificacao/pricing" element={g("pricing", <Pricing />)} />
             <Route path="/repricing" element={g("repricing", <Repricing />)} />
+            <Route path="/repricing/administracao" element={g("repricing", <AdministracaoPrecos />)} />
             <Route path="/vtex-collector" element={g("vtex_collector", <VtexCollector />)} />
             <Route path="/websac-sync" element={g("websac_sync", <WebSacSync />)} />
             <Route path="/pic" element={g("pic", <PIC />)} />

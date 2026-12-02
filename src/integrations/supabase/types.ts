@@ -2391,11 +2391,16 @@ export type Database = {
           id_produto: number
           id_usuario_vr: number | null
           margem_meta: number | null
+          modo: string
+          pesquisa_origem: string | null
           preco_anterior: number | null
           preco_aplicado: number
+          preco_pesquisa: number | null
+          preco_sugerido: number | null
           propagou_familia: boolean
           qtd_produtos_afetados: number | null
           store_id: string
+          vigencia: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2409,11 +2414,16 @@ export type Database = {
           id_produto: number
           id_usuario_vr?: number | null
           margem_meta?: number | null
+          modo?: string
+          pesquisa_origem?: string | null
           preco_anterior?: number | null
           preco_aplicado: number
+          preco_pesquisa?: number | null
+          preco_sugerido?: number | null
           propagou_familia?: boolean
           qtd_produtos_afetados?: number | null
           store_id: string
+          vigencia?: string | null
         }
         Update: {
           applied_at?: string
@@ -2426,11 +2436,16 @@ export type Database = {
           id_produto?: number
           id_usuario_vr?: number | null
           margem_meta?: number | null
+          modo?: string
+          pesquisa_origem?: string | null
           preco_anterior?: number | null
           preco_aplicado?: number
+          preco_pesquisa?: number | null
+          preco_sugerido?: number | null
           propagou_familia?: boolean
           qtd_produtos_afetados?: number | null
           store_id?: string
+          vigencia?: string | null
         }
         Relationships: [
           {

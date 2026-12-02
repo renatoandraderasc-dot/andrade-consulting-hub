@@ -82,6 +82,7 @@ export const navGroups: NavGroup[] = [
       { key: "margem_baixa", path: "/margem-baixa", label: "Margem Baixa", icon: TrendingDown },
       { key: "produtos_sem_venda", path: "/produtos-sem-venda", label: "Produtos sem venda", icon: Package },
       { key: "repricing", path: "/repricing", label: "Re-Pricing", icon: DollarSign },
+      { key: "repricing", path: "/repricing/administracao", label: "Administração de Preços", icon: Tags },
       { key: "pricing", path: "/precificacao/pricing", label: "Pricing", icon: Tags },
       { key: "catalogo", path: "/catalogo", label: "Catálogo", icon: Package },
       { key: "consulta_preco", path: "/consulta-preco", label: "Consulta de Preços", icon: ScanLine },

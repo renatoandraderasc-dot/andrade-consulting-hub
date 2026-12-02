@@ -10,6 +10,7 @@ import { carregarBaseCatalogo, carregarProdutosAtivos12m, carregarCustoUltimaCom
 import * as XLSX from "xlsx";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import { CartProgressOverlay } from "@/components/CartProgress";
+import { hojeLocal, movimentouNoPeriodo, precosEmVigor, precoAssumido, type PrecoAssumido } from "@/lib/repricingPrecos";
 
 export type Linha = Record<string, unknown>;
 
@@ -38,7 +39,14 @@ const clienteBase = (nome: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-type ModoCadastro = "ativos12m" | "completo";
+type ModoCadastro = "mov3m" | "mov6m" | "ativos12m" | "completo";
+const MESES_MODO: Record<ModoCadastro, number | null> = { mov3m: 3, mov6m: 6, ativos12m: 12, completo: null };
+const OBS_MODO: Record<ModoCadastro, string> = {
+  mov3m: "com movimentação em 3 meses",
+  mov6m: "com movimentação em 6 meses",
+  ativos12m: "ativos com movimento em 12 meses",
+  completo: "cadastro completo da loja",
+};
 
 const BasesAutoPanel = ({
   storeId, onProdutos, onConcorrente, onInterna,
@@ -47,7 +55,7 @@ const BasesAutoPanel = ({
   const [concorrentes, setConcorrentes] = useState<ConcOpt[]>([]);
   const [concSel, setConcSel] = useState("todos");
   const [lojas, setLojas] = useState<LojaOpt[]>([]);
-  const [modo, setModo] = useState<ModoCadastro>("ativos12m");
+  const [modo, setModo] = useState<ModoCadastro>("mov3m");
   const [modoCarregado, setModoCarregado] = useState<ModoCadastro | null>(null);
   const [loadingP, setLoadingP] = useState(false);
   const [loadingC, setLoadingC] = useState(false);
@@ -161,7 +169,30 @@ const BasesAutoPanel = ({
         return cad ?? custoCompra(codigo, ean) ?? 0;
       };
 
-      if (modo === "ativos12m") {
+      // Lojas cujo sistema o Hub não altera: o preço alterado aqui passa a
+      // valer no dia seguinte, até a loja mudar no sistema dela.
+      const { data: sis } = await (supabase as any).rpc("store_sistema", { _store_id: storeId });
+      let emVigor = new Map<number, PrecoAssumido>();
+      if (String(sis ?? "").toUpperCase() !== "VR") {
+        const { data: regs } = await (supabase as any)
+          .from("historico_aplicacao_preco")
+          .select("id_produto, preco_anterior, preco_aplicado, vigencia, applied_at")
+          .eq("store_id", storeId).eq("modo", "proximo_dia").lte("vigencia", hojeLocal())
+          .order("applied_at", { ascending: false }).limit(5000);
+        emVigor = precosEmVigor((regs || []) as PrecoAssumido[], hojeLocal());
+      }
+      const emitir = (rows: Linha[]) => {
+        if (emVigor.size) {
+          for (const row of rows) {
+            const id = parseInt(String(row.codigo_reduzido ?? "").replace(/\D/g, ""), 10);
+            const novo = precoAssumido(Number(row.preco ?? 0), emVigor.get(id));
+            if (novo !== Number(row.preco ?? 0)) { row.preco = novo; row.preco_assumido = true; }
+          }
+        }
+        emitProdutos(rows);
+      };
+
+      if (modo !== "completo") {
         const r = await carregarProdutosAtivos12m(storeId);
         if (!r.itens.length) {
           // A ponte desta loja não publica o relatório de ativos: cai para o
@@ -175,7 +206,7 @@ const BasesAutoPanel = ({
             preco: p.precoOferta || p.preco || 0,
             mercadologico: p.n1 || "Outros",
           }));
-          emitProdutos(rows);
+          emitir(rows);
           setModoCarregado("completo");
           const comEan = rows.filter((x) => String(x.ean).replace(/\D/g, "").length >= 8).length;
           rows.length
@@ -186,7 +217,15 @@ const BasesAutoPanel = ({
           setLoadingP(false);
           return;
         }
-        const rows: Linha[] = r.itens.map((p) => ({
+        // 3 e 6 meses: última venda ou última compra dentro do período.
+        const meses = MESES_MODO[modo] ?? 12;
+        const temData = r.itens.some((p) => p.ultimaVenda || p.ultimaCompra);
+        const filtrar = meses < 12 && temData;
+        const itens = filtrar
+          ? r.itens.filter((p) => movimentouNoPeriodo(p.ultimaVenda, p.ultimaCompra, meses, hojeLocal()))
+          : r.itens;
+        const modoFinal: ModoCadastro = meses < 12 && !temData ? "ativos12m" : modo;
+        const rows: Linha[] = itens.map((p) => ({
           ean: String(p.ean ?? "").trim(),
           codigo_reduzido: p.codigo ?? "",
           descricao: p.descricao,
@@ -199,13 +238,19 @@ const BasesAutoPanel = ({
           ultima_venda: p.ultimaVenda,
           ultima_compra: p.ultimaCompra,
         }));
-        emitProdutos(rows);
-        setModoCarregado("ativos12m");
+        emitir(rows);
+        setModoCarregado(modoFinal);
         const comEan = rows.filter((x) => String(x.ean).replace(/\D/g, "").length >= 8).length;
         const comCusto = rows.filter((x) => Number(x.custo ?? 0) > 0).length;
-        toast.success(
-          `${rows.length} produtos ativos com movimento em 12 meses (${comEan} com código de barras · ${comCusto} com custo)`,
-        );
+        if (modoFinal !== modo) {
+          toast.warning(
+            `Esta loja não informa a data da última venda e compra — carregamos os ${rows.length} produtos com movimento em 12 meses`,
+          );
+        } else {
+          toast.success(
+            `${rows.length} produtos ${OBS_MODO[modoFinal]} (${comEan} com código de barras · ${comCusto} com custo)`,
+          );
+        }
 
       } else {
         const base = await carregarBaseCatalogo(storeId);
@@ -217,7 +262,7 @@ const BasesAutoPanel = ({
           preco: p.precoOferta || p.preco || 0,
           mercadologico: p.n1 || "Outros",
         }));
-        emitProdutos(rows);
+        emitir(rows);
         setModoCarregado("completo");
         const comEan = rows.filter((x) => String(x.ean).replace(/\D/g, "").length >= 8).length;
         rows.length
@@ -373,11 +418,13 @@ const BasesAutoPanel = ({
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            Traz por padrão apenas os produtos ativos com movimento nos últimos 12 meses — sem item parado há anos.
+            Traz por padrão apenas os produtos que venderam ou foram comprados nos últimos 3 meses — sem item parado.
           </p>
           <Select value={modo} onValueChange={(v) => setModo(v as ModoCadastro)}>
             <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
             <SelectContent className="bg-popover z-50">
+              <SelectItem value="mov3m">Movimentação em 3 meses</SelectItem>
+              <SelectItem value="mov6m">Movimentação em 6 meses</SelectItem>
               <SelectItem value="ativos12m">Ativos (12 meses)</SelectItem>
               <SelectItem value="completo">Cadastro completo</SelectItem>
             </SelectContent>
@@ -389,7 +436,7 @@ const BasesAutoPanel = ({
           {produtosCount > 0 && (
             <Ok
               n={produtosCount}
-              obs={modoCarregado === "completo" ? "cadastro completo da loja" : "ativos com movimento em 12 meses"}
+              obs={OBS_MODO[modoCarregado ?? modo]}
             />
           )}
           <BotaoExportar

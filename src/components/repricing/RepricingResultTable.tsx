@@ -11,9 +11,16 @@ import { ArrowUp, ArrowDown, Minus, Search, Download, ChevronUp, ChevronDown } f
 import * as XLSX from "xlsx";
 import { supabase } from "@/integrations/supabase/client";
 import { salvarWorkbook } from "@/lib/exportBranding";
-import { carregarMargens, indexarMargens, resolverMargem, precoMeta as calcPrecoMeta, type MargemPadrao } from "@/lib/margensPadrao";
+import { carregarMargens, indexarMargens, resolverMargem, type MargemPadrao } from "@/lib/margensPadrao";
 import AplicarPrecosDialog, { type ItemAplicar } from "@/components/pricing/AplicarPrecosDialog";
 import type { RepricingRow, RepricingAvaliada, ConcorrenteMeta } from "./repricingTypes";
+import { sugerirPreco, type Sugestao } from "@/lib/repricingPrecos";
+
+const lerPreco = (v: string | undefined) => {
+  if (v == null || v.trim() === "") return null;
+  const n = Number(v.replace(/\./g, "").replace(",", "."));
+  return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+};
 
 interface Props {
   rows: RepricingRow[];
@@ -53,10 +60,18 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
   const [aplicarAberto, setAplicarAberto] = useState(false);
   const [margens, setMargens] = useState<MargemPadrao[]>([]);
   const [codigoLoja, setCodigoLoja] = useState<string | null>(null);
+  /** null = ainda consultando qual é o sistema da loja */
+  const [sistema, setSistema] = useState<string | null>(null);
+  /** preços digitados no campo Sugestão, por linha */
+  const [editados, setEditados] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!storeId) return;
     setMarcados([]);
+    setEditados({});
+    setSistema(null);
+    (supabase as any).rpc("store_sistema", { _store_id: storeId })
+      .then(({ data }: { data: string | null }) => setSistema(String(data ?? "").toUpperCase() || "OUTRO"));
     carregarMargens(storeId).then(setMargens);
     supabase.from("store_vr_config").select("codigo_loja").eq("store_id", storeId).maybeSingle()
       .then(({ data }) => setCodigoLoja(data?.codigo_loja ?? null));
@@ -75,7 +90,7 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
             ? "menor preço da base interna da rede"
             : concorrentesMeta.find((c) => c.id === baseRef)?.nome ?? "concorrente";
 
-  const avaliadas = useMemo<(RepricingAvaliada & { maiorPesquisa: number | null })[]>(() => {
+  const avaliadas = useMemo<(RepricingAvaliada & { maiorPesquisa: number | null; sugestao: Sugestao | null; margemPadrao: number | null })[]>(() => {
     return rows.map((r) => {
       const precosConc = Object.values(r.concorrentes).map((c) => c.preco).filter((p) => p > 0);
       const precoInterna = r.interna && r.interna.min > 0 ? r.interna.min : null;
@@ -96,8 +111,11 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
         precoRef = r.concorrentes[baseRef]?.preco ?? null;
       }
 
+      const regra = resolverMargem(mapaMargens, { produto: r.codigoReduzido });
+      const margemPadrao = regra ? Number(regra.margem_pct) : null;
+      const sugestao = sugerirPreco({ custo: r.custo, precoRef, margemMinPct: margemPadrao });
       if (precoRef == null) {
-        return { ...r, maiorPesquisa, precoRef: null, refNome, diferenca: 0, diferencaPct: 0, status: "sem_ref" as const, novoPreco: null, novaMargem: null };
+        return { ...r, sugestao, margemPadrao, maiorPesquisa, precoRef: null, refNome, diferenca: 0, diferencaPct: 0, status: "sem_ref" as const, novoPreco: null, novaMargem: null };
       }
       const diferenca = r.precoAtual - precoRef;
       const diferencaPct = r.precoAtual > 0 ? (diferenca / r.precoAtual) * 100 : 0;
@@ -105,6 +123,8 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
       const novaMargem = novoPreco > 0 ? ((novoPreco - r.custo) / novoPreco) * 100 : null;
       return {
         ...r,
+        sugestao,
+        margemPadrao,
         maiorPesquisa,
         precoRef,
         refNome,
@@ -115,7 +135,7 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
         novaMargem,
       };
     });
-  }, [rows, baseRef, refNome]);
+  }, [rows, baseRef, refNome, mapaMargens]);
 
   const mercadologicos = useMemo(
     () => [...new Set(rows.map((r) => r.mercadologico))].filter(Boolean).sort(),
@@ -161,6 +181,10 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
   const semRef = filtered.filter((r) => r.status === "sem_ref").length;
 
 
+  /** preço que vai ser aplicado: o digitado no campo ou a sugestão do sistema */
+  const precoFinal = (r: { id: string; sugestao: Sugestao | null }) =>
+    r.id in editados ? lerPreco(editados[r.id]) : (r.sugestao?.preco ?? null);
+
   const handleExport = () => {
     const data = filtered.map((r) => {
       const linha: Record<string, unknown> = {
@@ -175,6 +199,7 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
         "Rede — Médio": r.interna ? Number(r.interna.media.toFixed(2)) : "",
         "Rede — Lojas": r.interna?.lojas ?? "",
         "Maior preço (todas pesquisas)": r.maiorPesquisa ?? "",
+        "Sugestão": precoFinal(r) ?? "",
       };
       for (const c of concorrentesMeta) {
         const cell = r.concorrentes[c.id];
@@ -193,30 +218,32 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
     salvarWorkbook(wb, "Repricing");
   };
 
-  const colCount = 5 + 4 + concorrentesMeta.length * 3 + 1 + (storeId ? 1 : 0);
+  const colCount = 6 + 4 + concorrentesMeta.length * 3 + 1 + (storeId ? 1 : 0);
 
+  // Em lote: os produtos marcados ou, sem nenhum marcado, todos os filtrados
+  // cuja sugestão é diferente do preço de hoje.
   const itensAplicar: ItemAplicar[] = useMemo(
     () =>
       filtered
-        .filter((r) => marcados.includes(r.id))
-        .map((r) => {
-          const regra = resolverMargem(mapaMargens, { produto: r.codigoReduzido });
-          const meta = regra ? calcPrecoMeta(r.custo, Number(regra.margem_pct)) : r.novoPreco;
-          return { r, regra, meta };
-        })
-        .filter((x) => x.meta != null && x.meta > 0)
-        .map(({ r, regra, meta }) => ({
+        .filter((r) => (marcados.length ? marcados.includes(r.id) : true))
+        .map((r) => ({ r, final: precoFinal(r) }))
+        .filter((x) => x.final != null && Math.abs(x.final - x.r.precoAtual) >= 0.005)
+        .map(({ r, final }) => ({
           idProduto: parseInt(String(r.codigoReduzido).replace(/\D/g, ""), 10) || 0,
           descricao: r.descricao,
           ean: r.ean,
           precoAtual: r.precoAtual,
-          precoMeta: Number(meta),
-          margemMeta: regra ? Number(regra.margem_pct) : null,
+          precoMeta: Number(final),
+          margemMeta: r.margemPadrao,
           custo: r.custo,
+          precoPesquisa: r.precoRef,
+          pesquisaOrigem: r.precoRef != null ? r.refNome : null,
+          precoSugerido: r.sugestao?.preco ?? null,
         })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [filtered, marcados, mapaMargens],
+    [filtered, marcados, editados],
   );
+  const aplicaNoSistema = sistema === "VR";
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -276,14 +303,27 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
           <Button variant="outline" size="sm" onClick={handleExport}>
             <Download className="w-4 h-4 mr-1" /> Exportar Excel
           </Button>
+          {storeId && (
+            <Button size="sm" disabled={sistema == null || itensAplicar.length === 0} onClick={() => setAplicarAberto(true)}>
+              Aplicar preços em lote ({itensAplicar.length})
+            </Button>
+          )}
         </div>
+        {storeId && sistema != null && (
+          <p className="text-xs text-muted-foreground">
+            {aplicaNoSistema
+              ? "O lote envia a Sugestão direto para o sistema da loja."
+              : "Esta loja não recebe preço direto do Hub: o lote registra a Sugestão e ela passa a valer aqui a partir de amanhã."}{" "}
+            {marcados.length ? "Vale para os produtos marcados." : "Sem nenhum produto marcado, vale para todos os filtrados com sugestão diferente do preço atual."}
+          </p>
+        )}
 
         {/* Tabela */}
         <div className="border border-border rounded-lg overflow-auto">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead colSpan={storeId ? 6 : 5} className="text-[11px] uppercase tracking-wide">Loja</TableHead>
+                <TableHead colSpan={storeId ? 7 : 6} className="text-[11px] uppercase tracking-wide">Loja</TableHead>
                 <TableHead colSpan={4} className="text-center text-[11px] uppercase tracking-wide border-l border-border">
                   Base interna da rede
                 </TableHead>
@@ -312,6 +352,7 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
                 <TableHead className="text-right w-[85px]">Custo</TableHead>
                 <TableHead className="text-right w-[95px] cursor-pointer select-none" onClick={() => toggleSort("precoAtual")}>Preço <SortIcon col="precoAtual" /></TableHead>
                 <TableHead className="text-right w-[110px]">Maior pesquisa</TableHead>
+                <TableHead className="text-right w-[120px]">Sugestão</TableHead>
                 <TableHead className="text-right w-[85px] border-l border-border">Menor</TableHead>
                 <TableHead className="text-right w-[85px]">Maior</TableHead>
                 <TableHead className="text-right w-[85px]">Médio</TableHead>
@@ -350,6 +391,17 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
                     <TableCell className="text-right text-sm tabular-nums">{fmt(r.custo)}</TableCell>
                     <TableCell className="text-right text-sm font-semibold tabular-nums">{fmt(r.precoAtual)}</TableCell>
                     <TableCell className="text-right text-sm tabular-nums">{r.maiorPesquisa != null ? fmt(r.maiorPesquisa) : ""}</TableCell>
+                    <TableCell className="text-right">
+                      <Input
+                        aria-label={`Sugestão de preço de ${r.descricao}`}
+                        inputMode="decimal"
+                        className="h-8 w-[100px] ml-auto text-right tabular-nums"
+                        placeholder="—"
+                        title={r.id in editados ? "Preço digitado por você" : r.sugestao?.motivo}
+                        value={r.id in editados ? editados[r.id] : r.sugestao ? r.sugestao.preco.toFixed(2).replace(".", ",") : ""}
+                        onChange={(e) => setEditados((p) => ({ ...p, [r.id]: e.target.value.replace(/[^\d.,]/g, "") }))}
+                      />
+                    </TableCell>
 
                     {r.interna ? (
                       <Tooltip>
@@ -416,13 +468,15 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
         {storeId && marcados.length > 0 && (
           <div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card shadow-lg p-3">
             <span className="text-sm font-medium">{marcados.length} produto(s) selecionado(s)</span>
-            <span className="text-xs text-muted-foreground">{itensAplicar.length} com preço calculado</span>
-            <label className="flex items-center gap-2 text-xs">
-              <Switch checked={propagar} onCheckedChange={setPropagar} aria-label="Propagar para a família" />
-              Propagar para a família
-            </label>
+            <span className="text-xs text-muted-foreground">{itensAplicar.length} com preço a alterar</span>
+            {aplicaNoSistema && (
+              <label className="flex items-center gap-2 text-xs">
+                <Switch checked={propagar} onCheckedChange={setPropagar} aria-label="Propagar para a família" />
+                Propagar para a família
+              </label>
+            )}
             <Button variant="ghost" size="sm" onClick={() => setMarcados([])}>Limpar seleção</Button>
-            <Button className="ml-auto" disabled={itensAplicar.length === 0} onClick={() => setAplicarAberto(true)}>
+            <Button className="ml-auto" disabled={sistema == null || itensAplicar.length === 0} onClick={() => setAplicarAberto(true)}>
               Aplicar preços
             </Button>
           </div>
@@ -435,6 +489,7 @@ const RepricingResultTable = ({ rows, concorrentesMeta, storeId = "" }: Props) =
           codigoLoja={codigoLoja}
           itens={itensAplicar}
           propagarInicial={propagar}
+          aplicaNoSistema={aplicaNoSistema}
           onAplicado={() => setMarcados([])}
         />
 

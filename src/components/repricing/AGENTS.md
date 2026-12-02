@@ -1,0 +1,1 @@
+Re-PRICING batch pricing writes to the ERP only for VR stores (aplicar_precos); other systems record modo='proximo_dia' in historico_aplicacao_preco and the Hub assumes that price from the next day while the ERP still shows the old one. Suggestion, movement window and assumed-price rules stay in src/lib/repricingPrecos.ts so they are testable without the store bridge.
