@@ -3,6 +3,8 @@ import { num, pick, type RelatorioResultado } from "@/lib/vrReport";
 export interface EstoqueVendaLinha {
   codigo: string; ultimaCompra: string; qtdCompra: number; valorCompra: number;
   qtdVenda: number; valorVenda: number; progresso: number; estoqueDinamico: number;
+  /** Saídas por transferência entre lojas no período, já descontadas de qtdCompra. */
+  qtdTransferida?: number;
 }
 const codigo = (l: unknown) => String(pick(l, "codigo", "cod", "cod_produto", "id_produto") ?? "");
 const dataValida = (v: unknown): string => {
@@ -124,4 +126,31 @@ export async function estoquePorEntrada(
     resultado.set(cod, p.qtd - (vendidoDesde.get(p.data)?.get(cod) ?? 0));
   }
   return resultado;
+}
+
+/**
+ * Saídas por transferência entre lojas reduzem a compra do período: a mercadoria
+ * transferida não fica na loja para ser vendida. A compra nunca fica negativa.
+ * Sem valor informado, o valor sai proporcional ao custo médio da compra.
+ */
+export function descontarTransferencias<T extends EstoqueVendaLinha>(linhas: T[], saidas: unknown[]): Array<T & { qtdTransferida?: number }> {
+  const mapa = new Map<string, { qtd: number; valor: number; temValor: boolean }>();
+  for (const l of saidas) {
+    const cod = semZeros(codigo(l));
+    if (!cod) continue;
+    const cur = mapa.get(cod) ?? { qtd: 0, valor: 0, temValor: false };
+    cur.qtd += Math.abs(num(pick(l, "qtd_saida", "qtd_transferida", "qtd_transferencia", "quantidade", "qtd")));
+    const valor = pick(l, "valor_saida", "valor_transferido", "valor_transferencia", "valor_total", "valor");
+    if (valor !== undefined && valor !== null && String(valor).trim() !== "") { cur.valor += Math.abs(num(valor)); cur.temValor = true; }
+    mapa.set(cod, cur);
+  }
+  return linhas.map(l => {
+    const s = mapa.get(semZeros(l.codigo));
+    if (!s || s.qtd <= 0) return l;
+    const qtd = Math.min(s.qtd, l.qtdCompra);
+    const valor = s.temValor ? s.valor : l.qtdCompra > 0 ? l.valorCompra / l.qtdCompra * qtd : 0;
+    const qtdCompra = l.qtdCompra - qtd;
+    return { ...l, qtdCompra, valorCompra: Math.max(0, l.valorCompra - valor), qtdTransferida: s.qtd,
+      progresso: qtdCompra > 0 ? l.qtdVenda / qtdCompra * 100 : 0, estoqueDinamico: qtdCompra - l.qtdVenda };
+  });
 }

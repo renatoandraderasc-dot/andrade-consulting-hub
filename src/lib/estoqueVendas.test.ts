@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { aplicarComprasFiltradas, complementarVendasEstoque, estoquePorEntrada } from "./estoqueVendas";
+import { aplicarComprasFiltradas, complementarVendasEstoque, descontarTransferencias, estoquePorEntrada } from "./estoqueVendas";
 const linha = { codigo: "270410", ultimaCompra: "", qtdCompra: 75, valorCompra: 1150, qtdVenda: 0, valorVenda: 0, progresso: 0, estoqueDinamico: 75 };
 const resposta = (dados: unknown[]) => ({ dados, offline: false, indisponivel: false, erro: null });
 
@@ -71,5 +71,29 @@ describe("estoquePorEntrada (Gestão de Produtos e PIC)", () => {
     const ler = dias({});
     const r = await estoquePorEntrada([{ codigo: "1", data: "2026-12-02", qtd: 12 }, { codigo: "2", data: "", qtd: 5 }, { codigo: "3", data: "2026-12-02", qtd: "" }], "2026-12-01", ler);
     expect(ler).not.toHaveBeenCalled(); expect(r.get("1")).toBe(12); expect(r.has("2")).toBe(false); expect(r.has("3")).toBe(false);
+  });
+});
+
+describe("descontarTransferencias", () => {
+  const base = { ...linha, codigo: "20172", ultimaCompra: "2026-10-20", qtdCompra: 324, valorCompra: 1296 };
+  it("subtrai da compra o que saiu para outra loja", () => {
+    const r = descontarTransferencias([base], [{ codigo: 20172, qtd_saida: 100, valor_saida: 400 }, { codigo: "020172", qtd_saida: 24, valor_saida: 96 }]);
+    expect(r[0].qtdCompra).toBe(200); expect(r[0].valorCompra).toBe(800); expect(r[0].estoqueDinamico).toBe(200); expect(r[0].qtdTransferida).toBe(124);
+  });
+  it("sem valor informado desconta pelo custo médio da compra", () => {
+    const r = descontarTransferencias([base], [{ codigo: 20172, quantidade: 81 }]);
+    expect(r[0].qtdCompra).toBe(243); expect(r[0].valorCompra).toBeCloseTo(972);
+  });
+  it("transferência maior que a compra zera a compra, nunca fica negativa", () => {
+    const r = descontarTransferencias([base], [{ codigo: 20172, qtd_saida: 500, valor_saida: 2000 }]);
+    expect(r[0].qtdCompra).toBe(0); expect(r[0].valorCompra).toBe(0);
+  });
+  it("produto sem transferência não muda", () => {
+    expect(descontarTransferencias([base], [{ codigo: 1, qtd_saida: 5 }])[0]).toBe(base);
+  });
+  it("vendas contam sobre a compra já descontada", async () => {
+    const consultar = vi.fn().mockResolvedValueOnce(resposta([{ codigo: "20172", quantidade: 150, total_vendido: 900 }]));
+    const r = await complementarVendasEstoque(descontarTransferencias([base], [{ codigo: 20172, qtd_saida: 124 }]), "2026-10-01", "2026-12-02", "2026-12-01", consultar);
+    expect(r[0].estoqueDinamico).toBe(50); expect(r[0].progresso).toBe(75);
   });
 });
