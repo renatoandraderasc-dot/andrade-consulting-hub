@@ -8,6 +8,8 @@ interface Props {
   loja: string;
   /** mês por extenso, ex.: outubro/2026 */
   mes: string;
+  /** ex.: Versão Equipe; aparece na capa e no rodapé */
+  versao?: string;
   logo: string;
   logoLoja: string | null;
   rascunho: boolean;
@@ -42,7 +44,7 @@ const Ajustado = ({ children, maximo = 1.25 }: { children: React.ReactNode; maxi
 };
 
 /** Folhas do PDF desenhadas fora da área visível, sempre no tema claro. */
-export const FolhasPdf = ({ loja, mes, logo, logoLoja, rascunho, folhas, onPronto }: Props) => {
+export const FolhasPdf = ({ loja, mes, versao, logo, logoLoja, rascunho, folhas, onPronto }: Props) => {
   const raiz = useRef<HTMLDivElement>(null);
   const total = folhas.length + 1;
   useEffect(() => {
@@ -65,6 +67,7 @@ export const FolhasPdf = ({ loja, mes, logo, logoLoja, rascunho, folhas, onPront
           <div className="space-y-4">
             <h1 className="font-display text-6xl font-bold leading-tight">{loja}</h1>
             <p className="text-3xl text-muted-foreground">Book de Resultados — {mes}</p>
+            {versao && <p className="text-xl text-muted-foreground">{versao}</p>}
             {rascunho && <p className="text-lg font-semibold uppercase tracking-widest text-destructive">Rascunho</p>}
           </div>
         </div>
@@ -102,7 +105,7 @@ export const FolhasPdf = ({ loja, mes, logo, logoLoja, rascunho, folhas, onPront
               </div>
             </main>
             <footer className="flex h-[44px] shrink-0 items-center justify-between border-t px-12 text-xs text-muted-foreground">
-              <span>Book de Resultados · {loja} · {mes}</span>
+              <span>Book de Resultados · {loja} · {mes}{versao ? ` · ${versao}` : ""}</span>
               <span>Página {i + 2} de {total}</span>
             </footer>
           </div>

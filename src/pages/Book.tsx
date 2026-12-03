@@ -22,6 +22,7 @@ import {
   STATUS_BOOK, carregarBook, carregarFechamento, carregarProdutosBook, gerarInsights, marcarEnviado, salvarFechamento, type Fechamento,
 } from "@/lib/bookDados";
 
+import { VERSOES, ehPercentual, fraseSemValor, indice as indicePct, ocultarValores, versaoValida } from "@/lib/bookVersao";
 import { FolhasPdf, type FolhaBook } from "@/components/book/BookPdf";
 import { baixarLogo, nomeArquivoPdf } from "@/lib/bookIdentidade";
 import { baixarArquivo, gerarPdf } from "@/lib/bookPdf";
@@ -46,6 +47,10 @@ const Book = () => {
   const mes = mesValido(mesUrl) ? mesUrl : ultimoMesFechado();
   const depto = params.get("depto") || "";
   const paginaUrl = params.get("p") || "resumo";
+  // Versão Equipe: só percentuais, na tela e no PDF
+  const versao = versaoValida(params.get("versao"));
+  const eq = versao === "equipe";
+  const texto = (t: string) => (eq ? ocultarValores(t) : t);
   const idValido = UUID.test(storeId);
 
   const mudar = (novos: Record<string, string | null>) =>
@@ -183,12 +188,16 @@ const Book = () => {
   const campoInsight = (id: string) => (
     <Insight
       key={`${id}|${mes}`}
-      texto={textos[id] || ""}
-      podeEditar={isGlobalAdmin && !ocupado}
+      texto={texto(textos[id] || "")}
+      podeEditar={isGlobalAdmin && !ocupado && !eq}
       onMudar={(texto) => { setTextos((t) => ({ ...t, [id]: texto })); setAlterado(true); }}
     />
   );
-  const acoesAdmin = isGlobalAdmin && (
+  const acoesAdmin = isGlobalAdmin && (eq ? (
+    <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+      Versão Equipe: os valores ficam ocultos. Para editar os textos ou aprovar, volte para a Versão Proprietário.
+    </p>
+  ) : (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
       <p className="text-sm">
         <span className="font-semibold">{salvo ? STATUS_BOOK[salvo.status] : "Book ainda não gerado"}</span>
@@ -212,7 +221,7 @@ const Book = () => {
         </Button>
       </div>
     </div>
-  );
+  ));
 
   // ---------- páginas ----------
   const montar = (pagina: { id: string; titulo: string }, pdf = false) => {
@@ -227,18 +236,20 @@ const Book = () => {
     const a = indicadoresDoMes(fontes[mes]), b = indicadoresDoMes(fontes[mAnt]), c = indicadoresDoMes(fontes[mAno]);
     titulo = a.faturamento == null
       ? `Resumo de ${nomeMes(mes)}: faturamento ainda não sincronizado`
-      : fraseResultado(INDICADORES[0], mes, a.faturamento, b.faturamento);
+      : (eq ? fraseSemValor : fraseResultado)(INDICADORES[0], mes, a.faturamento, b.faturamento);
     corpo = (
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {INDICADORES.map((i) => {
           const v = a[i.campo];
+          const oculto = eq && !ehPercentual(i.tipo);
           return (
             <button key={i.id} type="button" onClick={() => mudar({ p: i.id })}
               className="rounded-lg border bg-card p-4 text-left hover:border-primary transition-colors">
               <div className="text-xs text-muted-foreground">{i.titulo}</div>
               <div className={`mt-1 tabular-nums ${v == null ? "text-sm text-muted-foreground" : "text-xl font-bold"}`}>
-                {v == null ? "dado ainda não sincronizado" : formatarValor(i.tipo, v)}
+                {v == null ? "dado ainda não sincronizado" : oculto ? comparar(i, v, b[i.campo]).texto : formatarValor(i.tipo, v)}
               </div>
+              {oculto && v != null && <div className="text-xs text-muted-foreground">variação contra o mês anterior</div>}
               <div className="mt-2 space-y-0.5 text-xs">
                 <div className="flex justify-between gap-2"><span className="text-muted-foreground">vs. mês anterior</span>
                   <Semaforo cor={comparar(i, v, b[i.campo]).cor}>{comparar(i, v, b[i.campo]).texto}</Semaforo></div>
@@ -254,21 +265,27 @@ const Book = () => {
     const chave = deptoAtivo?.chave;
     const v = (m: string) => indicadoresDoMes(fontes[m], chave)[def.campo];
     const atual = v(mes), ant = v(mAnt), ano = v(mAno);
-    titulo = fraseResultado(def, mes, atual, ant) + (deptoAtivo ? ` — ${deptoAtivo.nome}` : "");
+    const oculto = eq && !ehPercentual(def.tipo);
+    // Versão Equipe: cada período aparece em relação ao mês atual (100%)
+    const escrever = (x: number) => (oculto ? pct(indicePct(x, atual) ?? 0) : formatarValor(def.tipo, x));
+    titulo = (eq ? fraseSemValor : fraseResultado)(def, mes, atual, ant) + (deptoAtivo ? ` — ${deptoAtivo.nome}` : "");
     insightId = deptoAtivo ? `${def.id}@${deptoAtivo.chave}` : def.id;
     const ref = (rotulo: string, base: number | null) => {
       const c = comparar(def, atual, base);
       return {
-        rotulo, valor: base, texto: base == null ? "sem histórico" : formatarValor(def.tipo, base),
+        rotulo, valor: base, texto: base == null ? "sem histórico" : escrever(base),
         extra: <span className="text-muted-foreground">Mês atual contra este: <Semaforo cor={c.cor}>{c.texto}</Semaforo></span>,
       };
     };
     corpo = atual == null ? <Aviso /> : (
-      <Barras barras={[
-        ref(`Ano anterior · ${nomeMes(mAno)}`, ano),
-        ref(`Mês anterior · ${nomeMes(mAnt)}`, ant),
-        { rotulo: `Mês atual · ${nomeMes(mes)}`, valor: atual, texto: formatarValor(def.tipo, atual), destaque: true },
-      ]} />
+      <div className="space-y-3">
+        <Barras barras={[
+          ref(`Ano anterior · ${nomeMes(mAno)}`, ano),
+          ref(`Mês anterior · ${nomeMes(mAnt)}`, ant),
+          { rotulo: `Mês atual · ${nomeMes(mes)}`, valor: atual, texto: escrever(atual), destaque: true },
+        ]} />
+        {oculto && <p className="text-xs text-muted-foreground">Versão Equipe: cada período aparece em relação ao mês atual, que vale 100%.</p>}
+      </div>
     );
   } else if (pagina.id === "pic") {
     const linhas = picPorDepartamento(dados.data?.metasPic ?? [], fontes[mes], dados.data?.mapaSecoes ?? {});
@@ -283,7 +300,7 @@ const Book = () => {
         barras={linhas.map((l) => ({
           rotulo: l.departamento, valor: l.pct, destaque: true, cor: COR[l.cor],
           texto: l.pct == null ? "dado ainda não sincronizado" : pct(l.pct),
-          extra: <span className="text-muted-foreground">
+          extra: eq ? undefined : <span className="text-muted-foreground">
             {l.realizado == null ? "Realizado não sincronizado" : moeda(l.realizado)} de {moeda(l.meta)} de meta
           </span>,
         }))}
@@ -292,12 +309,14 @@ const Book = () => {
   } else if (pagina.id === "departamentos") {
     const linhas = acumuladoPorDepartamento(fontes, mes);
     const inicioAno = `${mes.slice(0, 4)}-01`;
+    const totalAcumulado = linhas.reduce((s, l) => s + l.acumulado, 0);
+    const valorAcumulado = (v: number) => (eq ? pct(indicePct(v, totalAcumulado) ?? 0) : moeda(v));
     titulo = linhas.length === 0
       ? "Departamentos no acumulado: dado ainda não sincronizado"
-      : `${linhas[0].nome} lidera o acumulado de ${nomeMes(inicioAno)} a ${nomeMes(mes)}, com ${moeda(linhas[0].acumulado)}`;
+      : `${linhas[0].nome} lidera o acumulado de ${nomeMes(inicioAno)} a ${nomeMes(mes)}, com ${valorAcumulado(linhas[0].acumulado)}${eq ? " do total da loja" : ""}`;
     corpo = linhas.length === 0 ? <Aviso /> : (
       <Barras barras={linhas.map((l) => ({
-        rotulo: l.nome, valor: l.acumulado, texto: moeda(l.acumulado), destaque: true,
+        rotulo: l.nome, valor: l.acumulado, texto: valorAcumulado(l.acumulado), destaque: true,
         extra: (
           <span className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
             <span>Ano vs. ano anterior: <Variacao v={l.varAno} /></span>
@@ -328,10 +347,10 @@ const Book = () => {
       // no PDF, mês sem dado nos dois anos não ocupa espaço da folha
       if (pdf && a == null && b == null) return [];
       return [
-        { rotulo: nomeMesCurto(`${ano - 1}-${p2(i)}`), valor: a, texto: a == null ? "sem histórico" : moeda(a) },
+        { rotulo: nomeMesCurto(`${ano - 1}-${p2(i)}`), valor: a, texto: a == null ? "sem histórico" : eq ? "100%" : moeda(a) },
         {
           rotulo: nomeMesCurto(`${ano}-${p2(i)}`), valor: b, destaque: true,
-          texto: b == null ? "não sincronizado" : moeda(b),
+          texto: b == null ? "não sincronizado" : !eq ? moeda(b) : a ? pct(indicePct(b, a) ?? 0) : "sem histórico",
           extra: <span className="text-muted-foreground">Contra o ano anterior: <Variacao v={a != null && b != null ? ((b - a) / a) * 100 : null} /></span>,
         },
       ];
@@ -347,7 +366,9 @@ const Book = () => {
                 <li key={c.categoria} className="flex justify-between gap-3">
                   <span className="truncate">{c.categoria}</span>
                   <span className="tabular-nums whitespace-nowrap" style={{ color: COR[c.diferenca > 0 ? "verde" : "vermelho"] }}>
-                    {c.diferenca > 0 ? "+" : "−"}{moeda(Math.abs(c.diferenca))}
+                    {eq
+                      ? c.anterior > 0 ? pctSinal((c.diferenca / c.anterior) * 100) : "nova no mês"
+                      : `${c.diferenca > 0 ? "+" : "−"}${moeda(Math.abs(c.diferenca))}`}
                   </span>
                 </li>
               ))}
@@ -367,7 +388,7 @@ const Book = () => {
             <div className="mt-1 text-xl font-bold tabular-nums">
               {atual.comprasVendasPct == null ? <span className="text-sm font-normal text-muted-foreground">dado ainda não sincronizado</span> : pct(atual.comprasVendasPct)}
             </div>
-            {atual.compras != null && atual.faturamento != null && (
+            {!eq && atual.compras != null && atual.faturamento != null && (
               <div className="text-xs text-muted-foreground">{moeda(atual.compras)} de compras para {moeda(atual.faturamento)} de vendas</div>
             )}
           </div>
@@ -375,6 +396,7 @@ const Book = () => {
         <div>
           <h3 className="text-sm font-semibold mb-3">Evolução mês a mês: {ano} contra {ano - 1}</h3>
           <Barras barras={evolucao} />
+          {eq && <p className="mt-2 text-xs text-muted-foreground">Versão Equipe: cada mês de {ano} aparece em relação ao mesmo mês de {ano - 1}, que vale 100%.</p>}
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           {listaCat("Categorias que mais cresceram contra o mês anterior", cats.cresceram)}
@@ -392,7 +414,8 @@ const Book = () => {
       const itens = produtosQueDeixaramDeVender(p.anterior, p.atual);
       const limite = pdf ? 14 : 200;
       const perdida = itens.reduce((s, i) => s + i.vendaPerdida, 0);
-      titulo = `${itens.length.toLocaleString("pt-BR")} produtos deixaram de vender em ${nomeMes(mes)}, com ${moeda(perdida)} de venda perdida estimada`;
+      titulo = `${itens.length.toLocaleString("pt-BR")} produtos deixaram de vender em ${nomeMes(mes)}`
+        + (eq ? "" : `, com ${moeda(perdida)} de venda perdida estimada`);
       corpo = (
         <div className="space-y-2">
           <div className="overflow-x-auto rounded-lg border">
@@ -401,10 +424,14 @@ const Book = () => {
                 <TableRow>
                   <TableHead>Produto</TableHead>
                   <TableHead>Departamento</TableHead>
-                  <TableHead className="text-right">Venda em {nomeMesCurto(mAnt)}</TableHead>
-                  <TableHead className="text-right">Venda em {nomeMesCurto(mes)}</TableHead>
-                  <TableHead className="text-right">Estoque</TableHead>
-                  <TableHead className="text-right">Venda perdida estimada</TableHead>
+                  {eq ? <TableHead className="text-right">Queda contra {nomeMesCurto(mAnt)}</TableHead> : (
+                    <>
+                      <TableHead className="text-right">Venda em {nomeMesCurto(mAnt)}</TableHead>
+                      <TableHead className="text-right">Venda em {nomeMesCurto(mes)}</TableHead>
+                      <TableHead className="text-right">Estoque</TableHead>
+                      <TableHead className="text-right">Venda perdida estimada</TableHead>
+                    </>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -415,19 +442,28 @@ const Book = () => {
                       <div className="text-xs text-muted-foreground">Cód. {i.codigo}{i.ean ? ` · EAN ${i.ean}` : ""}</div>
                     </TableCell>
                     <TableCell>{i.departamento || "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{moeda(i.vendaAnterior)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{moeda(i.vendaAtual)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {i.estoque == null ? <span className="text-muted-foreground">sem dado</span> : i.estoque.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">{moeda(i.vendaPerdida)}</TableCell>
+                    {eq ? (
+                      <TableCell className="text-right tabular-nums font-medium">{pctSinal(-(i.vendaPerdida / i.vendaAnterior) * 100)}</TableCell>
+                    ) : (
+                      <>
+                        <TableCell className="text-right tabular-nums">{moeda(i.vendaAnterior)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{moeda(i.vendaAtual)}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {i.estoque == null ? <span className="text-muted-foreground">sem dado</span> : i.estoque.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums font-medium">{moeda(i.vendaPerdida)}</TableCell>
+                      </>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
           {itens.length > limite && <p className="text-xs text-muted-foreground">Mostrando os {limite} itens com maior venda perdida, de {itens.length.toLocaleString("pt-BR")}.</p>}
-          <p className="text-xs text-muted-foreground">Venda perdida estimada = venda do mês anterior menos a venda do mês atual.</p>
+          <p className="text-xs text-muted-foreground">
+            {eq ? "Queda = quanto a venda do produto caiu contra o mês anterior; −100% é produto que parou de vender."
+              : "Venda perdida estimada = venda do mês anterior menos a venda do mês atual."}
+          </p>
         </div>
       );
     }
@@ -444,7 +480,7 @@ const Book = () => {
       <div className="space-y-2">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-primary">Plano de ação</h3>
         <p className="whitespace-pre-wrap text-lg leading-relaxed">
-          {plano.trim() || <span className="text-muted-foreground">Sem plano de ação registrado.</span>}
+          {texto(plano).trim() || <span className="text-muted-foreground">Sem plano de ação registrado.</span>}
         </p>
       </div>
     ) : (
@@ -455,12 +491,12 @@ const Book = () => {
             : escritos.map((e) => (
               <div key={e.k} className="rounded-lg border p-3">
                 <div className="text-xs font-semibold text-muted-foreground">{e.titulo}</div>
-                <p className="mt-1 whitespace-pre-wrap text-sm">{e.t}</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm">{texto(e.t)}</p>
               </div>
             ))}
         </div>
         <Insight
-          titulo="Plano de ação" linhas={10} texto={plano} podeEditar={isGlobalAdmin && !ocupado}
+          titulo="Plano de ação" linhas={10} texto={texto(plano)} podeEditar={isGlobalAdmin && !ocupado && !eq}
           onMudar={(t) => { setPlano(t); setAlterado(true); }}
         />
       </div>
@@ -477,12 +513,14 @@ const Book = () => {
   const podeBaixar = isGlobalAdmin || publicado;
   const nomeLoja = loja.data?.name ?? "";
   const totalFolhas = paginas.length + 1;
+  const arquivoPdf = eq ? nomeArquivoPdf(nomeLoja, mes).replace(/\.pdf$/, "-equipe.pdf") : nomeArquivoPdf(nomeLoja, mes);
+  const rotuloVersao = eq ? "Versão Equipe" : "Versão Proprietário";
   const folhasPdf: FolhaBook[] = pdf?.fase === "preparando" && pdf.logo
     ? paginas.map((p) => {
         const m = montar(p, true);
         return {
           id: p.id, titulo: m.titulo, corpo: m.corpo, rotulo: p.titulo,
-          insight: m.insightId ? (textos[m.insightId] || "").trim() : null,
+          insight: m.insightId ? texto(textos[m.insightId] || "").trim() : null,
         };
       })
     : [];
@@ -505,6 +543,15 @@ const Book = () => {
                 <Download className="h-4 w-4" /> Baixar PDF
               </Button>
             )}
+            <label className="text-sm space-y-1">
+              <span className="block text-muted-foreground">Versão</span>
+              <Select value={versao} onValueChange={(v) => mudar({ versao: v === "equipe" ? "equipe" : null })}>
+                <SelectTrigger className="w-56" aria-label="Versão do book"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {VERSOES.map((v) => <SelectItem key={v.value} value={v.value}>{v.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
             <label className="text-sm space-y-1">
               <span className="block text-muted-foreground">Mês</span>
               <Input type="month" value={mes} className="w-44"
@@ -556,7 +603,7 @@ const Book = () => {
             <section className="rounded-lg border bg-card p-4 md:p-6 space-y-6 min-w-0">
               <header className="space-y-1">
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-                  <span>{loja.data?.name} · {nomeMes(mes)}{ehIndicador ? ` · ${deptoAtivo ? deptoAtivo.nome : "Loja toda"}` : ""}</span>
+                  <span>{loja.data?.name} · {nomeMes(mes)} · {rotuloVersao}{ehIndicador ? ` · ${deptoAtivo ? deptoAtivo.nome : "Loja toda"}` : ""}</span>
                   <span>Página {indice + 1} de {paginas.length} · {pagina.titulo}</span>
                 </div>
                 <h2 className="text-xl md:text-2xl font-bold leading-snug">{titulo}</h2>
@@ -582,7 +629,7 @@ const Book = () => {
 
       {pdf?.fase === "preparando" && pdf.logo && (
         <FolhasPdf
-          loja={nomeLoja} mes={nomeMes(mes)} logo={pdf.logo} logoLoja={pdf.logoLoja ?? null}
+          loja={nomeLoja} mes={nomeMes(mes)} versao={rotuloVersao} logo={pdf.logo} logoLoja={pdf.logoLoja ?? null}
           rascunho={!publicado || alterado} folhas={folhasPdf} onPronto={montarArquivo}
         />
       )}
@@ -590,7 +637,7 @@ const Book = () => {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>PDF do book</DialogTitle>
-            <DialogDescription>{nomeLoja} · {nomeMes(mes)}</DialogDescription>
+            <DialogDescription>{nomeLoja} · {nomeMes(mes)} · {rotuloVersao}</DialogDescription>
           </DialogHeader>
           {pdf?.fase === "preparando" && (
             <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
@@ -601,7 +648,7 @@ const Book = () => {
           {pdf?.fase === "pronto" && (
             <>
               <p className="text-sm">
-                O arquivo <span className="font-medium break-all">{nomeArquivoPdf(nomeLoja, mes)}</span> está pronto, com {totalFolhas} páginas.
+                O arquivo <span className="font-medium break-all">{arquivoPdf}</span> está pronto, com {totalFolhas} páginas.
                 {isGlobalAdmin && !publicado && " Este book ainda é rascunho; as páginas saem marcadas como rascunho."}
               </p>
               {isGlobalAdmin && salvo?.status === "enviado" && salvo.enviado_em && (
@@ -615,7 +662,7 @@ const Book = () => {
                     {enviar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Marcar como enviado
                   </Button>
                 )}
-                <Button onClick={() => { baixarArquivo(pdf.blob, nomeArquivoPdf(nomeLoja, mes)); setPdf({ ...pdf, baixado: true }); }}>
+                <Button onClick={() => { baixarArquivo(pdf.blob, arquivoPdf); setPdf({ ...pdf, baixado: true }); }}>
                   <Download className="h-4 w-4" /> Salvar arquivo
                 </Button>
               </DialogFooter>
