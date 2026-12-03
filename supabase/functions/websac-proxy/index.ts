@@ -69,7 +69,12 @@ Deno.serve(async (req) => {
       const { data: rel } = await supabase.from("websac_relatorios")
         .select("sql").eq("nome", relatorio).single();
       if (!rel) return json({ erro: `relatorio "${relatorio}" nao cadastrado` }, 404);
-      consulta = montarSql(rel.sql, { loja: cfg.codigo_loja, ...(params ?? {}) });
+      // The store's registered code always wins: screens that cannot read the
+      // connection settings send loja empty, which broke the query in WebSac.
+      const p = { ...(params ?? {}) } as Record<string, unknown>;
+      const lojaCfg = cfg.codigo_loja === null || cfg.codigo_loja === undefined ? "" : String(cfg.codigo_loja).trim();
+      if (lojaCfg || String(p.loja ?? "").trim() === "") p.loja = lojaCfg || null;
+      consulta = montarSql(rel.sql, p);
     } else {
       return json({ erro: "informe relatorio ou sql" }, 400);
     }
