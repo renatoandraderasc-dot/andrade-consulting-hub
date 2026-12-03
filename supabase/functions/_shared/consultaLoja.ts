@@ -101,7 +101,7 @@ export async function consultarRelatorioLoja(opts: {
     for (const [k, v] of Object.entries(params ?? {})) {
       if (v !== undefined && v !== null) q.set(k, String(v));
     }
-    if (!q.has("loja") && cfg.codigo_loja != null) q.set("loja", String(cfg.codigo_loja));
+    if (!q.get("loja")?.trim() && cfg.codigo_loja != null) q.set("loja", String(cfg.codigo_loja)); // empty = not sent
     q.set("chave", cfg.api_key);
     // Nomes equivalentes na ponte DIRECTOR (algumas pontes publicam nomes diferentes)
     const ALIAS_DIRECTOR: Record<string, string[]> = {
@@ -165,7 +165,7 @@ export async function consultarRelatorioLoja(opts: {
   // ORACLE exige o codigo da loja em todos os relatorios (bind :loja).
   // Nos demais conectores (VR) o parametro e enviado quando a loja tem codigo
   // cadastrado — conectores que nao filtram por loja simplesmente o ignoram.
-  if (!qs.has("loja") && cfg.codigo_loja != null) {
+  if (!qs.get("loja")?.trim() && cfg.codigo_loja != null) { // empty = not sent
     qs.set("loja", String(cfg.codigo_loja));
   }
 
