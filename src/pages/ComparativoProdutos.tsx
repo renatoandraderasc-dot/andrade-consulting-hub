@@ -16,6 +16,7 @@ import { mercadologicoNivel1, mercadologicoNivel2, mercadologicoNivel3 } from "@
 import { chaveDept } from "@/lib/departamentosPermitidos";
 import { lerPeriodoCache, gravarPeriodoCache } from "@/lib/relatorioCache";
 import { salvarWorkbook } from "@/lib/exportBranding";
+import { carregarBaseCatalogo } from "@/lib/catalogoProdutos";
 import {
   agregar, casaProduto, limitesMes, margemPct, mesesEntre, precoMedio, situacao, somarMeses, variacaoPct,
   type LinhaComparativo, type Metricas, type Nivel, type ProdutoMes, type Situacao,
@@ -71,7 +72,7 @@ const mesAtual = () => {
 interface Compacto { c: string; d: string; b: string; n1: string; n2: string; n3: string; q: number; v: number; k: number }
 
 type Metrica = "venda" | "volume" | "custo" | "lucro" | "margem" | "cupons" | "mix" | "preco";
-type SortKey = "rotulo" | `${"a" | "b" | "var" | "dif"}_${Metrica}`;
+type SortKey = "rotulo" | "estoque" | `${"a" | "b" | "var" | "dif"}_${Metrica}`;
 
 const SITUACOES: { key: Situacao; label: string }[] = [
   { key: "cresceu", label: "Cresceu" }, { key: "caiu", label: "Caiu" },
@@ -111,6 +112,9 @@ export default function ComparativoProdutos() {
   const [progresso, setProgresso] = useState("");
   const [avisos, setAvisos] = useState<string[]>([]);
   const cargaAtual = useRef(0);
+  // Estoque atual da loja, lido só quando a tela chega ao nível de produto.
+  const [estoque, setEstoque] = useState<{ loja: string; mapa: Map<string, number> } | null>(null);
+  const estoquePedido = useRef("");
 
   const [nivel, setNivel] = useState<Nivel>("departamento");
   const [fDep, setFDep] = useState(TODOS);
@@ -279,6 +283,19 @@ export default function ComparativoProdutos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId, aDe, aAte, bDe, bAte]);
 
+  useEffect(() => {
+    if (nivel !== "produto" || !mesesCarregados || !storeId || estoquePedido.current === storeId) return;
+    const loja = storeId;
+    estoquePedido.current = loja;
+    carregarBaseCatalogo(loja).then((itens) => {
+      const mapa = new Map<string, number>();
+      for (const p of itens) { const k = chave(p.codigo); if (k && p.estoque !== null && p.estoque !== undefined) mapa.set(k, p.estoque); }
+      if (estoquePedido.current === loja) setEstoque({ loja, mapa });
+    }).catch(() => { if (estoquePedido.current === loja) setEstoque({ loja, mapa: new Map() }); });
+  }, [nivel, mesesCarregados, storeId]);
+  const estoqueDe = (l: LinhaComparativo): number | null | undefined =>
+    estoque?.loja !== storeId ? undefined : estoque.mapa.get(chave(l.codigo)) ?? null;
+
   // ---------- Filtros ----------
   const permitidas = useMemo(() => (produtos || []).filter((p) => permiteDept(p.departamento)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -335,6 +352,7 @@ export default function ComparativoProdutos() {
 
   const valor = (l: LinhaComparativo, k: SortKey): number | string => {
     if (k === "rotulo") return l.rotulo;
+    if (k === "estoque") return estoqueDe(l) ?? Number.MIN_SAFE_INTEGER;
     const [lado, met] = k.split("_") as ["a" | "b" | "var" | "dif", Metrica];
     const v = (m: Metricas, s: Set<string>): number =>
       met === "margem" ? margemPct(m) : met === "preco" ? precoMedio(m)
@@ -351,7 +369,7 @@ export default function ComparativoProdutos() {
     const cmp = typeof va === "number" ? (va as number) - (vb as number) : String(va).localeCompare(String(vb), "pt-BR");
     return sort.dir === "asc" ? cmp : -cmp;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [linhas, sort, cupons]);
+  }), [linhas, sort, cupons, estoque]);
 
   useEffect(() => { setPage(1); }, [nivel, fDep, fGrupo, fSub, busca, fSit, fAbc, vendaMin, sort]);
   const totalPages = Math.max(1, Math.ceil(ordenadas.length / PAGE_SIZE));
@@ -399,6 +417,7 @@ export default function ComparativoProdutos() {
       if (nivel !== "departamento") r["Departamento"] = l.departamento;
       if (nivel === "subgrupo" || nivel === "produto") r["Grupo"] = l.grupo;
       if (nivel === "produto") r["Subgrupo"] = l.subgrupo;
+      if (nivel === "produto") r["Estoque atual"] = estoqueDe(l) ?? "";
       r[`Faturamento ${rotA}`] = +l.a.venda.toFixed(2);
       r[`Faturamento ${rotB}`] = +l.b.venda.toFixed(2);
       r["Var. faturamento (%)"] = +(variacaoPct(l.a.venda, l.b.venda) ?? 0).toFixed(2);
@@ -664,6 +683,11 @@ export default function ComparativoProdutos() {
                     <th rowSpan={2} className="sticky left-0 z-10 bg-muted px-3 py-1.5 text-left font-medium cursor-pointer min-w-[220px]" onClick={() => ordenar("rotulo")}>
                       <span className="inline-flex items-center gap-1">{NIVEL_LABEL[nivel]}{seta("rotulo")}</span>
                     </th>
+                    {nivel === "produto" && (
+                      <th rowSpan={2} className="border-l border-border px-2 py-1.5 text-right font-semibold text-foreground whitespace-nowrap cursor-pointer select-none" onClick={() => ordenar("estoque")}>
+                        <span className="inline-flex items-center gap-1">Estoque atual{seta("estoque")}</span>
+                      </th>
+                    )}
                     {grupoMetricas.map((g) => (
                       <th key={g.met} colSpan={3} className="border-l border-border px-2 py-1.5 text-center font-semibold text-foreground">{g.titulo}</th>
                     ))}
@@ -696,6 +720,11 @@ export default function ComparativoProdutos() {
                             {podeDescer && <ChevronRight className="w-3.5 h-3.5 text-muted-foreground ml-auto shrink-0" />}
                           </div>
                         </td>
+                        {nivel === "produto" && (() => { const e = estoqueDe(l); return (
+                          <td className={`border-l border-border px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold ${e !== null && e !== undefined && e <= 0 ? "text-destructive" : "text-foreground"}`}>
+                            {e === undefined ? "…" : e === null ? "—" : fmtQtd(e)}
+                          </td>
+                        ); })()}
                         {celulas(l)}
                       </tr>
                     );
