@@ -1,1 +1,2 @@
 - Adapt LOJA_FECHADA to a non-working FERIADO only at the supplied engine boundary; retain the distinct stored status for editing, locked cells and exports, keeping the supplied engine unchanged.
+- Shift bulk actions resolve selected IDs against the current store through selecaoTurnos before existing RLS-protected writes, preventing stale selections from targeting another store.
