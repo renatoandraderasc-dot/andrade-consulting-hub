@@ -56,6 +56,7 @@ const EncarteSugestao = () => {
   const [programadaEm, setProgramadaEm] = useState<string | null>(null);
   const [diagnostico, setDiagnostico] = useState<DiagnosticoEncarte | null>(null);
   const [categorias, setCategorias] = useState<CategoriaRow[]>([]);
+  const [podeEditar, setPodeEditar] = useState(false);
 
   // lojas do usuário
   useEffect(() => {
@@ -104,6 +105,17 @@ const EncarteSugestao = () => {
       setCategorias((data as CategoriaRow[]) ?? []),
     );
   }, []);
+
+  // quem gera e edita o encarte desta loja: a mesma regra que o banco aplica
+  useEffect(() => {
+    setPodeEditar(false);
+    if (!storeId || !user) return;
+    let ativo = true;
+    supabase.rpc("encarte_pode_editar", { _store_id: storeId }).then(({ data }) => {
+      if (ativo) setPodeEditar(data === true);
+    });
+    return () => { ativo = false; };
+  }, [storeId, user]);
 
   // sistema da loja
   useEffect(() => {
@@ -354,6 +366,7 @@ const EncarteSugestao = () => {
               lojaVr={lojaVr}
               diagnostico={diagnostico}
               isAdmin={isAdmin}
+              podeEditar={podeEditar}
               onGerar={gerar}
               podeProgramar={sistema === "VR"}
               programadaEm={programadaEm}

@@ -5982,6 +5982,7 @@ export type Database = {
           total_meta: number
         }[]
       }
+      encarte_pode_editar: { Args: { _store_id: string }; Returns: boolean }
       escala_pode_gerir: { Args: { p_store: string }; Returns: boolean }
       escala_salvar_geracao: {
         Args: {

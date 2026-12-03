@@ -1,0 +1,1 @@
+- Encarte generation, editing, saving and approval are gated by encarte_pode_editar(store_id) in RLS, in sugerir-encarte (called with the caller's token) and on the screen, so the three never disagree; models, calendar, rules and VR promotion scheduling stay admin/supervisor.

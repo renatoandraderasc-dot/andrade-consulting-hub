@@ -48,7 +48,10 @@ interface Props {
   aviso: string | null;
   status: string;
   lojaVr: boolean;
+  /** admin ou supervisor: único perfil que programa a promoção no sistema da loja */
   isAdmin: boolean;
+  /** pode gerar, editar, salvar e aprovar o encarte desta loja (encarte_pode_editar) */
+  podeEditar: boolean;
   diagnostico?: DiagnosticoEncarte | null;
   onGerar: (manterTravados: boolean) => void;
   onSalvar: () => void;
@@ -211,7 +214,7 @@ const MontagemTab = (p: Props) => {
                   >
                     <td className="py-1.5 pr-2 text-muted-foreground">{idx + 1}</td>
                     <td className="py-1.5 pr-2">
-                      {p.isAdmin ? (
+                      {p.podeEditar ? (
                         <Select
                           value={String(i.tipo_faixa)}
                           onValueChange={(v) => atualizar(i.face, i.posicao, { tipo_faixa: v })}
@@ -235,7 +238,7 @@ const MontagemTab = (p: Props) => {
                       )}
                     </td>
                     <td className="py-1.5 pr-2">
-                      {p.isAdmin ? (
+                      {p.podeEditar ? (
                         <Select
                           value={i.departamento ?? ""}
                           onValueChange={(v) => atualizar(i.face, i.posicao, { departamento: v })}
@@ -414,7 +417,7 @@ const MontagemTab = (p: Props) => {
                         type="number"
                         step="0.01"
                         className="h-8 w-24 text-right ml-auto"
-                        disabled={!i.codigo || !p.isAdmin}
+                        disabled={!i.codigo || !p.podeEditar}
                         value={i.preco_oferta ?? ""}
                         onChange={(e) =>
                           p.setItens((prev) =>
@@ -447,7 +450,7 @@ const MontagemTab = (p: Props) => {
                           <TooltipTrigger asChild>
                             <Button
                               size="icon" variant="ghost" className="h-7 w-7"
-                              disabled={!p.isAdmin}
+                              disabled={!p.podeEditar}
                               onClick={() => setTroca({ face: i.face, posicao: i.posicao })}
                             >
                               <Repeat className="w-4 h-4" />
@@ -459,7 +462,7 @@ const MontagemTab = (p: Props) => {
                           <TooltipTrigger asChild>
                             <Button
                               size="icon" variant="ghost" className="h-7 w-7"
-                              disabled={!p.isAdmin}
+                              disabled={!p.podeEditar}
                               onClick={() => atualizar(i.face, i.posicao, { travado: !i.travado })}
                             >
                               {i.travado ? <Lock className="w-4 h-4 text-primary" /> : <Unlock className="w-4 h-4" />}
@@ -471,7 +474,7 @@ const MontagemTab = (p: Props) => {
                           <TooltipTrigger asChild>
                             <Button
                               size="icon" variant="ghost" className="h-7 w-7"
-                              disabled={!p.isAdmin}
+                              disabled={!p.podeEditar}
                               onClick={() => excluir(i.face, i.posicao)}
                             >
                               <Trash2 className="w-4 h-4" />
@@ -486,7 +489,7 @@ const MontagemTab = (p: Props) => {
             </tbody>
           </table>
         </div>
-        {p.isAdmin && !p.loading && linhas.length > 0 && (
+        {p.podeEditar && !p.loading && linhas.length > 0 && (
           <Button size="sm" variant="outline" onClick={() => adicionar(face)}>
             <Plus className="w-4 h-4 mr-2" /> Adicionar produto {face === "capa" ? "na capa" : "no verso"}
           </Button>
@@ -579,7 +582,7 @@ const MontagemTab = (p: Props) => {
               <span>
                 <Button
                   onClick={() => p.onGerar(false)}
-                  disabled={!p.isAdmin || !p.storeId || !p.modeloId || p.loading || !p.lojaVr}
+                  disabled={!p.podeEditar || !p.storeId || !p.modeloId || p.loading || !p.lojaVr}
                 >
                   <Sparkles className="w-4 h-4 mr-2" /> Gerar sugestão
                 </Button>
@@ -590,11 +593,11 @@ const MontagemTab = (p: Props) => {
           <Button
             variant="outline"
             onClick={() => p.onGerar(true)}
-            disabled={!p.isAdmin || p.loading || !p.lojaVr || p.itens.length === 0}
+            disabled={!p.podeEditar || p.loading || !p.lojaVr || p.itens.length === 0}
           >
             <RefreshCw className="w-4 h-4 mr-2" /> Regerar não travados
           </Button>
-          <Button variant="outline" onClick={p.onSalvar} disabled={!p.isAdmin || p.salvando || !p.itens.length}>
+          <Button variant="outline" onClick={p.onSalvar} disabled={!p.podeEditar || p.salvando || !p.itens.length}>
             <Save className="w-4 h-4 mr-2" /> Salvar rascunho
           </Button>
           <Tooltip>
@@ -603,7 +606,7 @@ const MontagemTab = (p: Props) => {
                 <Button
                   variant="default"
                   onClick={p.onAprovar}
-                  disabled={!p.isAdmin || p.salvando || !p.itens.length || alertasPendentes || p.status === "aprovado"}
+                  disabled={!p.podeEditar || p.salvando || !p.itens.length || alertasPendentes || p.status === "aprovado"}
                 >
                   <Check className="w-4 h-4 mr-2" />
                   {p.status === "aprovado" ? "Encarte aprovado" : "Aprovar encarte"}

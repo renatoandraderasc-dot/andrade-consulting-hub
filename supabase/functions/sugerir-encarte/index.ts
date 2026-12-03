@@ -91,9 +91,12 @@ Deno.serve(async (req) => {
 
     const service = createClient(supabaseUrl, serviceKey);
 
-    const { data: roleRows } = await service
-      .from("user_roles").select("role").eq("user_id", userId).eq("role", "admin");
-    if ((roleRows?.length ?? 0) === 0) return json({ erro: "somente administradores podem gerar sugestoes" }, 403);
+    // Mesma regra das politicas de encarte_gerado/encarte_item, avaliada com o
+    // login de quem chamou: admin, supervisor da loja ou modulo liberado na loja.
+    const { data: podeEditar, error: permErr } = await authClient.rpc("encarte_pode_editar", { _store_id: store_id });
+    if (permErr || podeEditar !== true) {
+      return json({ erro: "seu acesso nao permite gerar o encarte desta loja" }, 403);
+    }
 
     // ---------- configuracoes ----------
     const [cfgLoja, cal, slotsRes, catsRes, mapRes, vrCfg] = await Promise.all([
