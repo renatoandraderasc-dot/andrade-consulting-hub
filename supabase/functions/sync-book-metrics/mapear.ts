@@ -34,11 +34,16 @@ const LOJA_TODA = new Set(["", "LOJA", "LOJA TODA", "TOTAL", "GERAL", "TODOS", "
 export interface KpiMes {
   store_id: string; mes: string; departamento: string;
   cupons: number | null; mix_itens: number | null; volume: number | null;
-  ruptura_pct: number | null; compras: number | null; atualizado_em: string;
+  ruptura_pct: number | null; itens_ativos: number | null; itens_sem_estoque: number | null;
+  compras: number | null; atualizado_em: string;
 }
 
-/** Uma linha por departamento; departamento vazio (ou LOJA/TOTAL) é a loja toda. */
-export function mapearKpis(dados: Linha[], storeId: string, mes: string, agora: string): KpiMes[] {
+/**
+ * Uma linha por departamento; departamento vazio (ou LOJA/TOTAL) é a loja toda.
+ * comEstoque=false (mês anterior ao último fechado): ruptura e contagem de itens ficam nulas,
+ * porque a consulta devolve o estoque de hoje e não o daquele mês.
+ */
+export function mapearKpis(dados: Linha[], storeId: string, mes: string, agora: string, comEstoque = true): KpiMes[] {
   const porDepto = new Map<string, KpiMes>();
   for (const bruto of dados || []) {
     const l = padronizar(bruto);
@@ -49,11 +54,15 @@ export function mapearKpis(dados: Linha[], storeId: string, mes: string, agora: 
       cupons: inteiro(ler(l, ["cupons", "numero_cupons", "qtd_cupons", "qtde_cupons"])),
       mix_itens: inteiro(ler(l, ["mix_itens", "mix", "itens_vendidos"])),
       volume: num(ler(l, ["volume", "quantidade", "qtd_vendida", "qtde_venda", "qtd"])),
-      ruptura_pct: num(ler(l, ["ruptura_pct", "ruptura", "pct_ruptura"])),
+      ruptura_pct: comEstoque ? num(ler(l, ["ruptura_pct", "ruptura", "pct_ruptura"])) : null,
+      itens_ativos: comEstoque ? inteiro(ler(l, ["itens_ativos", "produtos_ativos", "qtd_itens_ativos"])) : null,
+      itens_sem_estoque: comEstoque
+        ? inteiro(ler(l, ["itens_sem_estoque", "produtos_sem_estoque", "itens_em_ruptura", "qtd_itens_sem_estoque"])) : null,
       compras: num(ler(l, ["compras", "compra", "total_compra", "total_compras", "valor_compra"])),
       atualizado_em: agora,
     };
-    const temValor = [r.cupons, r.mix_itens, r.volume, r.ruptura_pct, r.compras].some((v) => v != null);
+    const temValor = [r.cupons, r.mix_itens, r.volume, r.ruptura_pct, r.itens_ativos, r.itens_sem_estoque, r.compras]
+      .some((v) => v != null);
     if (temValor && !porDepto.has(departamento)) porDepto.set(departamento, r);
   }
   return [...porDepto.values()];
@@ -65,8 +74,8 @@ export interface ProdutoMes {
   estoque_fim_mes: number | null; atualizado_em: string;
 }
 
-/** Uma linha por código de produto; linhas sem código são ignoradas. */
-export function mapearProdutos(dados: Linha[], storeId: string, mes: string, agora: string): ProdutoMes[] {
+/** Uma linha por código de produto; linhas sem código são ignoradas. comEstoque=false grava o estoque nulo. */
+export function mapearProdutos(dados: Linha[], storeId: string, mes: string, agora: string, comEstoque = true): ProdutoMes[] {
   const porCodigo = new Map<string, ProdutoMes>();
   for (const bruto of dados || []) {
     const l = padronizar(bruto);
@@ -81,7 +90,7 @@ export function mapearProdutos(dados: Linha[], storeId: string, mes: string, ago
       departamento: depto ? depto.toUpperCase() : null,
       quantidade: num(ler(l, ["quantidade", "qtd", "qtde", "qtd_vendida", "qtde_venda", "volume"])),
       valor: num(ler(l, ["valor", "venda", "vendas", "total_vendido", "total_venda", "faturamento"])),
-      estoque_fim_mes: num(ler(l, ["estoque_fim_mes", "estoque_final", "estoque"])),
+      estoque_fim_mes: comEstoque ? num(ler(l, ["estoque_fim_mes", "estoque_final", "estoque"])) : null,
       atualizado_em: agora,
     });
   }
@@ -96,6 +105,40 @@ export function classificarFalha(r: { semConfig?: boolean; semConexao?: boolean;
   if (r.semConexao) return "offline";
   return /n[aã]o encontrado|n[aã]o existe|\b404\b|n[aã]o cadastrado|desconhecido|not found/i.test(r.erro || "")
     ? "sem_relatorio" : "erro";
+}
+
+/** O estoque devolvido pela loja é o de hoje: só vale para o último mês fechado (ou o mês em curso). */
+export const gravaEstoque = (mes: string, agora: Date = new Date()) => mes >= mesFechado(agora);
+
+export const SEM_LINHAS = "relatório sem linhas";
+const NOME_RELATORIO: Record<string, string> = { book_kpis_mes: "Indicadores do mês", book_produtos_mes: "Venda por produto" };
+const TEXTO_FALHA: Partial<Record<StatusSync, string>> = {
+  sem_conexao: "loja sem conexão cadastrada",
+  offline: "ponte da loja fora do ar",
+  sem_relatorio: "a ponte da loja não tem este relatório",
+  pendente: "não foi consultado",
+};
+
+export interface ResumoCarga { status: "ok" | "erro"; mensagem: string | null; pular_loja: boolean }
+
+/**
+ * Resultado de um mês da carga histórica. Mês sem nenhuma linha conta como concluído (loja sem movimento);
+ * ponte sem o relatório, sem conexão ou fora do ar encerra a loja para não repetir a mesma falha mês a mês.
+ */
+export function resumirCarga(relatorios: { relatorio: string; status: StatusSync; erro: string | null }[]): ResumoCarga {
+  const semLinhas = (r: { status: StatusSync; erro: string | null }) => r.status === "vazio" && r.erro === SEM_LINHAS;
+  if (relatorios.length === 0) return { status: "erro", mensagem: "A função não devolveu resultado", pular_loja: false };
+  const falhas = relatorios.filter((r) => r.status !== "ok" && !semLinhas(r));
+  if (falhas.length === 0) {
+    return { status: "ok", mensagem: relatorios.every(semLinhas) ? "Sem movimento neste mês" : null, pular_loja: false };
+  }
+  const mensagem = falhas
+    .map((r) => `${NOME_RELATORIO[r.relatorio] || r.relatorio} (${r.relatorio}): ${TEXTO_FALHA[r.status] || r.erro || r.status}`)
+    .join(" · ");
+  return {
+    status: "erro", mensagem: mensagem.slice(0, 500),
+    pular_loja: falhas.some((r) => ["sem_relatorio", "sem_conexao", "offline"].includes(r.status)),
+  };
 }
 
 const p2 = (n: number) => String(n).padStart(2, "0");

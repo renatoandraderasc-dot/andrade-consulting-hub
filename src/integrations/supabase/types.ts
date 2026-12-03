@@ -120,6 +120,42 @@ export type Database = {
         }
         Relationships: []
       }
+      book_carga_historica: {
+        Row: {
+          atualizado_em: string
+          id: string
+          mensagem: string | null
+          mes: string
+          status: string
+          store_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          atualizado_em?: string
+          id?: string
+          mensagem?: string | null
+          mes: string
+          status?: string
+          store_id: string
+        }
+        Update: {
+          atualizado_em?: string
+          id?: string
+          mensagem?: string | null
+          mes?: string
+          status?: string
+          store_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "book_carga_historica_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       book_fechamentos: {
         Row: {
           aprovado_em: string | null
@@ -217,6 +253,8 @@ export type Database = {
           cupons: number | null
           departamento: string
           id: string
+          itens_ativos: number | null
+          itens_sem_estoque: number | null
           mes: string
           mix_itens: number | null
           ruptura_pct: number | null
@@ -230,6 +268,8 @@ export type Database = {
           cupons?: number | null
           departamento?: string
           id?: string
+          itens_ativos?: number | null
+          itens_sem_estoque?: number | null
           mes: string
           mix_itens?: number | null
           ruptura_pct?: number | null
@@ -242,6 +282,8 @@ export type Database = {
           cupons?: number | null
           departamento?: string
           id?: string
+          itens_ativos?: number | null
+          itens_sem_estoque?: number | null
           mes?: string
           mix_itens?: number | null
           ruptura_pct?: number | null

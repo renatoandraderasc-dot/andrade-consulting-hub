@@ -1,16 +1,21 @@
 // sync-book-metrics — grava os números mensais do Book (indicadores e venda por produto).
-// Recebe { store_id?, mes? }. Com store_id: sincroniza a loja e devolve o resultado.
+// Recebe { store_id?, mes?, carga_historica? }. Com store_id: sincroniza a loja e devolve o resultado.
+// carga_historica: grava o andamento do mês em book_carga_historica e não refaz mês já concluído.
 // Sem store_id (agendamento do dia 1): percorre todas as lojas conectadas em segundo plano.
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
 import { consultarRelatorioLoja, type ConfigLoja } from "../_shared/consultaLoja.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
-import { classificarFalha, mapearKpis, mapearProdutos, mesFechado, periodoDoMes, type Linha, type StatusSync } from "./mapear.ts";
+import {
+  SEM_LINHAS, classificarFalha, gravaEstoque, mapearKpis, mapearProdutos, mesFechado, periodoDoMes, resumirCarga,
+  type Linha, type StatusSync,
+} from "./mapear.ts";
 
 const Body = z.object({
   store_id: z.string().uuid().optional(),
   mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  carga_historica: z.boolean().optional(),
 });
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -45,6 +50,8 @@ Deno.serve(async (req) => {
     if (!p.success) return json({ error: p.error.flatten().fieldErrors }, 400);
     const mes = p.data.mes ?? mesFechado();
     const { inicio, fim } = periodoDoMes(mes);
+    // Meses antigos não gravam ruptura nem estoque: a loja devolve o estoque de hoje.
+    const comEstoque = gravaEstoque(mes);
 
     const registrar = async (storeId: string, r: Resultado) => {
       if (r.status !== "ok") console.error("sync-book", storeId, mes, r.relatorio, r.status, r.erro);
@@ -81,10 +88,10 @@ Deno.serve(async (req) => {
             const agora = new Date().toISOString();
             const dados = (r.dados || []) as Linha[];
             const linhas = relatorio === "book_kpis_mes"
-              ? mapearKpis(dados, cfg.store_id, mes, agora)
-              : mapearProdutos(dados, cfg.store_id, mes, agora);
+              ? mapearKpis(dados, cfg.store_id, mes, agora, comEstoque)
+              : mapearProdutos(dados, cfg.store_id, mes, agora, comEstoque);
             if (linhas.length === 0) {
-              res = { relatorio, status: "vazio", linhas: 0, erro: dados.length ? "formato não reconhecido" : "relatório sem linhas" };
+              res = { relatorio, status: "vazio", linhas: 0, erro: dados.length ? "formato não reconhecido" : SEM_LINHAS };
             } else {
               await gravar(
                 relatorio === "book_kpis_mes" ? "book_kpis_mensais" : "book_produtos_mensais",
@@ -110,15 +117,31 @@ Deno.serve(async (req) => {
 
     // ---- uma loja: responde com o resultado ----
     if (p.data.store_id) {
+      const storeId = p.data.store_id;
+      if (p.data.carga_historica) {
+        const { data: ja } = await db.from("book_carga_historica")
+          .select("status, mensagem").eq("store_id", storeId).eq("mes", mes).maybeSingle();
+        if (ja?.status === "ok") {
+          return json({ mes, store_id: storeId, relatorios: [], carga: { status: "ok", mensagem: ja.mensagem, pular_loja: false, mantido: true } });
+        }
+      }
       const cfg = (configs || [])[0] as Cfg | undefined;
+      let relatorios: Resultado[];
       if (!cfg) {
-        const relatorios: Resultado[] = RELATORIOS.map((relatorio) => ({
+        relatorios = RELATORIOS.map((relatorio) => ({
           relatorio, status: "sem_conexao", linhas: 0, erro: "loja sem conexão cadastrada",
         }));
-        for (const r of relatorios) await registrar(p.data.store_id, r);
-        return json({ mes, store_id: p.data.store_id, relatorios });
+        for (const r of relatorios) await registrar(storeId, r);
+      } else {
+        relatorios = await sincronizarLoja(cfg);
       }
-      return json({ mes, store_id: cfg.store_id, relatorios: await sincronizarLoja(cfg) });
+      if (!p.data.carga_historica) return json({ mes, store_id: storeId, relatorios });
+      const carga = resumirCarga(relatorios);
+      const { error: eCarga } = await db.from("book_carga_historica").upsert({
+        store_id: storeId, mes, status: carga.status, mensagem: carga.mensagem, atualizado_em: new Date().toISOString(),
+      }, { onConflict: "store_id,mes" });
+      if (eCarga) return json({ error: `andamento não gravado: ${eCarga.message}` }, 500);
+      return json({ mes, store_id: storeId, relatorios, carga });
     }
 
     // ---- todas as lojas: segue em segundo plano, loja a loja ----

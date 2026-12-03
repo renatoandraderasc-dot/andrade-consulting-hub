@@ -17,6 +17,7 @@ import {
   type ColunaOrdem, type Cor, type Situacao, type ValoresMes,
 } from "@/lib/carteira";
 import { STATUS_BOOK, gerarInsights, type ResultadoGeracao, type StatusBook } from "@/lib/bookDados";
+import CargaHistoricaBook from "@/components/carteira/CargaHistoricaBook";
 
 const COR: Record<Cor, string> = {
   verde: "hsl(var(--success))",
@@ -305,6 +306,7 @@ const Carteira = () => {
               {sync.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               {sync.isPending ? `Sincronizando ${feitas} de ${data?.length ?? 0}` : "Sincronizar book"}
             </Button>
+            <CargaHistoricaBook lojas={(data || []).map((l) => ({ id: l.id, nome: l.nome }))} />
             <label className="text-sm space-y-1">
               <span className="block text-muted-foreground">Mês</span>
               <Input type="month" value={mes} className="w-44"
