@@ -303,6 +303,16 @@
 .tv-module { border-color: hsl(var(--tv-price-background)); }
 
 /* Employee schedule semantic palette */
+:root {
+  --escala-print-paper: 0 0% 100%;
+  --escala-print-ink: 220 30% 18%;
+  --escala-print-brand: 220 55% 23%;
+  --escala-print-accent: 25 90% 48%;
+  --escala-print-muted: 220 12% 43%;
+  --escala-print-line: 220 18% 85%;
+  --escala-print-stripe: 220 25% 97%;
+  --escala-print-weekend: 25 85% 94%;
+}
 :root { --escala-destaque: 346 61% 49%; --escala-destaque-hex: #CA3155; --escala-comp: 142 45% 83%; --escala-ferias: 207 74% 40%; --escala-atestado: 278 48% 45%; --escala-afastado: 220 9% 43%; --escala-status-ink: 0 0% 100%; --escala-comp-ink: 142 60% 15%; }
 .escala-area { --primary: var(--escala-destaque); --ring: var(--escala-destaque); letter-spacing: 0; }
 .escala-area h1, .escala-area h2 { letter-spacing: 0; }
