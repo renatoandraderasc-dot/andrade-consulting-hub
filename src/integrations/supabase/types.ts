@@ -1855,6 +1855,7 @@ export type Database = {
           funcionario_id: string
           id: string
           inicio: string | null
+          intervalo_inicio: string | null
           intervalo_min: number | null
           observacao: string | null
           origem: string
@@ -1873,6 +1874,7 @@ export type Database = {
           funcionario_id: string
           id?: string
           inicio?: string | null
+          intervalo_inicio?: string | null
           intervalo_min?: number | null
           observacao?: string | null
           origem?: string
@@ -1890,6 +1892,7 @@ export type Database = {
           funcionario_id?: string
           id?: string
           inicio?: string | null
+          intervalo_inicio?: string | null
           intervalo_min?: number | null
           observacao?: string | null
           origem?: string

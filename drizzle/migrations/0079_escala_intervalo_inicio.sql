@@ -1,0 +1,2 @@
+ALTER TABLE public.escala_alocacoes ADD COLUMN IF NOT EXISTS intervalo_inicio time;
+COMMENT ON COLUMN public.escala_alocacoes.intervalo_inicio IS 'Hora de saída para o intervalo; nulo = distribuído automaticamente na tela.';
