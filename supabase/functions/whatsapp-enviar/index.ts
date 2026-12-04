@@ -22,7 +22,11 @@ Deno.serve(async (req) => {
     if (!u.user) return json({ error: "Não autenticado" }, 401);
     const db = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: adm } = await db.rpc("has_role", { _user_id: u.user.id, _role: "admin" });
-    if (!adm) return json({ error: "Sem permissão" }, 403);
+    // Fora o administrador geral, só quem tem o módulo liberado, e apenas nas próprias mensagens e lojas.
+    if (!adm) {
+      const { data: mod } = await userClient.rpc("whatsapp_tem_modulo");
+      if (!mod) return json({ error: "Sem permissão" }, 403);
+    }
     const { data: demo } = await userClient.rpc("is_demo_account");
     if (demo) return json({ error: "Indisponível na demonstração" }, 403);
 
@@ -31,6 +35,15 @@ Deno.serve(async (req) => {
     const { campanha_id, teste_telefone } = p.data;
     const { data: camp } = await db.from("whatsapp_campanhas").select("*").eq("id", campanha_id).single();
     if (!camp) return json({ error: "Campanha não encontrada" }, 404);
+    if (!adm) {
+      if (camp.created_by !== u.user.id) return json({ error: "Sem permissão para esta mensagem" }, 403);
+      const ids = [...new Set<string>(camp.contato_ids || [])];
+      if (ids.length) {
+        // Leitura com o login do usuário: só voltam contatos das lojas liberadas para ele.
+        const { data: meus } = await userClient.from("whatsapp_contatos").select("id").in("id", ids);
+        if ((meus || []).length !== ids.length) return json({ error: "A mensagem inclui contatos de lojas não liberadas para você" }, 403);
+      }
+    }
 
     const imagens: string[] = [];
     for (const path of camp.imagens || []) {

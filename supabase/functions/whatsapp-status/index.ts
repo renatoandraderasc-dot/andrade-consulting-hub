@@ -33,15 +33,31 @@ Deno.serve(async (req) => {
     const db = createClient(url, service);
     const auth = req.headers.get("Authorization") || "";
     const cronOk = auth === `Bearer ${service}` || (!!Deno.env.get("LOVABLE_CRON_SECRET") && authenticateCronRequest(req) === null);
+    let restrito: ReturnType<typeof createClient> | null = null;
     if (!cronOk) {
       const uc = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
       const { data: u } = await uc.auth.getUser();
       if (!u.user) return json({ error: "Não autenticado" }, 401);
       const { data: adm } = await db.rpc("has_role", { _user_id: u.user.id, _role: "admin" });
-      if (!adm) return json({ error: "Sem permissão" }, 403);
+      if (!adm) {
+        const { data: mod } = await uc.rpc("whatsapp_tem_modulo");
+        if (!mod) return json({ error: "Sem permissão" }, 403);
+        restrito = uc;
+      }
     }
     const p = Body.safeParse(await req.json().catch(() => ({})));
     if (!p.success) return json({ error: p.error.flatten().fieldErrors }, 400);
+    // Quem não é administrador geral só consulta as próprias lojas e só envia para um contato delas.
+    if (restrito) {
+      if (p.data.modo === "frequentes") {
+        const { data: ok } = p.data.store_id ? await restrito.rpc("whatsapp_pode_gerir", { _store_id: p.data.store_id }) : { data: false };
+        if (!ok) return json({ error: "Loja não liberada para você" }, 403);
+      } else {
+        if (!p.data.contato_id) return json({ error: "Informe o contato" }, 403);
+        const { data: meu } = await restrito.from("whatsapp_contatos").select("id").eq("id", p.data.contato_id).maybeSingle();
+        if (!meu) return json({ error: "Contato de loja não liberada para você" }, 403);
+      }
+    }
     const { modo, recebimento_id, contato_id } = p.data;
 
     const canal = Deno.env.get("ZAPI_INSTANCE_ID")?.trim();

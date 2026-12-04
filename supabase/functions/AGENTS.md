@@ -1,0 +1,1 @@
+- Mensagens WhatsApp: global admin, or an explicit allowed admin_whatsapp module row limited to approved stores (whatsapp_pode_gerir / whatsapp_tem_modulo); non-admins only touch their own campaigns and store contacts, enforced again inside whatsapp-enviar and whatsapp-status, because the service-role client there bypasses RLS.

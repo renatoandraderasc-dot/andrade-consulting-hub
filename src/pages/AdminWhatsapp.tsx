@@ -36,7 +36,8 @@ const erroFn = async (error: unknown) => (error instanceof FunctionsHttpError ? 
 const AdminWhatsapp = () => {
   const [contatos, setContatos] = useState<Contato[]>([]);
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
-  const [novo, setNovo] = useState({ nome: "", telefone: "", grupo: "" });
+  const [novo, setNovo] = useState({ nome: "", telefone: "", grupo: "", loja: "" });
+  const [liberado, setLiberado] = useState<boolean | null>(null);
   const [titulo, setTitulo] = useState("");
   const [mensagem, setMensagem] = useState("");
   const [arquivos, setArquivos] = useState<File[]>([]);
@@ -52,6 +53,12 @@ const AdminWhatsapp = () => {
   const [catalogo, setCatalogo] = useState(RELATORIOS_WHATSAPP);
   useEffect(() => { supabase.from("whatsapp_print_config").select("*").then(({ data }) => setCatalogo(catalogoPrints(data))); }, []);
   useEffect(() => { carregarLojasPermitidas(user?.id, !!isGlobalAdmin).then(setLojas); }, [user?.id, isGlobalAdmin]);
+  // Fora o administrador geral, a tela só abre para quem tem o módulo liberado explicitamente.
+  useEffect(() => {
+    if (!user) return;
+    if (isGlobalAdmin) { setLiberado(true); return; }
+    supabase.rpc("whatsapp_tem_modulo").then(({ data }) => setLiberado(!!data));
+  }, [user?.id, isGlobalAdmin]);
   const atualizarContato = async (id: string, campos: Partial<Contato>) => {
     setContatos((cs) => cs.map((c) => (c.id === id ? { ...c, ...campos } : c)));
     const { error } = await supabase.from("whatsapp_contatos").update(campos).eq("id", id);
@@ -77,9 +84,10 @@ const AdminWhatsapp = () => {
   const addContato = async () => {
     const tel = normalizarTelefone(novo.telefone);
     if (!novo.nome.trim() || tel.length < 12) return toast.error("Informe nome e WhatsApp com DDD ou o ID do grupo (termina em @g.us)");
-    const { error } = await supabase.from("whatsapp_contatos").insert({ nome: novo.nome.trim(), telefone: tel, grupo: novo.grupo.trim() || null });
+    if (!isGlobalAdmin && !novo.loja) return toast.error("Escolha a loja do contato");
+    const { error } = await supabase.from("whatsapp_contatos").insert({ nome: novo.nome.trim(), telefone: tel, grupo: novo.grupo.trim() || null, store_id: novo.loja || null });
     if (error) return toast.error(error.message);
-    setNovo({ nome: "", telefone: "", grupo: "" });
+    setNovo({ nome: "", telefone: "", grupo: "", loja: "" });
     carregar();
   };
 
@@ -184,6 +192,12 @@ const AdminWhatsapp = () => {
 
   const cor = (s: string) => (s === "enviado" || s === "concluida" ? "default" : s === "erro" ? "destructive" : "secondary");
 
+  if (liberado === false) return (
+    <ClientLayout>
+      <p className="p-6 text-sm text-muted-foreground">Você não tem permissão para acessar as Mensagens WhatsApp. Fale com o administrador.</p>
+    </ClientLayout>
+  );
+
   return (
     <ClientLayout>
       <div className="space-y-6 p-4 md:p-6">
@@ -197,7 +211,7 @@ const AdminWhatsapp = () => {
             <TabsTrigger value="contatos">Contatos ({contatos.length})</TabsTrigger>
             <TabsTrigger value="status">Status diário</TabsTrigger>
             <TabsTrigger value="historico">Histórico</TabsTrigger>
-            <TabsTrigger value="prints">Configurar prints</TabsTrigger>
+            {isGlobalAdmin && <TabsTrigger value="prints">Configurar prints</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="nova" className="grid gap-4 lg:grid-cols-2">
@@ -258,10 +272,14 @@ const AdminWhatsapp = () => {
           <TabsContent value="contatos">
             <Card>
               <CardContent className="space-y-4 pt-6">
-                <div className="grid gap-2 md:grid-cols-4">
+                <div className="grid gap-2 md:grid-cols-5">
                   <Input placeholder="Nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
                   <Input placeholder="WhatsApp com DDD ou ID do grupo (…@g.us)" value={novo.telefone} onChange={(e) => setNovo({ ...novo, telefone: e.target.value })} />
                   <Input placeholder="Grupo (ex.: Diretoria)" value={novo.grupo} onChange={(e) => setNovo({ ...novo, grupo: e.target.value })} />
+                  <Select value={novo.loja} onValueChange={(v) => setNovo({ ...novo, loja: v })}>
+                    <SelectTrigger><SelectValue placeholder="Loja do contato" /></SelectTrigger>
+                    <SelectContent>{lojas.map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}</SelectContent>
+                  </Select>
                   <Button onClick={addContato}><UserPlus className="mr-2 h-4 w-4" />Adicionar</Button>
                 </div>
                 <div className="divide-y">
@@ -295,7 +313,7 @@ const AdminWhatsapp = () => {
 
           <TabsContent value="status"><StatusDiarioTab lojas={lojas} /></TabsContent>
 
-          <TabsContent value="prints"><ConfigPrintsTab lojas={lojas} /></TabsContent>
+          {isGlobalAdmin && <TabsContent value="prints"><ConfigPrintsTab lojas={lojas} /></TabsContent>}
 
           <TabsContent value="historico" className="grid gap-4 lg:grid-cols-2">
             <Card>

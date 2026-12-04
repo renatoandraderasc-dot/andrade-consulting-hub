@@ -16,7 +16,7 @@ import { mercadologicoNivel1, mercadologicoNivel2, mercadologicoNivel3 } from "@
 import { chaveDept } from "@/lib/departamentosPermitidos";
 import { lerPeriodoCache, gravarPeriodoCache } from "@/lib/relatorioCache";
 import { salvarWorkbook } from "@/lib/exportBranding";
-import { carregarBaseCatalogo } from "@/lib/catalogoProdutos";
+import { carregarEstoqueAtual } from "@/lib/estoqueAtual";
 import {
   agregar, casaProduto, limitesMes, margemPct, mesesEntre, precoMedio, situacao, somarMeses, variacaoPct,
   type LinhaComparativo, type Metricas, type Nivel, type ProdutoMes, type Situacao,
@@ -113,7 +113,7 @@ export default function ComparativoProdutos() {
   const [avisos, setAvisos] = useState<string[]>([]);
   const cargaAtual = useRef(0);
   // Estoque atual da loja, lido só quando a tela chega ao nível de produto.
-  const [estoque, setEstoque] = useState<{ loja: string; mapa: Map<string, number> } | null>(null);
+  const [estoque, setEstoque] = useState<{ loja: string; mapa: Map<string, number>; lidoEm: string | null; aoVivo: boolean } | null>(null);
   const estoquePedido = useRef("");
 
   const [nivel, setNivel] = useState<Nivel>("departamento");
@@ -287,11 +287,10 @@ export default function ComparativoProdutos() {
     if (nivel !== "produto" || !mesesCarregados || !storeId || estoquePedido.current === storeId) return;
     const loja = storeId;
     estoquePedido.current = loja;
-    carregarBaseCatalogo(loja).then((itens) => {
-      const mapa = new Map<string, number>();
-      for (const p of itens) { const k = chave(p.codigo); if (k && p.estoque !== null && p.estoque !== undefined) mapa.set(k, p.estoque); }
-      if (estoquePedido.current === loja) setEstoque({ loja, mapa });
-    }).catch(() => { if (estoquePedido.current === loja) setEstoque({ loja, mapa: new Map() }); });
+    // Consulta a loja na hora: o cadastro salvo no Hub pode estar semanas atrasado.
+    carregarEstoqueAtual(loja).then((e) => {
+      if (estoquePedido.current === loja) setEstoque({ loja, ...e });
+    }).catch(() => { if (estoquePedido.current === loja) setEstoque({ loja, mapa: new Map(), lidoEm: null, aoVivo: false }); });
   }, [nivel, mesesCarregados, storeId]);
   const estoqueDe = (l: LinhaComparativo): number | null | undefined =>
     estoque?.loja !== storeId ? undefined : estoque.mapa.get(chave(l.codigo)) ?? null;
@@ -686,6 +685,13 @@ export default function ComparativoProdutos() {
                     {nivel === "produto" && (
                       <th rowSpan={2} className="border-l border-border px-2 py-1.5 text-right font-semibold text-foreground whitespace-nowrap cursor-pointer select-none" onClick={() => ordenar("estoque")}>
                         <span className="inline-flex items-center gap-1">Estoque atual{seta("estoque")}</span>
+                        {estoque?.loja === storeId && (
+                          <div className={`text-[10px] font-normal ${estoque.aoVivo ? "text-muted-foreground" : "text-destructive"}`}>
+                            {estoque.aoVivo ? "lido da loja agora"
+                              : estoque.lidoEm ? `loja não respondeu · salvo em ${new Date(estoque.lidoEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`
+                              : "loja não respondeu · último salvo"}
+                          </div>
+                        )}
                       </th>
                     )}
                     {grupoMetricas.map((g) => (

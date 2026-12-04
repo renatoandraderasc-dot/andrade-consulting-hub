@@ -6260,6 +6260,11 @@ export type Database = {
       tem_acesso_loja: { Args: { _store_id: string }; Returns: boolean }
       tv_pode_gerir: { Args: { _store_id: string }; Returns: boolean }
       usuario_ativo: { Args: Record<PropertyKey, never>; Returns: boolean }
+      whatsapp_pode_gerir: { Args: { _store_id: string }; Returns: boolean }
+      whatsapp_tem_modulo: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
     }
     Enums: {
       app_role: "admin" | "user" | "supervisor"

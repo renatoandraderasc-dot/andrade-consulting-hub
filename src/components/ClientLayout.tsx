@@ -29,6 +29,8 @@ interface ClientLayoutProps {
   storeName?: string;
 }
 
+/** Módulos administrativos que, fora o admin geral, só aparecem com liberação explícita do usuário. */
+const MODULOS_EXPLICITOS = ["admin_tv", "admin_whatsapp"];
 type NavItem = { key: string; path: string; label: string; icon: any; globalAdmin?: boolean; admin?: boolean };
 type NavGroup = { id: string; label: string; icon: any; admin?: boolean; globalAdmin?: boolean; items: NavItem[] };
 
@@ -179,11 +181,12 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
   const [allowedModules, setAllowedModules] = useState<Set<string> | null>(null);
 
   // Gerenciador de TV: fora o admin geral, só aparece para quem tem o módulo liberado explicitamente.
-  const [tvLiberada, setTvLiberada] = useState(false);
+  // O mesmo vale para Mensagens WhatsApp.
+  const [explicitos, setExplicitos] = useState<Set<string>>(new Set());
   useEffect(() => {
-    if (!user || isGlobalAdmin || isDemo) { setTvLiberada(false); return; }
-    supabase.from("user_module_access").select("allowed").eq("user_id", user.id).eq("module", "admin_tv").maybeSingle()
-      .then(({ data }) => setTvLiberada(!!data?.allowed));
+    if (!user || isGlobalAdmin || isDemo) { setExplicitos(new Set()); return; }
+    supabase.from("user_module_access").select("module, allowed").eq("user_id", user.id).in("module", MODULOS_EXPLICITOS)
+      .then(({ data }) => setExplicitos(new Set((data || []).filter((r) => r.allowed).map((r) => r.module))));
   }, [user, isGlobalAdmin, isDemo]);
 
   useEffect(() => {
@@ -220,12 +223,12 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
   const isActive = (path: string) => location.pathname === path || (path === "/book" && location.pathname.startsWith("/book/"));
 
   const visibleGroups = navGroups
-    .filter((g) => isDemo || (g.globalAdmin ? isGlobalAdmin : g.admin ? isAdmin : true))
+    .filter((g) => isDemo || (g.globalAdmin ? isGlobalAdmin : g.admin ? isAdmin || g.items.some((i) => explicitos.has(i.key)) : true))
     .map((g) => ({
       ...g,
       items: g.items.filter((i) => isDemo || i.key !== "recebimento" || receiptSystem.data === true).filter((i) =>
-        isDemo ? true : i.key === "admin_tv" && !isGlobalAdmin ? tvLiberada
-          : i.globalAdmin && !isGlobalAdmin ? false : i.admin && !isAdmin ? false : canSee(i.key)),
+        isDemo ? true : MODULOS_EXPLICITOS.includes(i.key) && !isGlobalAdmin ? explicitos.has(i.key)
+          : i.globalAdmin && !isGlobalAdmin ? false : (i.admin || g.admin) && !isAdmin ? false : canSee(i.key)),
     }))
     .filter((g) => g.items.length > 0);
 

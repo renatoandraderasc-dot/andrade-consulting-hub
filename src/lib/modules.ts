@@ -61,6 +61,7 @@ export const APP_MODULES = [
   { key: "admin_escala", label: "Admin: Escala (regras, turnos, cobertura)", path: "/admin/escala" },
   { key: "jornada_execucoes", label: "Jornada: Execuções", path: "/jornada/execucoes" },
   { key: "admin_tv", label: "Admin: Gerenciador de TV", path: "/admin/tv" },
+  { key: "admin_whatsapp", label: "Admin: Mensagens WhatsApp", path: "/admin/whatsapp" },
   { key: "admin_jornada", label: "Admin: Jornada", path: "/admin/jornada" },
 ] as const;
 
