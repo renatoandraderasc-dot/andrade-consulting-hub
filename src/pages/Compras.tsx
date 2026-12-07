@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { chamarRelatorio, avisoRelatorio, pick as col, num } from "@/lib/vrReport";
-import { comprasAgrupadas, detalharComprasVendas } from "@/lib/comprasDetalhe";
+import { comprasAgrupadas, detalharComprasVendas, consultarProdutosCompras } from "@/lib/comprasDetalhe";
 import { completarDepartamentos } from "@/lib/comprasDepartamentos";
 import { totalizarHistoricoCompras } from "@/lib/comprasHistorico";
 import { descontarComprasPorDepartamento, descontarComprasPorProduto, lerTransferencias, notaTransferencias } from "@/lib/transferencias";
@@ -23,6 +23,7 @@ import ClientLayout from "@/components/ClientLayout";
 import { useToast } from "@/hooks/use-toast";
 import BotaoFotoTela from "@/components/BotaoFotoTela";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import { carregarBaseCatalogo } from "@/lib/catalogoProdutos";
 import { CartProgressOverlay } from "@/components/CartProgress";
 import { useAutoRefresh } from "@/hooks/useSaasConfig";
@@ -119,6 +120,8 @@ const Compras = () => {
   const [produtosCache, setProdutosCache] = useState<Record<string, ProdLinha[]>>({});
   const [produtosLoading, setProdutosLoading] = useState<string | null>(null);
   const [produtosAviso, setProdutosAviso] = useState<string | null>(null);
+  const [produtosProgresso, setProdutosProgresso] = useState("");
+  const consultaProdutos = useRef(false);
   const [painelExp, setPainelExp] = useState<Record<string, boolean>>({});
   const [metaDashboard, setMetaDashboard] = useState(0);
 
@@ -664,14 +667,22 @@ const Compras = () => {
 
   const carregarProdutos = async (inicio: string, fim: string) => {
     const key = chaveProdutos(inicio, fim);
-    if (!storeId || !inicio || !fim || produtosCache[key] || produtosLoading === key) return;
+    if (!storeId || !inicio || !fim || produtosCache[key] || consultaProdutos.current) return;
+    consultaProdutos.current = true;
     setProdutosLoading(key);
+    setProdutosAviso(null);
+    setProdutosProgresso("Lendo dados salvos…");
     try {
-      let r = await chamarRelatorio(storeId, "compras_vendas_produto", { inicio, fim, limite: 200000 });
-      if (!r.dados.length && (r.indisponivel || !r.erro)) {
-        r = await chamarRelatorio(storeId, "vendas_hierarquia_periodo", { inicio, fim, limite: 200000 });
+      let r = await consultarProdutosCompras(storeId, inicio, fim,
+        (feitos, total) => setProdutosProgresso(`Consultando produtos: ${feitos} de ${total} dias concluídos`));
+      const falha = avisoRelatorio(r) || r.aviso;
+      if (falha) {
+        setProdutosAviso(/timed? ?out|timeout/i.test(falha)
+          ? "A consulta demorou mais que o permitido. Tente novamente; os dias concluídos serão reaproveitados."
+          : falha);
+        return;
       }
-      setProdutosAviso(avisoRelatorio(r));
+      setProdutosProgresso("Conferindo transferências e cadastro dos produtos…");
       const transf = await lerTransferencias(storeId, inicio, fim);
       r = { ...r, dados: descontarComprasPorProduto(r.dados || [], transf.saidas) };
       const catalogo = await carregarBaseCatalogo(storeId).catch(() => []);
@@ -726,9 +737,12 @@ const Compras = () => {
       }
       setProdutosCache((c) => ({ ...c, [key]: linhas }));
     } catch (e: any) {
-      setProdutosAviso(e?.message ?? String(e));
-      setProdutosCache((c) => ({ ...c, [key]: [] }));
+      const mensagem = e?.message ?? String(e);
+      setProdutosAviso(/timed? ?out|timeout/i.test(mensagem)
+        ? "A consulta demorou mais que o permitido. Tente novamente; os dias concluídos serão reaproveitados."
+        : mensagem);
     } finally {
+      consultaProdutos.current = false;
       setProdutosLoading(null);
     }
   };
@@ -993,12 +1007,13 @@ const Compras = () => {
                       </td>
                     </tr>
                     {aberto && produtosLoading === key && (
-                      <tr className="bg-muted/10"><td colSpan={9} className="py-2 pl-9 text-xs text-muted-foreground">Carregando abertura por seção e produto…</td></tr>
+                      <tr className="bg-muted/10"><td colSpan={9} className="py-2 pl-9 text-xs text-muted-foreground">{produtosProgresso || "Carregando abertura por seção e produto…"}</td></tr>
                     )}
                     {aberto && produtosLoading !== key && secoes.length === 0 && (
                       <tr className="bg-muted/10">
                         <td colSpan={9} className="py-2 pl-9 text-xs text-muted-foreground">
                           {produtosAviso || "Sem compras deste departamento no mês."}
+                          {produtosAviso && <Button variant="outline" size="sm" className="ml-3" onClick={() => carregarProdutos(inicio, fim)}><RefreshCw className="mr-1 h-3 w-3" />Tentar novamente</Button>}
                         </td>
                       </tr>
                     )}
@@ -1253,12 +1268,13 @@ const Compras = () => {
                                     <td className="py-2 px-2 text-right tabular-nums">{fmtPct(s.part, 2)}</td>
                                   </tr>
                                   {abertoSec && produtosLoading === key && (
-                                    <tr className="bg-muted/10"><td colSpan={10} className="py-2 pl-14 text-xs text-muted-foreground">Carregando produtos…</td></tr>
+                                    <tr className="bg-muted/10"><td colSpan={10} className="py-2 pl-14 text-xs text-muted-foreground">{produtosProgresso || "Carregando produtos…"}</td></tr>
                                   )}
                                   {abertoSec && produtosLoading !== key && produtos.length === 0 && (
                                     <tr className="bg-muted/10">
                                       <td colSpan={10} className="py-2 pl-14 text-xs text-muted-foreground">
                                         {produtosAviso || "Sem produtos nesta seção no período."}
+                                        {produtosAviso && <Button variant="outline" size="sm" className="ml-3" onClick={() => carregarProdutos(cvInicio, cvFim)}><RefreshCw className="mr-1 h-3 w-3" />Tentar novamente</Button>}
                                       </td>
                                     </tr>
                                   )}
