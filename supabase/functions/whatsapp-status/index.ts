@@ -6,7 +6,7 @@ import { consultarComCache } from "../_shared/cacheRelatorio.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
 import { canonDept, dataDe, realizadoPic, statusPic, textoPic, type MetaDia } from "./pic.ts";
-import { brl, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar } from "./resumo.ts";
+import { brl, custoMaior, faltaAteDia, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendidosDoDia } from "./resumo.ts";
 
 const Body = z.object({
   modo: z.enum(["diario", "nota", "frequentes"]),
@@ -89,14 +89,22 @@ Deno.serve(async (req) => {
     // Produtos que venderam em >= 85% dos últimos 60 dias salvos no Hub (antes de `ate`).
     const frequentes = async (store: string, ate: string) => {
       const ini = addDias(ate, -60), fim = addDias(ate, -1);
-      const { data } = await db.from("relatorio_cache").select("dados,params,atualizado_em").eq("store_id", store).eq("relatorio", "ranking_produtos").gte("fim", ini).lte("fim", fim).order("atualizado_em", { ascending: false }).limit(1000);
-      const porDia = new Map<string, Record<string, unknown>[]>();
+      // Escolhe a leitura de cada dia sem trazer as linhas; depois lê poucas por vez e guarda só código e nome
+      // de quem vendeu, para lojas grandes não estourarem a memória da função.
+      const { data } = await db.from("relatorio_cache").select("id,params,atualizado_em").eq("store_id", store).eq("relatorio", "ranking_produtos").gte("fim", ini).lte("fim", fim).order("atualizado_em", { ascending: false }).limit(1000);
+      const ids = new Map<string, string>();
       for (const r of data || []) {
         const pr = (r.params || {}) as Record<string, string>;
-        if (pr.inicio !== pr.fim || porDia.has(pr.fim)) continue;
-        porDia.set(pr.fim, linhas(r.dados));
+        if (pr.inicio === pr.fim && !ids.has(pr.fim)) ids.set(pr.fim, r.id as string);
       }
-      return { dias: porDia.size, produtos: produtosFrequentes([...porDia.values()], 0.85) };
+      const dias: Record<string, unknown>[][] = [];
+      const lista = [...ids.values()];
+      for (let i = 0; i < lista.length; i += 3) {
+        const { data: lote, error } = await db.from("relatorio_cache").select("dados").in("id", lista.slice(i, i + 3));
+        if (error) throw new Error(`Leitura das vendas por produto: ${error.message}`);
+        for (const r of lote || []) dias.push(vendidosDoDia(linhas(r.dados)));
+      }
+      return { dias: dias.length, produtos: produtosFrequentes(dias, 0.85) };
     };
 
     if (modo === "frequentes") {
@@ -150,10 +158,38 @@ Deno.serve(async (req) => {
       const { data } = await db.from("relatorio_cache").select("dados,fim").eq("store_id", store).eq("relatorio", relatorio).eq("params->>inicio", inicioMes).gte("fim", inicioMes).lte("fim", dia).gt("linhas", 0).order("fim", { ascending: false }).order("atualizado_em", { ascending: false }).limit(1);
       return { fim: String(data?.[0]?.fim ?? ""), ls: linhas(data?.[0]?.dados) };
     };
+    // Consulta a loja na hora, só para o que falta até `dia`, e guarda no Hub. Devolve "" ou o motivo da falha.
+    const prazo = Date.now() + (contato_id ? 100_000 : 300_000); // teste na tela precisa responder antes do limite do navegador
+    const cfgs = new Map<string, Awaited<ReturnType<typeof carregarConfigLoja>>>();
+    const consultarLoja = async (store: string, relatorio: string, params: Record<string, unknown>): Promise<string> => {
+      const resta = prazo - Date.now();
+      if (resta < 8000) return "não houve tempo de consultar a loja";
+      if (!cfgs.has(store)) cfgs.set(store, await carregarConfigLoja(url, service, store).catch(() => null));
+      const cfg = cfgs.get(store);
+      if (!cfg) return "a loja não tem conexão cadastrada";
+      try {
+        const r = await consultarComCache({ supabaseUrl: url, serviceKey: service, storeId: store, relatorio, params, cfg, forcar: true, origem: "job", timeoutMs: Math.min(60000, resta - 3000) });
+        if (r.ok) return "";
+        console.error("consulta", store, relatorio, r.erro);
+        return r.semConexao ? "a loja está sem conexão" : "a loja não respondeu à consulta";
+      } catch (e) { console.error("consulta", store, relatorio, e); return "a loja não respondeu à consulta"; }
+    };
+    // Leitura do mês até `dia`: se o Hub parou antes, consulta a loja (só relatórios que ela já entregou, ou `tentar`).
+    const doMesAteDia = async (store: string, relatorio: string, tentar = false) => {
+      const r = await doMesSalvo(store, relatorio);
+      if (!faltaAteDia(r.fim, r.ls.length, dia)) return r;
+      if (!tentar && !r.fim) {
+        const { data } = await db.from("relatorio_cache").select("id").eq("store_id", store).eq("relatorio", relatorio).gt("linhas", 0).limit(1);
+        if (!data?.length) return r;
+      }
+      return (await consultarLoja(store, relatorio, { inicio: inicioMes, fim: dia })) ? r : await doMesSalvo(store, relatorio);
+    };
     // Status do PIC: mesmos departamentos e índices da tela PIC da loja, só com dados salvos no Hub.
     const blocoPic = async (store: string) => {
-      const [porDia, porPeriodo, cfg, mapas, mm] = await Promise.all([
-        doMesSalvo(store, "vendas_secao_dia"), doMesSalvo(store, "vendas_secao_periodo"),
+      // Uma consulta por vez: pontes lentas caem com consultas em paralelo.
+      const porDia = await doMesAteDia(store, "vendas_secao_dia");
+      const porPeriodo = await doMesAteDia(store, "vendas_secao_periodo", !porDia.ls.length);
+      const [cfg, mapas, mm] = await Promise.all([
         db.from("site_content").select("id,data").in("id", ["pic_departments", "pic_kpis"]),
         db.from("vr_secao_departamento").select("secao_vr,department").eq("store_id", store),
         db.from("meta_mix").select("department,meta_mix").eq("store_id", store).eq("ano", Number(dia.slice(0, 4))).eq("mes", Number(dia.slice(5, 7))),
@@ -163,7 +199,8 @@ Deno.serve(async (req) => {
       let venda = [porDia, porPeriodo].filter((x) => x.ls.length).sort((a, b) => Number(datado(b)) - Number(datado(a)) || (a.fim < b.fim ? 1 : -1))[0];
       if (!venda) venda = await doMesSalvo(store, "kpis_pic_periodo");
       if (!venda.ls.length) return "🏁 Status do PIC: vendas por departamento do mês ainda não salvas no Hub.";
-      const [mix, kpi] = await Promise.all([doMesSalvo(store, "mix_positivacao_periodo"), doMesSalvo(store, "kpis_periodo")]);
+      const mix = await doMesAteDia(store, "mix_positivacao_periodo");
+      const kpi = await doMesAteDia(store, "kpis_periodo");
       const metas: MetaDia[] = [];
       for (let de = 0; ; de += 1000) {
         const { data } = await db.from("store_daily_metrics").select("date,department,meta_vendas,meta_lucro,meta_volume,meta_mix").eq("store_id", store).gte("date", inicioMes).lte("date", fimMes).order("date").order("department").range(de, de + 999);
@@ -188,20 +225,22 @@ Deno.serve(async (req) => {
       let cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
       const vazios = diasDoMes.filter((x) => !(cv.get(x) || []).length).slice(-2);
       if (vazios.length) {
-        const cfg = await carregarConfigLoja(url, service, store).catch(() => null);
-        if (cfg) {
-          for (const x of vazios) {
-            try { await consultarComCache({ supabaseUrl: url, serviceKey: service, storeId: store, relatorio: "compras_vendas_periodo", params: { inicio: x, fim: x }, cfg, forcar: true, origem: "job", timeoutMs: 60000 }); } catch (e) { console.error("consulta", x, e); }
-          }
-          cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
-        }
+        for (const x of vazios) await consultarLoja(store, "compras_vendas_periodo", { inicio: x, fim: x });
+        cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
       }
       const soma = (dias: string[], k: "venda" | "compra") => dias.reduce((s, x) => s + somar(cv.get(x) || [], NOMES[k]), 0);
       const todos = [...cv.keys()];
       const { data: met } = await db.from("store_daily_metrics").select("date,meta_vendas,realizado_vendas").eq("store_id", store).eq("department", "LOJA").gte("date", inicioMes).lte("date", addDias(inicioMes, 31));
       const doMes = (met || []).filter((m) => m.date.slice(0, 7) === dia.slice(0, 7));
       // Realizado do dia: métrica salva ou, se zerada, a venda do Compras × Vendas.
-      const rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
+      let rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
+      // Sem vendas por produto do dia no Hub: consulta a loja na hora e guarda.
+      let semRk = "";
+      if (!rk?.length) {
+        semRk = await consultarLoja(store, "ranking_produtos", { inicio: dia, fim: dia, limite: 200000 });
+        if (!semRk) rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
+        if (!rk?.length && !semRk) semRk = "a loja não devolveu vendas por produto";
+      }
       // Garantia extra: venda do dia somada pelos produtos, quando o Compras × Vendas não traz o valor.
       const vendaRk = somar(rk || [], NOMES.venda);
       const realDe = (x: string) => { const r = num(doMes.find((m) => m.date === x)?.realizado_vendas); if (r > 0) return r; const v = soma([x], "venda"); return v > 0 ? v : x === dia ? vendaRk : 0; };
@@ -230,7 +269,7 @@ Deno.serve(async (req) => {
         // Formato de colunas ainda não mapeado: avisa em vez de afirmar que nada vendeu.
         console.error("ranking_produtos em formato desconhecido", store, Object.keys(rk[0]));
         b.margem_negativa = b.nao_vendidos = "Vendas por produto do dia: formato não reconhecido, avise a consultoria.";
-      } else if (rk) {
+      } else if (rk?.length) {
         const neg = margemNegativa(rk);
         b.margem_negativa = neg.length
           ? `📉 *Vendidos com prejuízo (${neg.length})*\n` + neg.slice(0, 15).map((x) => `• ${x.produto}: margem ${pct(x.margem)} (${brl(x.lucro)})`).join("\n") + (neg.length > 15 ? `\n…e mais ${neg.length - 15}` : "")
@@ -244,7 +283,8 @@ Deno.serve(async (req) => {
         b.nao_vendidos = !lista?.length ? "Produtos de venda diária: nenhum produto escolhido."
           : nv.length ? `🚫 *Não venderam no dia (${nv.length})*\n` + nv.map((x) => `• ${x.codigo} ${x.descricao ?? ""}`).join("\n") : "✅ Todos os produtos de venda diária venderam.";
       } else {
-        b.margem_negativa = b.nao_vendidos = "Vendas por produto do dia ainda não salvas no Hub.";
+        b.margem_negativa = `📉 Vendidos com prejuízo: sem as vendas por produto de ${dataBR(dia)} (${semRk}).`;
+        b.nao_vendidos = `🚫 Não venderam no dia: sem as vendas por produto de ${dataBR(dia)} (${semRk}).`;
       }
       if (alvo.some((c) => c.store_id === store && c.status_itens.includes("pic"))) {
         try { b.pic = await blocoPic(store); } catch (e) { console.error("pic", store, e); b.pic = "🏁 Status do PIC: não foi possível ler os dados salvos."; }

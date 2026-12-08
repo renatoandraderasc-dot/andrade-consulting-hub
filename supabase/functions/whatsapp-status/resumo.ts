@@ -82,6 +82,10 @@ export function custoMaior(itens: { codproduto: number | null; descricao: string
     .map((i) => ({ ...i, anterior: ultimo.get(i.codproduto!)!, alta: i.custo / ultimo.get(i.codproduto!)! - 1 }));
 }
 
+/** Só código, nome e venda de quem vendeu no dia: o que a escolha dos produtos de venda diária precisa guardar. */
+export const vendidosDoDia = (ranking: Linha[]): Linha[] =>
+  ranking.map(produtoDe).filter((p) => p.codigo && p.vendas > 0).map((p) => ({ codigo: p.codigo, produto: p.produto, vendas: p.vendas }));
+
 /** Produtos com venda em pelo menos `minimo` (ex.: 85%) dos dias analisados. */
 export function produtosFrequentes(dias: Record<string, unknown>[][], minimo = 0.85) {
   const cont = new Map<number, { codigo: number; descricao: string; dias: number }>();
@@ -99,3 +103,6 @@ export function produtosFrequentes(dias: Record<string, unknown>[][], minimo = 0
   if (!total) return [];
   return [...cont.values()].filter((x) => x.dias / total >= minimo).map((x) => ({ ...x, pct: x.dias / total })).sort((a, b) => b.dias - a.dias || a.codigo - b.codigo);
 }
+
+/** Falta dado até o dia fechado: nada salvo, leitura vazia ou parada antes dele. Só então a loja é consultada. */
+export const faltaAteDia = (fimSalvo: string, linhasSalvas: number, dia: string) => !fimSalvo || linhasSalvas <= 0 || fimSalvo < dia;

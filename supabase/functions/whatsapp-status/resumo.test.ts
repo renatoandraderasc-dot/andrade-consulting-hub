@@ -37,3 +37,18 @@ Deno.test("margem calculada pelo lucro, mesmo com margem em % no relatório", ()
   assertEquals(produtoDe({ codigo: 1, vendas: 100, lucro: -10, margem_pct: -10 }).margem, -0.1);
   assertEquals(produtoDe({ codigo: 1, vendas: 100, margem_pct: 20 }).margem, 0.2);
 });
+
+import { faltaAteDia } from "./resumo.ts";
+Deno.test("consulta a loja só quando o Hub não tem dados até o dia fechado", () => {
+  assertEquals(faltaAteDia("2026-12-07", 120, "2026-12-07"), false);
+  assertEquals(faltaAteDia("2026-12-06", 120, "2026-12-07"), true);
+  assertEquals(faltaAteDia("", 0, "2026-12-07"), true);
+  assertEquals(faltaAteDia("2026-12-07", 0, "2026-12-07"), true);
+});
+
+import { vendidosDoDia } from "./resumo.ts";
+Deno.test("resumo compacto do dia mantém os mesmos produtos de venda diária", () => {
+  const dia = linhas([{ CODIGO: 10, PRODUTO: "PAO", VENDAS: 50, CMV: 40 }, { CODIGO: 11, PRODUTO: "SEM VENDA", VENDAS: 0 }]);
+  assertEquals(pf([vendidosDoDia(dia), vendidosDoDia(dia)], 0.85), pf([dia, dia], 0.85));
+  assertEquals(vendidosDoDia(dia).length, 1);
+});
