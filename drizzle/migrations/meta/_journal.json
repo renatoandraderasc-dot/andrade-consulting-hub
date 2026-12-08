@@ -610,6 +610,13 @@
       "when": 1796746044434,
       "tag": "0086_produtos_fora_mix",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796749141119,
+      "tag": "0087_cotacao_pedidos_nova",
+      "breakpoints": true
     }
   ]
 }

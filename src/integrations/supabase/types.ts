@@ -989,6 +989,7 @@ export type Database = {
       cotacao_fornecedores: {
         Row: {
           ativo: boolean
+          codigo_erp: string
           contato: string
           created_at: string
           created_by: string
@@ -1002,6 +1003,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           ativo?: boolean
+          codigo_erp?: string
           contato?: string
           created_at?: string
           created_by?: string
@@ -1014,6 +1016,7 @@ export type Database = {
         }
         Update: {
           ativo?: boolean
+          codigo_erp?: string
           contato?: string
           created_at?: string
           created_by?: string
@@ -1072,6 +1075,120 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "cotacao_itens_cotacao_id_fkey"
+            columns: ["cotacao_id"]
+            isOneToOne: false
+            referencedRelation: "cotacoes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cotacao_pedido_itens: {
+        Row: {
+          cotacao_id: string
+          id: string
+          item_id: string
+          parametros: NonNullable<Json>
+          pedido_id: string
+          preco: number
+          quantidade: number
+          sugestao: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          cotacao_id: string
+          id?: string
+          item_id: string
+          parametros?: NonNullable<Json>
+          pedido_id: string
+          preco: number
+          quantidade: number
+          sugestao?: number | null
+        }
+        Update: {
+          cotacao_id?: string
+          id?: string
+          item_id?: string
+          parametros?: NonNullable<Json>
+          pedido_id?: string
+          preco?: number
+          quantidade?: number
+          sugestao?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacao_pedido_itens_cotacao_id_fkey"
+            columns: ["cotacao_id"]
+            isOneToOne: false
+            referencedRelation: "cotacoes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cotacao_pedido_itens_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "cotacao_itens"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cotacao_pedido_itens_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: false
+            referencedRelation: "cotacao_pedidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cotacao_pedidos: {
+        Row: {
+          aprovado_em: string
+          aprovado_nome: string | null
+          aprovado_por: string
+          convite_id: string
+          cotacao_id: string
+          dias_cobertura: number | null
+          erp_enviado_em: string | null
+          erp_erro: string | null
+          erp_pedido: string | null
+          id: string
+          total: number
+        }
+        ComputedFields: never
+        Insert: {
+          aprovado_em?: string
+          aprovado_nome?: string | null
+          aprovado_por?: string
+          convite_id: string
+          cotacao_id: string
+          dias_cobertura?: number | null
+          erp_enviado_em?: string | null
+          erp_erro?: string | null
+          erp_pedido?: string | null
+          id?: string
+          total?: number
+        }
+        Update: {
+          aprovado_em?: string
+          aprovado_nome?: string | null
+          aprovado_por?: string
+          convite_id?: string
+          cotacao_id?: string
+          dias_cobertura?: number | null
+          erp_enviado_em?: string | null
+          erp_erro?: string | null
+          erp_pedido?: string | null
+          id?: string
+          total?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacao_pedidos_convite_id_fkey"
+            columns: ["convite_id"]
+            isOneToOne: false
+            referencedRelation: "cotacao_convites"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cotacao_pedidos_cotacao_id_fkey"
             columns: ["cotacao_id"]
             isOneToOne: false
             referencedRelation: "cotacoes"
@@ -6332,6 +6449,15 @@ export type Database = {
           store_id: string
         }[]
       }
+      cotacao_aprovar_pedido: {
+        Args: {
+          p_aprovado_nome: string
+          p_cotacao_id: string
+          p_dias_cobertura: number
+          p_itens: Json
+        }
+        Returns: Json
+      }
       cotacao_criar: {
         Args: {
           p_criado_por: string
@@ -6343,6 +6469,10 @@ export type Database = {
           p_titulo: string
         }
         Returns: string
+      }
+      cotacao_desfazer_aprovacao: {
+        Args: { p_cotacao_id: string }
+        Returns: Json
       }
       cotacao_fornecedor_abrir: {
         Args: { p_senha: string; p_token: string }
