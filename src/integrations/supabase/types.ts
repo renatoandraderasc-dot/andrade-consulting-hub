@@ -3861,6 +3861,78 @@ export type Database = {
           },
         ]
       }
+      produtos_gestao_cotacoes: {
+        Row: {
+          categoria: string
+          codigo: string
+          created_at: string
+          data_envio: string
+          descricao: string
+          ean: string
+          estoque: number | null
+          id: string
+          media_vol: number | null
+          mes: string
+          produto_chave: string
+          store_id: string
+          tipo: string
+          user_id: string
+          user_nome: string | null
+          vr_data: string | null
+          vr_enviado_em: string | null
+          vr_senha: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          categoria?: string
+          codigo?: string
+          created_at?: string
+          data_envio?: string
+          descricao: string
+          ean?: string
+          estoque?: number | null
+          id?: string
+          media_vol?: number | null
+          mes: string
+          produto_chave: string
+          store_id: string
+          tipo: string
+          user_id?: string
+          user_nome?: string | null
+          vr_data?: string | null
+          vr_enviado_em?: string | null
+          vr_senha?: number | null
+        }
+        Update: {
+          categoria?: string
+          codigo?: string
+          created_at?: string
+          data_envio?: string
+          descricao?: string
+          ean?: string
+          estoque?: number | null
+          id?: string
+          media_vol?: number | null
+          mes?: string
+          produto_chave?: string
+          store_id?: string
+          tipo?: string
+          user_id?: string
+          user_nome?: string | null
+          vr_data?: string | null
+          vr_enviado_em?: string | null
+          vr_senha?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "produtos_gestao_cotacoes_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           blocked: boolean
