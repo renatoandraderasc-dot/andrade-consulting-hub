@@ -153,9 +153,14 @@ Deno.serve(async (req) => {
 
     const html = await resp.text();
 
-    // o console devolve o erro do Postgres em texto, sem tabela
+    // Sem linhas, o console pode devolver uma página vazia ou apenas "Sucesso".
+    // Isso é um resultado válido (ex.: dia sem compras), não uma falha da loja.
+    // Erros reais do Postgres continuam sendo recusados porque trazem detalhe.
     if (!/<t[rd]/i.test(html)) {
       const detalhe = decodeEnt(html.replace(/<[^>]*>/g, "")).slice(0, 500);
+      if (!detalhe || /^(sucesso|nenhum (registro|resultado)|0 linhas)/i.test(detalhe)) {
+        return json([]);
+      }
       console.error("websac-proxy: resposta sem tabela", { relatorio, detalhe });
       return json({ erro: detalhe, origem: "websac" }, 502);
     }
