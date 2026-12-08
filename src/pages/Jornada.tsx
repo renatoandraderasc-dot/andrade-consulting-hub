@@ -25,6 +25,7 @@ import {
   CADENCIA_CLASS, CADENCIA_LABEL, Cadencia, JornadaStatus, STATUS_LABEL,
   hojeSP, navegar, periodoLabel, periodoRef,
 } from "@/lib/jornada";
+import { EdicaoTarefaJornada, parametrosEdicaoTarefa } from "@/lib/jornadaEdicao";
 
 interface Perfil { id: string; chave: string; nome: string; cor: string; ativo: boolean; store_id: string | null }
 interface Template {
@@ -74,7 +75,7 @@ const Jornada = () => {
   const [novoItem, setNovoItem] = useState("");
   const [novaSalvando, setNovaSalvando] = useState(false);
   const [nomes, setNomes] = useState<Record<string, string>>({});
-  const [editar, setEditar] = useState<null | { id: string; titulo: string; descricao: string; rota: string; cadencia: Cadencia }>(null);
+  const [editar, setEditar] = useState<EdicaoTarefaJornada | null>(null);
   const [editSalvando, setEditSalvando] = useState(false);
   const [confirmar, setConfirmar] = useState<null | { titulo: string; texto: string; acao: () => void }>(null);
 
@@ -308,9 +309,11 @@ const Jornada = () => {
   );
 
   const criarTarefa = async () => {
-    const perfilId = perfilDoLogin;
+    const perfilId = novaPerfil || perfilDoLogin;
     if (!novaTitulo.trim() || !loja) return;
-    if (!perfilId) return toast.error("Nenhum perfil da Jornada disponível nesta loja.");
+    if (!perfilId || !perfisVisiveis.some((p) => p.id === perfilId)) {
+      return toast.error("Selecione um perfil válido para esta loja.");
+    }
     setNovaSalvando(true);
     const { data: tplId, error } = await supabase.rpc("jornada_criar_tarefa_pessoal", {
       p_store: loja, p_perfil: perfilId, p_titulo: novaTitulo, p_descricao: "",
@@ -345,15 +348,25 @@ const Jornada = () => {
 
   const salvarEdicao = async () => {
     if (!editar || !editar.titulo.trim()) return;
+    if (!perfisVisiveis.some((p) => p.id === editar.perfilId)) {
+      return toast.error("Selecione um perfil válido para esta loja.");
+    }
     setEditSalvando(true);
-    const { error } = await supabase.rpc("jornada_editar_tarefa_pessoal", {
-      p_template: editar.id, p_titulo: editar.titulo, p_descricao: editar.descricao, p_rota: editar.rota,
-      p_cadencia: editar.cadencia, p_periodo: periodoRef(editar.cadencia, hojeSP()),
-    });
+    const { error } = await supabase.rpc(
+      "jornada_editar_tarefa_pessoal",
+      parametrosEdicaoTarefa(editar, periodoRef(editar.cadencia, hojeSP())),
+    );
     setEditSalvando(false);
     if (error) return toast.error("Não foi possível salvar as alterações.");
     setTemplates((l) => l.map((t) => (t.id === editar.id
-      ? { ...t, titulo: editar.titulo.trim(), descricao: editar.descricao.trim() || null, rota_hub: editar.rota || null, cadencia: editar.cadencia }
+      ? {
+          ...t,
+          titulo: editar.titulo.trim(),
+          descricao: editar.descricao.trim() || null,
+          rota_hub: editar.rota || null,
+          cadencia: editar.cadencia,
+          perfil_id: editar.perfilId,
+        }
       : t)));
     setEditar(null);
     setTick((t) => t + 1);
@@ -637,7 +650,12 @@ const Jornada = () => {
                 <div className="mt-5 flex flex-wrap gap-2">
                   {podeEditar(tpl) && tpl && (
                     <Button size="sm" variant="outline" onClick={() => setEditar({
-                      id: tpl.id, titulo: tpl.titulo, descricao: tpl.descricao || "", rota: tpl.rota_hub || "", cadencia: tpl.cadencia,
+                      id: tpl.id,
+                      titulo: tpl.titulo,
+                      descricao: tpl.descricao || "",
+                      rota: tpl.rota_hub || "",
+                      cadencia: tpl.cadencia,
+                      perfilId: tpl.perfil_id,
                     })}>
                       <Pencil className="w-3.5 h-3.5 mr-1.5" /> Editar tarefa
                     </Button>
@@ -696,10 +714,16 @@ const Jornada = () => {
               </div>
             </div>
             <div>
-              <label className="text-xs font-medium">Perfil</label>
-              <p className="mt-1 rounded-md border border-border bg-muted px-2 py-2 text-sm">
-                {perfis.find((p) => p.id === perfilDoLogin)?.nome || "—"} <span className="text-xs text-muted-foreground">(seu login)</span>
-              </p>
+              <label htmlFor="novo-perfil-tarefa" className="text-xs font-medium">Perfil</label>
+              <select
+                id="novo-perfil-tarefa"
+                value={novaPerfil}
+                onChange={(e) => setNovaPerfil(e.target.value)}
+                className="mt-1 w-full rounded-md border border-border bg-secondary px-2 py-2 text-sm"
+              >
+                <option value="">Selecione o perfil…</option>
+                {perfisVisiveis.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              </select>
             </div>
             <div>
               <label className="text-xs font-medium">Módulo para executar (opcional)</label>
@@ -759,6 +783,17 @@ const Jornada = () => {
                       onClick={() => setEditar({ ...editar, cadencia: c })}>{CADENCIA_LABEL[c]}</Button>
                   ))}
                 </div>
+              </div>
+              <div>
+                <label htmlFor="editar-perfil-tarefa" className="text-xs font-medium">Perfil</label>
+                <select
+                  id="editar-perfil-tarefa"
+                  value={editar.perfilId}
+                  onChange={(e) => setEditar({ ...editar, perfilId: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-border bg-secondary px-2 py-2 text-sm"
+                >
+                  {perfisVisiveis.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                </select>
               </div>
               <div>
                 <label className="text-xs font-medium">Módulo para executar</label>

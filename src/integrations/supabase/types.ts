@@ -6241,6 +6241,18 @@ export type Database = {
             }
             Returns: undefined
           }
+        | {
+            Args: {
+              p_cadencia: string
+              p_descricao: string
+              p_perfil: string
+              p_periodo: string
+              p_rota: string
+              p_template: string
+              p_titulo: string
+            }
+            Returns: undefined
+          }
       jornada_nomes_usuarios: {
         Args: { p_ids: string[]; p_store: string }
         Returns: {
