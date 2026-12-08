@@ -38,12 +38,12 @@ Deno.test("margem calculada pelo lucro, mesmo com margem em % no relatório", ()
   assertEquals(produtoDe({ codigo: 1, vendas: 100, margem_pct: 20 }).margem, 0.2);
 });
 
-import { faltaAteDia } from "./resumo.ts";
-Deno.test("consulta a loja só quando o Hub não tem dados até o dia fechado", () => {
-  assertEquals(faltaAteDia("2026-12-07", 120, "2026-12-07"), false);
-  assertEquals(faltaAteDia("2026-12-06", 120, "2026-12-07"), true);
-  assertEquals(faltaAteDia("", 0, "2026-12-07"), true);
-  assertEquals(faltaAteDia("2026-12-07", 0, "2026-12-07"), true);
+import { vendaDoDia } from "./resumo.ts";
+Deno.test("venda do resumo vem da consulta na hora; a venda salva só vale para loja sem conexão", () => {
+  assertEquals(vendaDoDia({ consultada: 500, porProduto: 480, salva: 900, semLigacao: false }), 500);
+  assertEquals(vendaDoDia({ consultada: 0, porProduto: 480, salva: 900, semLigacao: false }), 480);
+  assertEquals(vendaDoDia({ consultada: 0, porProduto: 0, salva: 900, semLigacao: false }), 0);
+  assertEquals(vendaDoDia({ consultada: 0, porProduto: 0, salva: 900, semLigacao: true }), 900);
 });
 
 import { vendidosDoDia } from "./resumo.ts";

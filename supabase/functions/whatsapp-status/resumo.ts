@@ -107,5 +107,7 @@ export function produtosFrequentes(dias: Record<string, unknown>[][], minimo = 0
   return [...cont.values()].filter((x) => x.dias / total >= minimo).map((x) => ({ ...x, pct: x.dias / total })).sort((a, b) => b.dias - a.dias || a.codigo - b.codigo);
 }
 
-/** Falta dado até o dia fechado: nada salvo, leitura vazia ou parada antes dele. Só então a loja é consultada. */
-export const faltaAteDia = (fimSalvo: string, linhasSalvas: number, dia: string) => !fimSalvo || linhasSalvas <= 0 || fimSalvo < dia;
+/** Venda de um dia no resumo: a consultada na loja na hora; sem ela, a soma das vendas por produto consultadas;
+ *  a venda salva nas metas só vale para loja sem conexão, que não tem o que consultar. */
+export const vendaDoDia = (v: { consultada: number; porProduto: number; salva: number; semLigacao: boolean }) =>
+  v.consultada > 0 ? v.consultada : v.porProduto > 0 ? v.porProduto : v.semLigacao ? v.salva : 0;

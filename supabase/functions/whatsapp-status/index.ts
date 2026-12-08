@@ -6,7 +6,7 @@ import { consultarComCache } from "../_shared/cacheRelatorio.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
 import { canonDept, dataDe, realizadoPic, statusPic, textoPic, type MetaDia } from "./pic.ts";
-import { brl, codigosForaMix, custoMaior, faltaAteDia, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendidosDoDia } from "./resumo.ts";
+import { brl, codigosForaMix, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendaDoDia, vendidosDoDia } from "./resumo.ts";
 
 const Body = z.object({
   modo: z.enum(["diario", "nota", "frequentes"]),
@@ -148,59 +148,60 @@ Deno.serve(async (req) => {
     const inicioSemana = addDias(dia, -((dow + 6) % 7)); // segunda-feira
     let q = db.from("whatsapp_contatos").select("id,telefone,store_id,status_itens").eq("ativo", true).not("store_id", "is", null);
     if (contato_id) q = q.eq("id", contato_id);
+    if (p.data.store_id) q = q.eq("store_id", p.data.store_id);
     const { data: contatos } = await q;
     if (p.data.previa && p.data.itens) for (const c of contatos || []) c.status_itens = p.data.itens;
     const alvo = (contatos || []).filter((c) => (c.status_itens || []).length);
     const textos = new Map<string, Record<string, string>>();
     const fimMes = addDias(addDias(inicioMes, 31).slice(0, 8) + "01", -1);
-    // Leitura mais recente salva no Hub do início do mês até `dia` (ou até o último dia salvo antes dele).
-    const doMesSalvo = async (store: string, relatorio: string) => {
-      const { data } = await db.from("relatorio_cache").select("dados,fim").eq("store_id", store).eq("relatorio", relatorio).eq("params->>inicio", inicioMes).gte("fim", inicioMes).lte("fim", dia).gt("linhas", 0).order("fim", { ascending: false }).order("atualizado_em", { ascending: false }).limit(1);
-      return { fim: String(data?.[0]?.fim ?? ""), ls: linhas(data?.[0]?.dados) };
-    };
-    // Consulta a loja na hora, só para o que falta até `dia`, e guarda no Hub. Devolve "" ou o motivo da falha.
-    const prazo = Date.now() + (contato_id ? 100_000 : 300_000); // teste na tela precisa responder antes do limite do navegador
+    // Resumo diário: nada vem de leitura salva. Cada número é consultado na loja na hora (uma consulta por vez,
+    // dentro do prazo); a resposta fica guardada no Hub só como registro, e o que falhar é dito na mensagem.
+    type Leitura = { fim: string; ls: Record<string, unknown>[]; erro: string };
+    const prazo = Date.now() + (contato_id ? 130_000 : 300_000); // teste na tela precisa responder antes do limite do navegador
     const cfgs = new Map<string, Awaited<ReturnType<typeof carregarConfigLoja>>>();
-    const consultarLoja = async (store: string, relatorio: string, params: Record<string, unknown>): Promise<string> => {
-      const resta = prazo - Date.now();
-      if (resta < 8000) return "não houve tempo de consultar a loja";
+    const config = async (store: string) => {
       if (!cfgs.has(store)) cfgs.set(store, await carregarConfigLoja(url, service, store).catch(() => null));
-      const cfg = cfgs.get(store);
-      if (!cfg) return "a loja não tem conexão cadastrada";
+      return cfgs.get(store) ?? null;
+    };
+    const aoVivo = async (store: string, relatorio: string, params: Record<string, unknown>): Promise<Leitura> => {
+      const falha = (erro: string): Leitura => ({ fim: "", ls: [], erro });
+      const cfg = await config(store);
+      if (!cfg) return falha("a loja não tem conexão cadastrada");
+      const resta = prazo - Date.now();
+      if (resta < 8000) return falha("não houve tempo de consultar a loja");
       try {
         const r = await consultarComCache({ supabaseUrl: url, serviceKey: service, storeId: store, relatorio, params, cfg, forcar: true, origem: "job", timeoutMs: Math.min(60000, resta - 3000) });
-        if (r.ok) return "";
+        if (r.ok) return { fim: String(params.fim ?? ""), ls: linhas(r.dados), erro: "" };
         console.error("consulta", store, relatorio, r.erro);
-        return r.semConexao ? "a loja está sem conexão" : "a loja não respondeu à consulta";
-      } catch (e) { console.error("consulta", store, relatorio, e); return "a loja não respondeu à consulta"; }
+        return falha(r.semConexao ? "a loja está sem conexão" : "a loja não respondeu à consulta");
+      } catch (e) { console.error("consulta", store, relatorio, e); return falha("a loja não respondeu à consulta"); }
     };
-    // Leitura do mês até `dia`: se o Hub parou antes, consulta a loja (só relatórios que ela já entregou, ou `tentar`).
-    const doMesAteDia = async (store: string, relatorio: string, tentar = false) => {
-      const r = await doMesSalvo(store, relatorio);
-      if (!faltaAteDia(r.fim, r.ls.length, dia)) return r;
-      if (!tentar && !r.fim) {
+    // Mês até `dia`, consultado na hora. Sem `tentar`, só pede relatórios que a loja já entregou alguma vez.
+    const doMesAoVivo = async (store: string, relatorio: string, tentar = false): Promise<Leitura> => {
+      if (!tentar) {
         const { data } = await db.from("relatorio_cache").select("id").eq("store_id", store).eq("relatorio", relatorio).gt("linhas", 0).limit(1);
-        if (!data?.length) return r;
+        if (!data?.length) return { fim: "", ls: [], erro: "a loja não entrega este relatório" };
       }
-      return (await consultarLoja(store, relatorio, { inicio: inicioMes, fim: dia })) ? r : await doMesSalvo(store, relatorio);
+      const r = await aoVivo(store, relatorio, { inicio: inicioMes, fim: dia });
+      return r.ls.length ? r : { ...r, fim: "", erro: r.erro || "a loja não devolveu dados" };
     };
-    // Status do PIC: mesmos departamentos e índices da tela PIC da loja, só com dados salvos no Hub.
+    // Status do PIC: mesmos departamentos e índices da tela PIC da loja, com os números consultados na hora.
     const blocoPic = async (store: string) => {
       // Uma consulta por vez: pontes lentas caem com consultas em paralelo.
-      const porDia = await doMesAteDia(store, "vendas_secao_dia");
-      const porPeriodo = await doMesAteDia(store, "vendas_secao_periodo", !porDia.ls.length);
+      const porDia = await doMesAoVivo(store, "vendas_secao_dia");
+      const porPeriodo = await doMesAoVivo(store, "vendas_secao_periodo", !porDia.ls.length);
       const [cfg, mapas, mm] = await Promise.all([
         db.from("site_content").select("id,data").in("id", ["pic_departments", "pic_kpis"]),
         db.from("vr_secao_departamento").select("secao_vr,department").eq("store_id", store),
         db.from("meta_mix").select("department,meta_mix").eq("store_id", store).eq("ano", Number(dia.slice(0, 4))).eq("mes", Number(dia.slice(5, 7))),
       ]);
-      // Prefere o relatório com venda por dia; depois o mais atualizado; por último o total por departamento.
+      // Prefere o relatório com venda por dia; por último o total por departamento.
       const datado = (x: { ls: Record<string, unknown>[] }) => x.ls.length > 0 && x.ls.every((l) => dataDe(l));
-      let venda = [porDia, porPeriodo].filter((x) => x.ls.length).sort((a, b) => Number(datado(b)) - Number(datado(a)) || (a.fim < b.fim ? 1 : -1))[0];
-      if (!venda) venda = await doMesSalvo(store, "kpis_pic_periodo");
-      if (!venda.ls.length) return "🏁 Status do PIC: vendas por departamento do mês ainda não salvas no Hub.";
-      const mix = await doMesAteDia(store, "mix_positivacao_periodo");
-      const kpi = await doMesAteDia(store, "kpis_periodo");
+      let venda = [porDia, porPeriodo].filter((x) => x.ls.length).sort((a, b) => Number(datado(b)) - Number(datado(a)))[0];
+      if (!venda) venda = await doMesAoVivo(store, "kpis_pic_periodo");
+      if (!venda.ls.length) return `🏁 Status do PIC: sem as vendas por departamento do mês (${porPeriodo.erro || venda.erro}).`;
+      const mix = await doMesAoVivo(store, "mix_positivacao_periodo");
+      const kpi = await doMesAoVivo(store, "kpis_periodo");
       const metas: MetaDia[] = [];
       for (let de = 0; ; de += 1000) {
         const { data } = await db.from("store_daily_metrics").select("date,department,meta_vendas,meta_lucro,meta_volume,meta_mix").eq("store_id", store).gte("date", inicioMes).lte("date", fimMes).order("date").order("department").range(de, de + 999);
@@ -212,59 +213,66 @@ Deno.serve(async (req) => {
       const s = statusPic({
         visiveis: lista("pic_departments"), kpis: lista("pic_kpis"), metas, dia,
         metaMix: Object.fromEntries((mm.data || []).map((m) => [canonDept(m.department), num(m.meta_mix)])),
-        real: realizadoPic(venda.ls, mix.fim === venda.fim ? mix.ls : [], Object.fromEntries((mapas.data || []).map((m) => [chave(m.secao_vr), m.department]))),
-        totalLoja: kpi.fim === venda.fim ? num(ler(kpi.ls[0] || {}, ["faturamento", "total_vendido", "vendas"])) : 0,
+        real: realizadoPic(venda.ls, mix.ls, Object.fromEntries((mapas.data || []).map((m) => [chave(m.secao_vr), m.department]))),
+        totalLoja: num(ler(kpi.ls[0] || {}, ["faturamento", "total_vendido", "vendas"])),
       });
       return textoPic(s, dia);
     };
     const blocos = async (store: string) => {
       if (textos.has(store)) return textos.get(store)!;
       const b: Record<string, string> = {};
+      const quer = (...itens: string[]) => alvo.some((c) => c.store_id === store && itens.some((i) => c.status_itens.includes(i)));
       const diasDoMes: string[] = []; for (let x = inicioMes; x <= dia; x = addDias(x, 1)) diasDoMes.push(x);
-      // Compras × Vendas: consulta a loja antes de enviar os dias do mês que ainda estão vazios no Hub.
-      let cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
-      const vazios = diasDoMes.filter((x) => !(cv.get(x) || []).length).slice(-2);
-      if (vazios.length) {
-        for (const x of vazios) await consultarLoja(store, "compras_vendas_periodo", { inicio: x, fim: x });
-        cv = await cache(store, "compras_vendas_periodo", inicioMes, dia);
-      }
+      const semLigacao = !(await config(store)); // loja sem conexão não tem o que consultar: vale a venda lançada nas metas
+      // Compras × Vendas, um dia por consulta, sempre na loja. O dia fechado vem primeiro.
+      const cv = new Map<string, Record<string, unknown>[]>();
+      const falhas = new Map<string, string>();
+      const lerDia = async (x: string) => { const r = await aoVivo(store, "compras_vendas_periodo", { inicio: x, fim: x }); if (r.erro) falhas.set(x, r.erro); else cv.set(x, r.ls); };
+      await lerDia(dia);
       const soma = (dias: string[], k: "venda" | "compra") => dias.reduce((s, x) => s + somar(cv.get(x) || [], NOMES[k]), 0);
-      const todos = [...cv.keys()];
+      // Vendas por produto do dia: para as listas de produtos e como garantia da venda do dia.
+      let rk: Record<string, unknown>[] | undefined;
+      let semRk = "";
+      if (quer("margem_negativa", "nao_vendidos") || soma([dia], "venda") <= 0) {
+        const r = await aoVivo(store, "ranking_produtos", { inicio: dia, fim: dia, limite: 200000 });
+        rk = r.ls; semRk = r.erro || (r.ls.length ? "" : "a loja não devolveu vendas por produto");
+      }
+      if (quer("pic")) {
+        try { b.pic = await blocoPic(store); } catch (e) { console.error("pic", store, e); b.pic = "🏁 Status do PIC: não foi possível consultar a loja."; }
+      }
+      // Demais dias do mês (totais de compras e meta do mês), do mais recente para o mais antigo.
+      // Se o dia fechado já falhou, não insiste nos outros.
+      if (quer("meta_mes", "compras") && !semLigacao && cv.has(dia)) for (const x of diasDoMes.slice(0, -1).reverse()) await lerDia(x);
+      const faltam = (dias: string[]) => (semLigacao ? [] : dias.filter((x) => !cv.has(x)));
+      const motivoDe = (dias: string[]) => falhas.get(dias[dias.length - 1]) || falhas.get(dia) || "não houve tempo de consultar a loja";
       const { data: met } = await db.from("store_daily_metrics").select("date,meta_vendas,realizado_vendas").eq("store_id", store).eq("department", "LOJA").gte("date", inicioMes).lte("date", addDias(inicioMes, 31));
       const doMes = (met || []).filter((m) => m.date.slice(0, 7) === dia.slice(0, 7));
-      // Realizado do dia: métrica salva ou, se zerada, a venda do Compras × Vendas.
-      let rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
-      // Sem vendas por produto do dia no Hub: consulta a loja na hora e guarda.
-      let semRk = "";
-      if (!rk?.length) {
-        semRk = await consultarLoja(store, "ranking_produtos", { inicio: dia, fim: dia, limite: 200000 });
-        if (!semRk) rk = (await cache(store, "ranking_produtos", dia, dia)).get(dia);
-        if (!rk?.length && !semRk) semRk = "a loja não devolveu vendas por produto";
-      }
-      // Garantia extra: venda do dia somada pelos produtos, quando o Compras × Vendas não traz o valor.
       const vendaRk = somar(rk || [], NOMES.venda);
-      const realDe = (x: string) => { const r = num(doMes.find((m) => m.date === x)?.realizado_vendas); if (r > 0) return r; const v = soma([x], "venda"); return v > 0 ? v : x === dia ? vendaRk : 0; };
+      const realDe = (x: string) => vendaDoDia({ consultada: soma([x], "venda"), porProduto: x === dia ? vendaRk : 0, salva: num(doMes.find((m) => m.date === x)?.realizado_vendas), semLigacao });
       const metaDe = (x: string) => num(doMes.find((m) => m.date === x)?.meta_vendas);
       const comVenda = diasDoMes.filter((x) => realDe(x) > 0);
-      b.__sem_venda = realDe(dia) > 0 ? "" : "1";
       const rDia = realDe(dia), mDia = metaDe(dia);
+      b.__sem_venda = rDia > 0 ? "" : falhas.get(dia) || semRk || "a loja não devolveu venda";
       b.meta_dia = mDia > 0 && rDia > 0
         ? `${rDia >= mDia ? "✅ *Bateu a meta do dia*" : "❌ *Não bateu a meta do dia*"}\nVendido ${brl(rDia)} de ${brl(mDia)} (${pct(rDia / mDia)})`
-        : "Meta do dia: sem meta ou venda registrada.";
+        : mDia > 0 ? `Meta do dia: sem a venda do dia (${b.__sem_venda}).` : "Meta do dia: não cadastrada.";
       const metaMes = doMes.reduce((s, m) => s + num(m.meta_vendas), 0);
       const ultimo = comVenda[comVenda.length - 1];
       const metaAte = ultimo ? diasDoMes.filter((x) => x <= ultimo).reduce((s, x) => s + metaDe(x), 0) : 0;
       const realMes = comVenda.reduce((s, x) => s + realDe(x), 0);
-      b.meta_mes = metaMes > 0
-        ? `🎯 *Meta do mês*\nRealizado ${brl(realMes)} de ${brl(metaMes)} (${pct(realMes / metaMes)})\nMeta acumulada até ${ultimo ? dataBR(ultimo) : "-"}: ${brl(metaAte)} → ${realMes >= metaAte ? "à frente" : "atrás"} em ${brl(Math.abs(realMes - metaAte))}`
-        : "Meta do mês: não cadastrada.";
+      const faltaMes = faltam(diasDoMes.filter((x) => x !== dia || !rDia));
+      b.meta_mes = !metaMes ? "Meta do mês: não cadastrada."
+        : faltaMes.length ? `🎯 Meta do mês: faltou consultar ${faltaMes.length} dia(s) na loja (${motivoDe(faltaMes)}).`
+        : `🎯 *Meta do mês*\nRealizado ${brl(realMes)} de ${brl(metaMes)} (${pct(realMes / metaMes)})\nMeta acumulada até ${ultimo ? dataBR(ultimo) : "-"}: ${brl(metaAte)} → ${realMes >= metaAte ? "à frente" : "atrás"} em ${brl(Math.abs(realMes - metaAte))}`;
       const cDia = soma([dia], "compra"), vDia = soma([dia], "venda");
+      const totalCompras = (dias: string[]) => { const f = dias.filter((x) => !cv.has(x)); return f.length ? `faltou consultar ${f.length} dia(s) na loja (${motivoDe(f)})` : brl(soma(dias, "compra")); };
+      const semDia = `não foi possível consultar a loja (${falhas.get(dia) || "a loja não tem conexão cadastrada"}).`;
       b.compras = cv.has(dia)
-        ? `🛒 *Compras*\nDia: ${brl(cDia)}\nSemana: ${brl(soma(todos.filter((x) => x >= inicioSemana), "compra"))}\nMês: ${brl(soma(todos, "compra"))}`
-        : "Compras: dados do dia ainda não salvos no Hub.";
+        ? `🛒 *Compras*\nDia: ${brl(cDia)}\nSemana: ${totalCompras(diasDoMes.filter((x) => x >= inicioSemana))}\nMês: ${totalCompras(diasDoMes)}`
+        : `Compras: ${semDia}`;
       b.compras_vendas = cv.has(dia) && vDia > 0
         ? `⚖️ *Compras × Vendas do dia*\nCompras ${brl(cDia)} × Vendas ${brl(vDia)} = ${pct(cDia / vDia)}`
-        : "Compras × Vendas: dados do dia ainda não salvos no Hub.";
+        : cv.has(dia) ? "Compras × Vendas: a loja não devolveu venda no dia." : `Compras × Vendas: ${semDia}`;
       const fora = await (async () => {
         const fm: { codigo: string | null }[] = [];
         for (let de = 0; ; de += 1000) {
@@ -298,16 +306,21 @@ Deno.serve(async (req) => {
         b.margem_negativa = `📉 Vendidos com prejuízo: sem as vendas por produto de ${dataBR(dia)} (${semRk}).`;
         b.nao_vendidos = `🚫 Não venderam no dia: sem as vendas por produto de ${dataBR(dia)} (${semRk}).`;
       }
-      if (alvo.some((c) => c.store_id === store && c.status_itens.includes("pic"))) {
-        try { b.pic = await blocoPic(store); } catch (e) { console.error("pic", store, e); b.pic = "🏁 Status do PIC: não foi possível ler os dados salvos."; }
-      }
       textos.set(store, b);
       return b;
     };
+    // Envio geral: uma chamada por loja, cada uma com o seu prazo, para as consultas na hora caberem.
+    // Lojas diferentes rodam juntas; dentro de cada loja as consultas continuam uma por vez.
+    if (!restrito && !contato_id && !p.data.store_id) {
+      const lojas = [...new Set(alvo.map((c) => c.store_id as string))];
+      const rs = await Promise.allSettled(lojas.map((s) => fetch(`${url}/functions/v1/whatsapp-status`, { method: "POST", headers: { Authorization: `Bearer ${service}`, "Content-Type": "application/json" }, body: JSON.stringify({ modo: "diario", store_id: s, data: dia }) }).then((r) => r.json())));
+      const falhas = rs.filter((r) => r.status === "rejected" || r.value?.error).length;
+      return json({ ok: true, dia, lojas: lojas.length, falhas, enviados: rs.reduce((t, r) => t + (r.status === "fulfilled" ? Number(r.value?.enviados) || 0 : 0), 0) });
+    }
     let n = 0; let motivo = contato_id && !alvo.length ? "Contato inativo, sem loja ou sem itens marcados." : "";
     for (const c of alvo) {
       const b = await blocos(c.store_id!);
-      if (b.__sem_venda) { motivo = `Não há venda registrada no Hub para ${dataBR(dia)} nesta loja; o resumo não é enviado sem venda.`; continue; } // sem venda registrada no dia anterior: não envia
+      if (b.__sem_venda) { motivo = `Sem venda de ${dataBR(dia)} na consulta à loja (${b.__sem_venda}); o resumo não é enviado sem venda.`; continue; } // sem venda registrada no dia anterior: não envia
       const msg = [`📊 *Resumo de ${dataBR(dia)} — ${await lojaNome(c.store_id!)}*`, ...ITENS.filter((i) => c.status_itens.includes(i)).map((i) => b[i])].join("\n\n");
       if (p.data.previa && contato_id) return json({ ok: true, dia, enviados: 0, previa: msg });
       const chave = `diario:${dia}:${c.id}`;
