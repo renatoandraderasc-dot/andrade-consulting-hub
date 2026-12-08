@@ -33,6 +33,7 @@ export const APP_MODULES = [
   { key: "admin_padaria_import", label: "Admin: Import Padaria", path: "/admin/padaria-import" },
   { key: "repricing", label: "Re-PRICING", path: "/repricing" },
   { key: "pricing", label: "Pricing", path: "/precificacao/pricing" },
+  { key: "precificacao_festas", label: "Oportunidade de Festas", path: "/precificacao/festas" },
   { key: "checklist", label: "Checklist", path: "/checklist" },
   { key: "checklist_temperatura", label: "Checklist de Temperaturas", path: "/checklist-temperatura" },
   { key: "catalogo", label: "Catálogo de Produtos", path: "/catalogo" },
