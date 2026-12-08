@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload, Users } from "lucide-react";
+import { Ban, CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload, Users } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,13 @@ import { useGestaoProdutos } from "@/hooks/useGestaoProdutos";
 import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { selecionarProdutosGestao, processarLoteGestao, contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
+import { chaveForaMix, estaForaMix, useForaMix } from "@/lib/foraMix";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
 type Ciente = Tables<"produtos_gestao_cientes">;
 type Cotacao = Tables<"produtos_gestao_cotacoes">;
+type Acao = "ciente" | "cotacao" | "fora_mix";
 type ProdutoPendente = ProdutoGestao & { estoque: number | null };
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 const statusVr = (c: Partial<Cotacao>) => c.vr_senha && c.vr_data ? `Senha ${c.vr_senha} · ${dataBR(c.vr_data)}` : null;
@@ -44,12 +46,12 @@ export default function GestaoProdutos() {
   const [tipo, setTipo] = useState("todos");
   const [aba, setAba] = useState("pendentes");
   const [salvando, setSalvando] = useState<string | null>(null);
-  const [acaoSalvando, setAcaoSalvando] = useState<"ciente" | "cotacao" | null>(null);
+  const [acaoSalvando, setAcaoSalvando] = useState<Acao | null>(null);
   const [dataCotacao, setDataCotacao] = useState("todas");
   const [enviandoVr, setEnviandoVr] = useState(false);
   const [envioVr, setEnvioVr] = useState<{ data: string; senha: number; enviados: number; jaExistiam: number; fora: string[] } | null>(null);
   const [selecao, setSelecao] = useState<{ contexto: string; chaves: Set<string> }>({ contexto: "", chaves: new Set() });
-  const [confirmacao, setConfirmacao] = useState<"ciente" | "cotacao" | null>(null);
+  const [confirmacao, setConfirmacao] = useState<Acao | null>(null);
   const [progressoLote, setProgressoLote] = useState<{ feitos: number; total: number } | null>(null);
   const travaLote = useRef(false);
   const [pagina, setPagina] = useState(1);
@@ -57,6 +59,7 @@ export default function GestaoProdutos() {
   const dados = useGestaoProdutos(storeId, ano, numeroMes);
   const queryClient = useQueryClient();
   const mesData = `${mes}-01`;
+  const foraMix = useForaMix(storeId);
   const queryKey = ["gestao-produtos-cientes", user?.id, storeId, mesData];
   const cientes = useQuery({
     queryKey, enabled: !!storeId && !!user,
@@ -104,7 +107,7 @@ export default function GestaoProdutos() {
 
   useEffect(() => { setPagina(1); }, [busca, categoria, tipo, aba, storeId, mes, dataCotacao]);
   useEffect(() => { setDataCotacao("todas"); setEnvioVr(null); }, [storeId, mes]);
-  const permitidos = dados.produtos.filter((p) => !loadingDept && permiteDept(p.categoria));
+  const permitidos = dados.produtos.filter((p) => !loadingDept && permiteDept(p.categoria) && !estaForaMix(foraMix.indice, p));
   const marcados = (cientes.data ?? []).filter((p) => !loadingDept && permiteDept(p.categoria));
   const cotados = (cotacoes.data ?? []).filter((p) => !loadingDept && permiteDept(p.categoria));
   const pendentes = pendenciasGestao(permitidos, [...marcados, ...cotados], storeId, mesData);
@@ -123,8 +126,8 @@ export default function GestaoProdutos() {
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / PAGE_SIZE));
   const paginaAtual = Math.min(pagina, totalPaginas);
   const visiveis = filtradas.slice((paginaAtual - 1) * PAGE_SIZE, paginaAtual * PAGE_SIZE);
-  const pronto = !dados.loading && !dados.erro && dados.nivelProduto && !loadingDept && !cientes.isPending && !cientes.error && !cotacoes.isPending && !cotacoes.error;
-  const carregando = aba === "pendentes" ? dados.loading || cientes.isPending || cotacoes.isPending || loadingDept : aba === "cotacao" ? cotacoes.isPending || loadingDept : cientes.isPending || loadingDept;
+  const pronto = !dados.loading && !dados.erro && dados.nivelProduto && !loadingDept && !cientes.isPending && !cientes.error && !cotacoes.isPending && !cotacoes.error && foraMix.consulta.isSuccess;
+  const carregando = aba === "pendentes" ? dados.loading || cientes.isPending || cotacoes.isPending || foraMix.consulta.isPending || loadingDept : aba === "cotacao" ? cotacoes.isPending || loadingDept : cientes.isPending || loadingDept;
   const podeExibir = aba === "cientes" ? cientes.isSuccess && !loadingDept : aba === "cotacao" ? cotacoes.isSuccess && !loadingDept : pronto;
   const semBase = aba === "pendentes" && !dados.loading && !dados.erro && !dados.nivelProduto;
 
@@ -137,12 +140,12 @@ export default function GestaoProdutos() {
     setSelecao((anterior) => ({ contexto: contextoSelecao, chaves: selecionarProdutosGestao(anterior.contexto === contextoSelecao ? anterior.chaves : new Set(), itens, valor) }));
   }
 
-  async function registrarLote(acao: "ciente" | "cotacao") {
+  async function registrarLote(acao: Acao) {
     if (!user || !pronto || salvando || travaLote.current || !selecionados.length) return;
     travaLote.current = true;
     const itens = [...selecionados];
     const contexto = contextoSelecao;
-    const chaveConsulta = [...(acao === "ciente" ? queryKey : queryKeyCotacoes)];
+    const chaveConsulta = acao === "fora_mix" ? chaveForaMix(storeId) : [...(acao === "ciente" ? queryKey : queryKeyCotacoes)];
     const nome = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
     const hoje = hojeSaoPaulo();
     let feitos = 0;
@@ -151,13 +154,15 @@ export default function GestaoProdutos() {
       await processarLoteGestao(itens, async (lote) => {
         const registros = lote.map((p) => ({ store_id: storeId, mes: mesData, produto_chave: p.chave, codigo: p.codigo, ean: p.ean, descricao: p.produto, categoria: p.categoria, tipo: p.tipo, user_id: user.id, user_nome: nome || "Usuário" }));
         const opcoes = { onConflict: "store_id,mes,produto_chave", ignoreDuplicates: true };
-        const resultado = acao === "ciente"
+        const resultado = acao === "fora_mix"
+          ? await supabase.from("produtos_fora_mix").upsert(registros.map(({ mes: _mes, tipo: _tipo, ...r }) => r), { onConflict: "store_id,produto_chave", ignoreDuplicates: true })
+          : acao === "ciente"
           ? await supabase.from("produtos_gestao_cientes").upsert(registros, opcoes)
           : await supabase.from("produtos_gestao_cotacoes").upsert(registros.map((r, i) => ({ ...r, data_envio: hoje, estoque: lote[i].estoque, media_vol: lote[i].mediaVol })), opcoes);
         if (resultado.error) throw resultado.error;
         setSelecao((anterior) => anterior.contexto === contexto ? { contexto, chaves: selecionarProdutosGestao(anterior.chaves, lote, false) } : anterior);
       }, (n) => { feitos = n; setProgressoLote({ feitos: n, total: itens.length }); });
-      toast.success(`${feitos} produtos ${acao === "ciente" ? "marcados como cientes" : "enviados para cotação"}.`);
+      toast.success(`${feitos} produtos ${acao === "fora_mix" ? "colocados fora do mix" : acao === "ciente" ? "marcados como cientes" : "enviados para cotação"}.`);
     } catch {
       toast.error(`${feitos} de ${itens.length} produtos concluídos. Os restantes continuam selecionados para tentar novamente.`);
     } finally {
@@ -192,6 +197,20 @@ export default function GestaoProdutos() {
       await queryClient.invalidateQueries({ queryKey: chaveConsulta });
       toast.success(`Enviado para cotação em ${dataBR(hoje)}.`);
     } catch { toast.error("Não foi possível enviar para cotação. O produto continua pendente."); }
+    finally { setSalvando(null); setAcaoSalvando(null); }
+  }
+
+  async function colocarForaMix(p: ProdutoGestao) {
+    if (!user || !pronto || salvando) return;
+    setSalvando(p.chave); setAcaoSalvando("fora_mix");
+    const chaveConsulta = chaveForaMix(storeId);
+    try {
+      const nomeMetadata = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+      const { error } = await supabase.from("produtos_fora_mix").insert({ store_id: storeId, produto_chave: p.chave, codigo: p.codigo, ean: p.ean, descricao: p.produto, categoria: p.categoria, user_id: user.id, user_nome: nomeMetadata || "Usuário" });
+      if (error && error.code !== "23505") throw error;
+      await queryClient.invalidateQueries({ queryKey: chaveConsulta });
+      toast.success("Produto fora do mix. Para voltar, abra Produtos fora do mix.");
+    } catch { toast.error("Não foi possível colocar o produto fora do mix. Ele continua pendente."); }
     finally { setSalvando(null); setAcaoSalvando(null); }
   }
 
@@ -263,6 +282,7 @@ export default function GestaoProdutos() {
               Volume do dia 1 ao dia {Number(dados.fim.slice(-2))} comparado com os mesmos dias dos 3 meses anteriores.
               Ao marcar Ciente ou Enviar para cotação, o produto sai das pendências somente neste mês.
               O envio para cotação fica registrado com a data do dia.
+              Fora do mix tira o produto dos relatórios de todos os meses, até você devolvê-lo.
             </TooltipContent>
           </Tooltip>
         </div>
@@ -296,7 +316,7 @@ export default function GestaoProdutos() {
               />
             </div>
 
-            <Button className="w-full sm:w-auto" disabled={!storeId || dados.loading || !!salvando} onClick={() => { void dados.refresh(); void cientes.refetch(); void cotacoes.refetch(); }}>
+            <Button className="w-full sm:w-auto" disabled={!storeId || dados.loading || !!salvando} onClick={() => { void dados.refresh(); void cientes.refetch(); void cotacoes.refetch(); void foraMix.consulta.refetch(); }}>
               <RefreshCw className="w-4 h-4 mr-2" />Atualizar
             </Button>
 
@@ -342,6 +362,7 @@ export default function GestaoProdutos() {
                   <TabsTrigger value="cotacao">Em cotação</TabsTrigger>
                 </TabsList>
               </Tabs>
+              <Button asChild variant="link" size="sm" className="h-auto p-0"><Link to="/produtos-fora-mix"><Ban className="mr-1 h-3.5 w-3.5" />Produtos fora do mix{foraMix.consulta.isSuccess ? ` (${foraMix.registros.length})` : ""}</Link></Button>
             </div>
           </div>
 
@@ -404,12 +425,13 @@ export default function GestaoProdutos() {
           </Card>
         )}
 
-        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5">
           {[
             { label: "Sem giro pendentes", valor: pronto ? pendentesFiltrados.filter((p) => p.tipo === "sem_giro").length : "—" },
             { label: "Em queda pendentes", valor: pronto ? pendentesFiltrados.filter((p) => p.tipo === "em_queda").length : "—" },
             { label: "Cientes no mês", valor: cientes.isSuccess && !loadingDept ? cientesFiltrados.length : "—" },
             { label: "Em cotação no mês", valor: cotacoes.isSuccess && !loadingDept ? cotadosFiltrados.length : "—" },
+            { label: "Fora do mix", valor: foraMix.consulta.isSuccess ? foraMix.registros.length : "—" },
           ].map((c) => (
             <Card key={c.label} className="p-4">
               <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{c.label}</div>
@@ -429,14 +451,15 @@ export default function GestaoProdutos() {
             {selecionados.length > 0 && <Button variant="ghost" size="sm" disabled={!!salvando} onClick={() => selecionar(pendentesFiltrados, false)}>Limpar seleção</Button>}
             <Button size="sm" variant="outline" disabled={!!salvando || !selecionados.length} onClick={() => setConfirmacao("ciente")}><Check className="mr-2 h-4 w-4" />Cientes selecionados</Button>
             <Button size="sm" disabled={!!salvando || !selecionados.length} onClick={() => setConfirmacao("cotacao")}><Send className="mr-2 h-4 w-4" />Enviar selecionados para cotação</Button>
-            {progressoLote && <span className="w-full text-sm text-muted-foreground" role="status">{acaoSalvando === "ciente" ? "Registrando ciências" : "Enviando para cotação"}: {progressoLote.feitos} de {progressoLote.total} produtos</span>}
+            <Button size="sm" variant="outline" disabled={!!salvando || !selecionados.length} onClick={() => setConfirmacao("fora_mix")}><Ban className="mr-2 h-4 w-4" />Fora do mix selecionados</Button>
+            {progressoLote && <span className="w-full text-sm text-muted-foreground" role="status">{acaoSalvando === "fora_mix" ? "Colocando fora do mix" : acaoSalvando === "ciente" ? "Registrando ciências" : "Enviando para cotação"}: {progressoLote.feitos} de {progressoLote.total} produtos</span>}
           </div>
         )}
         <AlertDialog open={confirmacao !== null} onOpenChange={(aberto) => { if (!aberto) setConfirmacao(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>{confirmacao === "ciente" ? "Registrar ciências em lote?" : "Enviar produtos para cotação?"}</AlertDialogTitle>
-              <AlertDialogDescription>{selecionados.length} produtos selecionados de {lojas.find((l) => l.id === storeId)?.name} no mês {mes.split("-").reverse().join("/")} sairão das pendências deste mês. {confirmacao === "cotacao" ? "Ficarão na aba Em cotação; este passo não envia ao VR." : "A ciência ficará registrada com seu usuário."} Registros anteriores não serão substituídos.</AlertDialogDescription>
+              <AlertDialogTitle>{confirmacao === "fora_mix" ? "Colocar produtos fora do mix?" : confirmacao === "ciente" ? "Registrar ciências em lote?" : "Enviar produtos para cotação?"}</AlertDialogTitle>
+              <AlertDialogDescription>{selecionados.length} produtos selecionados de {lojas.find((l) => l.id === storeId)?.name} {confirmacao === "fora_mix" ? "deixarão de aparecer nos relatórios de sem giro, em queda e sem venda, em todos os meses. Você pode devolvê-los na tela Produtos fora do mix." : `no mês ${mes.split("-").reverse().join("/")} sairão das pendências deste mês.`} {confirmacao === "fora_mix" ? "" : confirmacao === "cotacao" ? "Ficarão na aba Em cotação; este passo não envia ao VR." : "A ciência ficará registrada com seu usuário."} Registros anteriores não serão substituídos.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => { if (confirmacao) void registrarLote(confirmacao); }}>Confirmar</AlertDialogAction></AlertDialogFooter>
           </AlertDialogContent>
@@ -565,6 +588,7 @@ export default function GestaoProdutos() {
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="outline" disabled={!!salvando || !pronto} onClick={() => { if (item) void marcar(item); }}><Check className="w-4 h-4 mr-2" />{ocupado && acaoSalvando === "ciente" ? "Salvando…" : "Ciente"}</Button>
           <Button size="sm" variant="outline" disabled={!!salvando || !pronto} onClick={() => { if (item) void enviarCotacao(item); }}><Send className="w-4 h-4 mr-2" />{ocupado && acaoSalvando === "cotacao" ? "Enviando…" : "Enviar para cotação"}</Button>
+          <Button size="sm" variant="outline" disabled={!!salvando || !pronto} onClick={() => { if (item) void colocarForaMix(item); }}><Ban className="w-4 h-4 mr-2" />{ocupado && acaoSalvando === "fora_mix" ? "Salvando…" : "Fora do mix"}</Button>
         </div>
       );
     }

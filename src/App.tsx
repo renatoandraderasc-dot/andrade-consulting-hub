@@ -38,6 +38,7 @@ import EstoqueDinamico from "./pages/EstoqueDinamico";
 import MargemBaixa from "./pages/MargemBaixa";
 import ProdutosSemVenda from "./pages/ProdutosSemVenda";
 import GestaoProdutos from "./pages/GestaoProdutos";
+import ProdutosForaMix from "./pages/ProdutosForaMix";
 import Cotacoes from "./pages/Cotacoes";
 import CotacaoDetalhe from "./pages/CotacaoDetalhe";
 import CotarFornecedor from "./pages/CotarFornecedor";
@@ -149,6 +150,7 @@ const App = () => (
             <Route path="/margem-baixa" element={g("margem_baixa", <MargemBaixa />)} />
             <Route path="/produtos-sem-venda" element={g("produtos_sem_venda", <ProdutosSemVenda />)} />
             <Route path="/gestao-produtos" element={g("gestao_produtos", <GestaoProdutos />)} />
+            <Route path="/produtos-fora-mix" element={g("gestao_produtos", <ProdutosForaMix />)} />
             <Route path="/cotacoes" element={g("cotacoes", <Cotacoes />)} />
             <Route path="/cotacoes/:id" element={g("cotacoes", <CotacaoDetalhe />)} />
             <Route path="/cotar/:token" element={<CotarFornecedor />} />

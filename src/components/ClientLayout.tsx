@@ -9,7 +9,7 @@ import {
   BarChart3, CheckSquare, Settings, Settings2, Users, LogOut, Menu, X, ArrowLeft,
   Activity, Target, ClipboardList, DollarSign, Database, RefreshCw, Trophy, Store, ShoppingCart, LayoutTemplate, TrendingUp, Package, KeyRound, Plug, ScanLine, Tags, ChevronDown, Globe, Network,
   Thermometer, LayoutDashboard, FileSpreadsheet, Layers,
-  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase, BookOpen, ImageIcon } from "lucide-react";
+  ShoppingBag, CalendarDays, TrendingDown, GitCompare, Send, Lightbulb, Briefcase, BookOpen, ImageIcon, Ban } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +55,7 @@ export const navGroups: NavGroup[] = [
       { key: "pic", path: "/pic", label: "PIC", icon: Trophy },
       { key: "book", path: "/book", label: "Book", icon: BookOpen },
       { key: "gestao_produtos", path: "/gestao-produtos", label: "Gestão Produtos sem giro e em queda", icon: CheckSquare },
+      { key: "gestao_produtos", path: "/produtos-fora-mix", label: "Produtos fora do mix", icon: Ban },
       { key: "analise_anual", path: "/analise-anual", label: "Análise Anual", icon: TrendingUp },
       { key: "relatorios", path: "/relatorios", label: "Relatórios", icon: FileSpreadsheet },
       { key: "painel_analitico", path: "/painel-analitico", label: "Painel Analítico", icon: BarChart3 },

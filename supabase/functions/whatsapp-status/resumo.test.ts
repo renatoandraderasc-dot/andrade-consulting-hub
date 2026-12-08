@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { custoMaior, margemNegativa, naoVendidos } from "./resumo.ts";
+import { codigosForaMix, custoMaior, margemNegativa, naoVendidos } from "./resumo.ts";
 Deno.test("margem baixa só inclui margem abaixo de 0%", () => {
   const r = margemNegativa([{ codigo: 1, vendas: 10, lucro: -1, margem: -0.1 }, { codigo: 2, vendas: 10, lucro: 0, margem: 0 }, { codigo: 3, vendas: 10, lucro: 0.5, margem: 0.05 }]);
   assertEquals(r.map((x) => x.codigo), [1]);
@@ -51,4 +51,11 @@ Deno.test("resumo compacto do dia mantém os mesmos produtos de venda diária", 
   const dia = linhas([{ CODIGO: 10, PRODUTO: "PAO", VENDAS: 50, CMV: 40 }, { CODIGO: 11, PRODUTO: "SEM VENDA", VENDAS: 0 }]);
   assertEquals(pf([vendidosDoDia(dia), vendidosDoDia(dia)], 0.85), pf([dia, dia], 0.85));
   assertEquals(vendidosDoDia(dia).length, 1);
+});
+
+Deno.test("produto fora do mix sai de vendidos com prejuízo e de não vendidos", () => {
+  const fora = codigosForaMix([{ codigo: "0010" }, { codigo: "" }, { codigo: null }]);
+  assertEquals([...fora], [10]);
+  const neg = margemNegativa([{ codigo: 10, vendas: 10, lucro: -1 }, { codigo: 11, vendas: 10, lucro: -2 }]).filter((x) => !fora.has(x.codigo));
+  assertEquals(neg.map((x) => x.codigo), [11]);
 });

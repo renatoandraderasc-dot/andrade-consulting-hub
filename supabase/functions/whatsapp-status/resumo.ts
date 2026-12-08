@@ -61,6 +61,9 @@ export const reconhecidas = (ranking: Linha[]) => ranking.filter((r) => { const 
 export const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
 
+/** Códigos que a loja tirou do mix: ficam fora das listas de produtos do resumo. */
+export const codigosForaMix = (registros: { codigo: string | null }[]) => new Set(registros.map((r) => num(r.codigo)).filter((c) => c > 0));
+
 /** Produtos vendidos com prejuízo (margem abaixo de 0%), maiores perdas primeiro. */
 export function margemNegativa(ranking: Record<string, unknown>[]) {
   return ranking

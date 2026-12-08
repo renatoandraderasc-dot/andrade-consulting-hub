@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CartProgressOverlay } from "@/components/CartProgress";
+import { estaForaMix, useForaMix } from "@/lib/foraMix";
 
 // ============================================================
 // Capilaridade de Mix
@@ -307,10 +308,12 @@ const CapilaridadeMix = () => {
   );
 
   // Base para o grafico de distribuicao: todos os filtros menos o de capilaridade
+  const foraMix = useForaMix(storeId).indice;
   const semFiltroCap = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return (linhas || []).filter((l) => {
       if (!permiteDept(l.departamento)) return false;
+      if (estaForaMix(foraMix, { codigo: l.codigo, ean: l.barras })) return false;
       if (fDep !== "__all__" && l.departamento !== fDep) return false;
       if (fAbc1.length && !fAbc1.includes(l.abc[0])) return false;
       if (fAbc2 !== "__all__" && l.abc !== fAbc2) return false;
@@ -318,7 +321,7 @@ const CapilaridadeMix = () => {
       if (q && ![l.codigo, l.descricao, l.barras].some((v) => v.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [linhas, fDep, fAbc1, fAbc2, soFalhas, busca, mesesPeriodo, restrito]);
+  }, [linhas, fDep, fAbc1, fAbc2, soFalhas, busca, mesesPeriodo, restrito, foraMix]);
 
   const filtradas = useMemo(
     () => (fCap.length ? semFiltroCap.filter((l) => fCap.includes(l.capilaridade)) : semFiltroCap),

@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { AlertTriangle, ChevronDown, Download, FileText, PackageX, TrendingDown } from "lucide-react";
 import { useHierarquiaVendas, LinhaHierarquia } from "@/hooks/useHierarquiaVendas";
 import { carregarBaseEstoque, type BaseEstoque } from "@/lib/estoqueBase";
+import { estaForaMix, useForaMix } from "@/lib/foraMix";
 
 // Estoque e codigo de barras por produto (carregarBaseEstoque):
 // compras dos ultimos 90 dias - vendas desde a ultima entrada ate ontem;
@@ -79,6 +80,7 @@ const ProdutosSemGiro = ({ storeId, ano, mes }: Props) => {
   const m2 = useHierarquiaVendas(storeId, periodos[2].inicio, periodos[2].fim);
   const m3 = useHierarquiaVendas(storeId, periodos[3].inicio, periodos[3].fim);
   const baseProduto = useEstoqueAtual(storeId);
+  const foraMix = useForaMix(storeId).indice;
   const estoqueDe = useCallback(
     (l: { codigo: string; ean: string }): number | null => {
       if (!baseProduto) return null;
@@ -139,6 +141,7 @@ const ProdutosSemGiro = ({ storeId, ano, mes }: Props) => {
         .map((a) => a.get(k))
         .filter((x): x is { linha: LinhaHierarquia; volume: number } => !!x && x.volume > 0);
       if (historicos.length === 0) continue;
+      if (estaForaMix(foraMix, { chave: k, codigo: historicos[0].linha.codigo, ean: historicos[0].linha.ean })) continue;
 
       const media = historicos.reduce((s, h) => s + h.volume, 0) / historicos.length;
       const atualItem = cur.get(k);
@@ -168,7 +171,7 @@ const ProdutosSemGiro = ({ storeId, ano, mes }: Props) => {
       semGiro: semGiro.filter((i) => i.categoria === nome).sort((a, b) => b.mediaVol - a.mediaVol),
       emQueda: emQueda.filter((i) => i.categoria === nome).sort((a, b) => b.queda - a.queda),
     }));
-  }, [atual.linhas, m1.linhas, m2.linhas, m3.linhas, estoqueDe, eanDe]);
+  }, [atual.linhas, m1.linhas, m2.linhas, m3.linhas, estoqueDe, eanDe, foraMix]);
 
   if (!storeId) return null;
 

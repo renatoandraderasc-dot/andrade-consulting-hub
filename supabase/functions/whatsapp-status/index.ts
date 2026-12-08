@@ -6,7 +6,7 @@ import { consultarComCache } from "../_shared/cacheRelatorio.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
 import { canonDept, dataDe, realizadoPic, statusPic, textoPic, type MetaDia } from "./pic.ts";
-import { brl, custoMaior, faltaAteDia, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendidosDoDia } from "./resumo.ts";
+import { brl, codigosForaMix, custoMaior, faltaAteDia, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendidosDoDia } from "./resumo.ts";
 
 const Body = z.object({
   modo: z.enum(["diario", "nota", "frequentes"]),
@@ -265,12 +265,24 @@ Deno.serve(async (req) => {
       b.compras_vendas = cv.has(dia) && vDia > 0
         ? `⚖️ *Compras × Vendas do dia*\nCompras ${brl(cDia)} × Vendas ${brl(vDia)} = ${pct(cDia / vDia)}`
         : "Compras × Vendas: dados do dia ainda não salvos no Hub.";
+      const fora = await (async () => {
+        const fm: { codigo: string | null }[] = [];
+        for (let de = 0; ; de += 1000) {
+          const { data, error } = await db.from("produtos_fora_mix").select("codigo").eq("store_id", store).order("id").range(de, de + 999);
+          if (error) { console.error("fora do mix", store, error); return null; }
+          fm.push(...(data || []));
+          if ((data || []).length < 1000) return codigosForaMix(fm);
+        }
+      })();
       if (rk?.length && !reconhecidas(rk)) {
         // Formato de colunas ainda não mapeado: avisa em vez de afirmar que nada vendeu.
         console.error("ranking_produtos em formato desconhecido", store, Object.keys(rk[0]));
         b.margem_negativa = b.nao_vendidos = "Vendas por produto do dia: formato não reconhecido, avise a consultoria.";
-      } else if (rk?.length) {
-        const neg = margemNegativa(rk);
+      } else if (rk?.length && !fora) {
+        // Sem a lista de fora do mix, não reexibe produtos que a loja escondeu.
+        b.margem_negativa = b.nao_vendidos = "Listas de produtos: não foi possível ler os produtos fora do mix.";
+      } else if (rk?.length && fora) {
+        const neg = margemNegativa(rk).filter((x) => !fora.has(x.codigo));
         b.margem_negativa = neg.length
           ? `📉 *Vendidos com prejuízo (${neg.length})*\n` + neg.slice(0, 15).map((x) => `• ${x.produto}: margem ${pct(x.margem)} (${brl(x.lucro)})`).join("\n") + (neg.length > 15 ? `\n…e mais ${neg.length - 15}` : "")
           : "📉 Nenhum produto vendido com prejuízo.";
@@ -278,7 +290,7 @@ Deno.serve(async (req) => {
         const auto = (await frequentes(store, dia)).produtos;
         const mapa = new Map<number, { codigo: number; descricao: string | null }>();
         for (const x of [...auto, ...(manual || [])]) mapa.set(Number(x.codigo), { codigo: Number(x.codigo), descricao: x.descricao });
-        const lista = [...mapa.values()];
+        const lista = [...mapa.values()].filter((x) => !fora.has(x.codigo));
         const nv = naoVendidos(lista || [], rk);
         b.nao_vendidos = !lista?.length ? "Produtos de venda diária: nenhum produto escolhido."
           : nv.length ? `🚫 *Não venderam no dia (${nv.length})*\n` + nv.map((x) => `• ${x.codigo} ${x.descricao ?? ""}`).join("\n") : "✅ Todos os produtos de venda diária venderam.";

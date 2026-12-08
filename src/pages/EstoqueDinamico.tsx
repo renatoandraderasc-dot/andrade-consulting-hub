@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { estaForaMix, useForaMix } from "@/lib/foraMix";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -357,10 +358,12 @@ const EstoqueDinamico = () => {
     [linhas, restrito],
   );
 
+  const foraMix = useForaMix(storeId).indice;
   const filtradas = useMemo(() => {
     const q = busca.trim().toLowerCase();
     return (linhas || []).filter((l) => {
       if (!permiteDept(l.departamento)) return false;
+      if (estaForaMix(foraMix, { codigo: l.codigo, ean: l.barras })) return false;
       if (fDep !== "__all__" && l.departamento !== fDep) return false;
       if (fAbc1.length && !fAbc1.includes(l.abc[0])) return false;
       if (fAbc2 !== "__all__" && l.abc !== fAbc2) return false;
@@ -369,7 +372,7 @@ const EstoqueDinamico = () => {
       if (q && ![l.codigo, l.descricao, l.barras].some((v) => v.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [linhas, fDep, fAbc1, fAbc2, fFaixa, soNaoVendidos, busca]);
+  }, [linhas, fDep, fAbc1, fAbc2, fFaixa, soNaoVendidos, busca, foraMix]);
 
   const ordenadas = useMemo(() => {
     const arr = [...filtradas];

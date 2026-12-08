@@ -4053,6 +4053,54 @@ export type Database = {
         }
         Relationships: []
       }
+      produtos_fora_mix: {
+        Row: {
+          categoria: string
+          codigo: string
+          created_at: string
+          descricao: string
+          ean: string
+          id: string
+          produto_chave: string
+          store_id: string
+          user_id: string
+          user_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          categoria?: string
+          codigo?: string
+          created_at?: string
+          descricao: string
+          ean?: string
+          id?: string
+          produto_chave: string
+          store_id: string
+          user_id: string
+          user_nome?: string | null
+        }
+        Update: {
+          categoria?: string
+          codigo?: string
+          created_at?: string
+          descricao?: string
+          ean?: string
+          id?: string
+          produto_chave?: string
+          store_id?: string
+          user_id?: string
+          user_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "produtos_fora_mix_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       produtos_gestao_cientes: {
         Row: {
           categoria: string

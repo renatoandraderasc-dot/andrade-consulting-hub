@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { estaForaMix, useForaMix } from "@/lib/foraMix";
 import { RefreshCw, Download, Search, ArrowUp, ArrowDown, Info } from "lucide-react";
 import * as XLSX from "xlsx";
 import ClientLayout from "@/components/ClientLayout";
@@ -63,6 +64,7 @@ export default function ProdutosSemVenda() {
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "venda", dir: "desc" });
   const [page, setPage] = useState(1);
   const carga = useRef(0);
+  const foraMix = useForaMix(storeId).indice;
 
   const ontem = useMemo(() => { const d = hojeSP(); d.setDate(d.getDate() - 1); return iso(d); }, []);
   const mesAtual = ontem.slice(0, 7);
@@ -123,7 +125,7 @@ export default function ProdutosSemVenda() {
   // Lista plana com curva ABC pela venda dos 3 meses de referência.
   const linhas = useMemo<Linha[]>(() => {
     if (!ref) return [];
-    const lista = [...produtosSemVenda(ref, atual).values()].flat().filter((p) => permiteDept(p.departamento || "SEM DEPARTAMENTO"));
+    const lista = [...produtosSemVenda(ref, atual).values()].flat().filter((p) => permiteDept(p.departamento || "SEM DEPARTAMENTO") && !estaForaMix(foraMix, { codigo: p.codigo, ean: p.barras }));
     const total = lista.reduce((s, p) => s + Math.max(0, p.venda), 0);
     let acum = 0;
     const abc = new Map<string, string>();
@@ -133,7 +135,7 @@ export default function ProdutosSemVenda() {
     });
     return lista.map((p) => ({ ...p, departamento: p.departamento || "SEM DEPARTAMENTO", abc: abc.get(p.codigo) ?? "D4" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref, atual, restrito]);
+  }, [ref, atual, restrito, foraMix]);
 
   const vendaMes = useMemo(() => {
     const m = new Map<string, number[]>();
