@@ -12,8 +12,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { cotacaoDb, type Fornecedor } from "@/lib/cotacao/tipos";
 import { gerarSenha } from "@/lib/cotacao/util";
 
-type Rascunho = { id?: string; nome: string; contato: string; telefone: string; email: string; senha: string; ativo: boolean };
-const vazio = (): Rascunho => ({ nome: "", contato: "", telefone: "", email: "", senha: gerarSenha(), ativo: true });
+type Rascunho = { id?: string; nome: string; contato: string; telefone: string; email: string; senha: string; ativo: boolean; codigo_erp: string };
+const vazio = (): Rascunho => ({ nome: "", contato: "", telefone: "", email: "", senha: gerarSenha(), ativo: true, codigo_erp: "" });
 
 export default function FornecedoresTab({ storeId, fornecedores, carregando, queryKey }: { storeId: string; fornecedores: Fornecedor[]; carregando: boolean; queryKey: unknown[] }) {
   const queryClient = useQueryClient();
@@ -25,7 +25,7 @@ export default function FornecedoresTab({ storeId, fornecedores, carregando, que
     const nome = edicao.nome.trim();
     if (!nome) { toast.error("Informe o nome do fornecedor."); return; }
     setSalvando(true);
-    const dados = { nome, contato: edicao.contato.trim(), telefone: edicao.telefone.trim(), email: edicao.email.trim(), senha: edicao.senha, ativo: edicao.ativo };
+    const dados = { nome, contato: edicao.contato.trim(), telefone: edicao.telefone.trim(), email: edicao.email.trim(), senha: edicao.senha, ativo: edicao.ativo, codigo_erp: edicao.codigo_erp.trim() };
     const { error } = edicao.id
       ? await cotacaoDb.from("cotacao_fornecedores").update(dados).eq("id", edicao.id)
       : await cotacaoDb.from("cotacao_fornecedores").insert({ ...dados, store_id: storeId });
@@ -59,12 +59,13 @@ export default function FornecedoresTab({ storeId, fornecedores, carregando, que
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-muted/40 text-muted-foreground">
-                  <tr>{["Fornecedor", "Contato", "Telefone / WhatsApp", "E-mail", "Senha", "Situação", ""].map((h) => <th key={h} className="px-3 py-2 text-left font-medium whitespace-nowrap">{h}</th>)}</tr>
+                  <tr>{["Fornecedor", "Cód. no ERP", "Contato", "Telefone / WhatsApp", "E-mail", "Senha", "Situação", ""].map((h) => <th key={h} className="px-3 py-2 text-left font-medium whitespace-nowrap">{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {fornecedores.map((f) => (
                     <tr key={f.id} className="border-t border-border hover:bg-muted/30">
                       <td className="px-3 py-2 font-medium min-w-[180px]">{f.nome}</td>
+                      <td className="px-3 py-2 whitespace-nowrap tabular-nums">{f.codigo_erp || "—"}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{f.contato || "—"}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{f.telefone || "—"}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{f.email || "—"}</td>
@@ -74,7 +75,7 @@ export default function FornecedoresTab({ storeId, fornecedores, carregando, que
                       </td>
                       <td className="px-3 py-2"><Badge variant="outline" className={f.ativo ? "text-success border-success/30" : "text-muted-foreground"}>{f.ativo ? "Ativo" : "Inativo"}</Badge></td>
                       <td className="px-3 py-2 text-right whitespace-nowrap">
-                        <Button size="sm" variant="ghost" onClick={() => setEdicao({ id: f.id, nome: f.nome, contato: f.contato, telefone: f.telefone, email: f.email, senha: f.senha, ativo: f.ativo })}><Pencil className="w-4 h-4 mr-2" />Editar</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEdicao({ id: f.id, nome: f.nome, contato: f.contato, telefone: f.telefone, email: f.email, senha: f.senha, ativo: f.ativo, codigo_erp: f.codigo_erp ?? "" })}><Pencil className="w-4 h-4 mr-2" />Editar</Button>
                         <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void excluir(f)}><Trash2 className="w-4 h-4" /></Button>
                       </td>
                     </tr>
@@ -93,7 +94,8 @@ export default function FornecedoresTab({ storeId, fornecedores, carregando, que
               <div className="space-y-1 sm:col-span-2"><Label htmlFor="forn-nome">Nome do fornecedor</Label><Input id="forn-nome" value={edicao.nome} maxLength={120} onChange={(e) => setEdicao({ ...edicao, nome: e.target.value })} /></div>
               <div className="space-y-1"><Label htmlFor="forn-contato">Contato (vendedor)</Label><Input id="forn-contato" value={edicao.contato} maxLength={80} onChange={(e) => setEdicao({ ...edicao, contato: e.target.value })} /></div>
               <div className="space-y-1"><Label htmlFor="forn-tel">Telefone / WhatsApp</Label><Input id="forn-tel" inputMode="tel" placeholder="(19) 99999-9999" value={edicao.telefone} maxLength={30} onChange={(e) => setEdicao({ ...edicao, telefone: e.target.value })} /></div>
-              <div className="space-y-1 sm:col-span-2"><Label htmlFor="forn-email">E-mail</Label><Input id="forn-email" type="email" value={edicao.email} maxLength={120} onChange={(e) => setEdicao({ ...edicao, email: e.target.value })} /></div>
+              <div className="space-y-1"><Label htmlFor="forn-email">E-mail</Label><Input id="forn-email" type="email" value={edicao.email} maxLength={120} onChange={(e) => setEdicao({ ...edicao, email: e.target.value })} /></div>
+              <div className="space-y-1"><Label htmlFor="forn-erp">Código do fornecedor no ERP</Label><Input id="forn-erp" inputMode="numeric" placeholder="Ex.: 1234" value={edicao.codigo_erp} maxLength={20} onChange={(e) => setEdicao({ ...edicao, codigo_erp: e.target.value })} /><p className="text-[11px] text-muted-foreground">Usado para gravar o pedido no sistema da loja.</p></div>
               <div className="space-y-1">
                 <Label>Senha do fornecedor</Label>
                 <div className="flex items-center gap-2">

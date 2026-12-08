@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analisarCotacao } from "./analise";
-import { gerarSenha, juntarItens, lerListaColada, lerPreco, linkFornecedor, linkWhatsApp, mensagemFornecedor } from "./util";
+import { gerarSenha, juntarItens, lerListaColada, lerPreco, linkFornecedor, linkWhatsApp, mensagemFornecedor, mensagemPedido } from "./util";
 
 const itens = [
   { id: "arroz", descricao: "ARROZ 5KG", quantidade: 10 },
@@ -81,5 +81,11 @@ describe("utilitários da cotação", () => {
     expect(msg).toContain("Sua senha: 012345"); expect(msg).toContain("15/12/2026");
     expect(linkWhatsApp("(19) 99999-0000", "oi")).toBe("https://wa.me/5519999990000?text=oi");
     expect(linkWhatsApp("", "oi")).toBe("https://wa.me/?text=oi");
+  });
+  it("monta o texto do pedido aprovado com total por linha e total geral", () => {
+    const msg = mensagemPedido({ fornecedor: "Atacado A", loja: "Loja Um", titulo: "Mercearia", itens: [{ descricao: "ARROZ 5KG", quantidade: 12, unidade: "UN", preco: 24 }, { descricao: "QUEIJO", quantidade: 5.5, unidade: "KG", preco: 8 }] });
+    expect(msg.replace(/\u00a0/g, " ")).toContain("12 UN — ARROZ 5KG — R$ 24,00 = R$ 288,00");
+    expect(msg.replace(/\u00a0/g, " ")).toContain("5,5 KG — QUEIJO — R$ 8,00 = R$ 44,00");
+    expect(msg.replace(/\u00a0/g, " ")).toContain("Total: R$ 332,00");
   });
 });

@@ -80,3 +80,17 @@ export function linkWhatsApp(telefone: string, mensagem: string) {
   if (d.length === 10 || d.length === 11) d = `55${d}`;
   return `https://wa.me/${d.length >= 12 ? d : ""}?text=${encodeURIComponent(mensagem)}`;
 }
+
+/** Texto do pedido aprovado para mandar ao fornecedor (WhatsApp ou e-mail). */
+export function mensagemPedido(o: { fornecedor: string; loja: string; titulo: string; itens: { descricao: string; quantidade: number; unidade: string; preco: number }[] }) {
+  const total = o.itens.reduce((s, i) => s + i.quantidade * i.preco, 0);
+  return [
+    `Pedido de compra — ${o.loja}`,
+    `Fornecedor: ${o.fornecedor}`,
+    `Cotação: ${o.titulo}`,
+    "",
+    ...o.itens.map((i) => `${numero(i.quantidade)} ${i.unidade} — ${i.descricao} — ${brl(i.preco)} = ${brl(i.quantidade * i.preco)}`),
+    "",
+    `Total: ${brl(total)}`,
+  ].join("\n");
+}

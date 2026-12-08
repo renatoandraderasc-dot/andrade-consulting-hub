@@ -11,6 +11,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/useAuth";
 import AnaliseCotacao from "@/components/cotacao/AnaliseCotacao";
+import PedidoCotacao from "@/components/cotacao/PedidoCotacao";
 import { cotacaoDb, type Convite, type Cotacao, type Fornecedor, type ItemCotacao, type Preco } from "@/lib/cotacao/tipos";
 import { dataBR, dataHoraBR, hojeSaoPaulo, linkFornecedor, linkWhatsApp, mensagemFornecedor, numero } from "@/lib/cotacao/util";
 
@@ -52,6 +53,7 @@ export default function CotacaoDetalhe() {
   const cotacao = d?.cotacao;
   const loja = cotacao?.stores?.name ?? "";
   const hoje = hojeSaoPaulo();
+  const aprovadoPor = typeof user?.user_metadata?.full_name === "string" && user.user_metadata.full_name.trim() ? user.user_metadata.full_name.trim() : "Usuário";
   const aberta = !!cotacao && cotacao.status === "aberta" && (!cotacao.prazo || cotacao.prazo >= hoje);
   const precosPorConvite = new Map<string, number>();
   for (const p of d?.precos ?? []) precosPorConvite.set(p.convite_id, (precosPorConvite.get(p.convite_id) ?? 0) + 1);
@@ -124,11 +126,13 @@ export default function CotacaoDetalhe() {
                 <TabsList>
                   <TabsTrigger value="fornecedores">Fornecedores e links</TabsTrigger>
                   <TabsTrigger value="analise">Análise de fornecedores</TabsTrigger>
+                  <TabsTrigger value="pedido">Pedido</TabsTrigger>
                   <TabsTrigger value="produtos">Produtos ({d.itens.length})</TabsTrigger>
                 </TabsList>
               </Tabs>
 
               {aba === "analise" && <AnaliseCotacao titulo={cotacao.titulo} itens={d.itens} convites={d.convites} precos={d.precos} />}
+              {aba === "pedido" && <PedidoCotacao cotacaoId={id} storeId={cotacao.store_id} titulo={cotacao.titulo} loja={loja} aprovadoPor={aprovadoPor} itens={d.itens} convites={d.convites} precos={d.precos} onMudou={() => { void dados.refetch(); void queryClient.invalidateQueries({ queryKey: ["cotacoes"] }); }} />}
 
               {aba === "produtos" && (
                 <Card className="overflow-hidden">
