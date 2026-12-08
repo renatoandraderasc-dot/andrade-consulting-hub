@@ -80,6 +80,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { key: "compras", path: "/compras", label: "Compras", icon: ShoppingCart },
       { key: "compras_analise", path: "/compras/analise", label: "Análise de Compras", icon: ShoppingCart },
+      { key: "cotacoes", path: "/cotacoes", label: "Cotação de Fornecedores", icon: ClipboardList },
       { key: "recebimento", path: "/recebimento", label: "Recebimento de NF-e", icon: ScanLine },
       { key: "estoque_dinamico", path: "/estoque-dinamico", label: "Estoque Dinâmico", icon: Package },
       { key: "margem_baixa", path: "/margem-baixa", label: "Margem Baixa", icon: TrendingDown },
@@ -207,6 +208,7 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
     if (key === "sugestao_mix") return isGlobalAdmin || !!allowedModules?.has(key);
     if (isAdmin || allowedModules === null || allowedModules.size === 0 || allowedModules.has(key)) return true;
     if (key === "gestao_produtos") return allowedModules.has("pic") || allowedModules.has("pic_percentual");
+    if (key === "cotacoes") return allowedModules.has("compras");
     // Controladoria aparece no menu se o usuário tiver qualquer aba liberada.
     if (key === "controladoria") return CONTROLADORIA_TAB_KEYS.some((k) => allowedModules?.has(k));
     return false;
@@ -220,7 +222,7 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
   // cada tela mostra a data dos proprios dados
   useEffect(() => { limparAtualizacao(); }, [location.pathname]);
 
-  const isActive = (path: string) => location.pathname === path || (path === "/book" && location.pathname.startsWith("/book/"));
+  const isActive = (path: string) => location.pathname === path || (path === "/book" && location.pathname.startsWith("/book/")) || (path === "/cotacoes" && location.pathname.startsWith("/cotacoes/"));
 
   const visibleGroups = navGroups
     .filter((g) => isDemo || (g.globalAdmin ? isGlobalAdmin : g.admin ? isAdmin || g.items.some((i) => explicitos.has(i.key)) : true))

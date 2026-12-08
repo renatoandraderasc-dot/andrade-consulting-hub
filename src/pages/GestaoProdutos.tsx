@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload } from "lucide-react";
+import { CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload, Users } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ const rotuloMes = (inicio: string) => `${new Intl.DateTimeFormat("pt-BR", { mont
 
 export default function GestaoProdutos() {
   const { user, isGlobalAdmin } = useAuth();
+  const navigate = useNavigate();
   const { permiteDept, loading: loadingDept } = useDepartamentosPermitidos();
   const [lojas, setLojas] = useState<LojaSimples[]>([]);
   const [storeId, setStoreId] = useState("");
@@ -357,6 +359,9 @@ export default function GestaoProdutos() {
               </div>
               <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!filtradas.length} onClick={() => void baixarCotacao()}>
                 <Download className="w-4 h-4 mr-2" />Baixar lista (.xlsx)
+              </Button>
+              <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={dataCotacao === "todas"} title={dataCotacao === "todas" ? "Escolha uma data do envio" : "Abre uma nova cotação de fornecedores com os produtos dessa data"} onClick={() => navigate(`/cotacoes?lista=${dataCotacao}`)}>
+                <Users className="w-4 h-4 mr-2" />Cotar com fornecedores
               </Button>
               {lojaVr && (
                 <Button size="sm" className="w-full sm:w-auto" disabled={dataCotacao === "todas" || enviandoVr || !!salvando} title={dataCotacao === "todas" ? "Escolha uma data do envio" : "Grava a lista inteira dessa data na fila do coletor da Pré-Cotação do VR Master"} onClick={() => void enviarParaVr()}>

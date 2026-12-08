@@ -86,6 +86,7 @@ const ModuleGuard = ({ module, children }: ModuleGuardProps) => {
   ];
   const ALIASES: Record<string, string[]> = {
     gestao_produtos: ["gestao_produtos", "pic", "pic_percentual"],
+    cotacoes: ["cotacoes", "compras"],
     pic: ["pic", "pic_percentual"],
     pic_percentual: ["pic", "pic_percentual"],
     ...Object.fromEntries(

@@ -38,6 +38,9 @@ import EstoqueDinamico from "./pages/EstoqueDinamico";
 import MargemBaixa from "./pages/MargemBaixa";
 import ProdutosSemVenda from "./pages/ProdutosSemVenda";
 import GestaoProdutos from "./pages/GestaoProdutos";
+import Cotacoes from "./pages/Cotacoes";
+import CotacaoDetalhe from "./pages/CotacaoDetalhe";
+import CotarFornecedor from "./pages/CotarFornecedor";
 import CapilaridadeMix from "./pages/CapilaridadeMix";
 import SugestaoMix from "./pages/SugestaoMix";
 import Relatorios from "./pages/Relatorios";
@@ -146,6 +149,9 @@ const App = () => (
             <Route path="/margem-baixa" element={g("margem_baixa", <MargemBaixa />)} />
             <Route path="/produtos-sem-venda" element={g("produtos_sem_venda", <ProdutosSemVenda />)} />
             <Route path="/gestao-produtos" element={g("gestao_produtos", <GestaoProdutos />)} />
+            <Route path="/cotacoes" element={g("cotacoes", <Cotacoes />)} />
+            <Route path="/cotacoes/:id" element={g("cotacoes", <CotacaoDetalhe />)} />
+            <Route path="/cotar/:token" element={<CotarFornecedor />} />
             <Route path="/capilaridade-mix" element={g("capilaridade_mix", <CapilaridadeMix />)} />
             <Route path="/sugestao-mix" element={g("sugestao_mix", <SugestaoMix />)} />
             <Route path="/relatorios" element={g("relatorios", <Relatorios />)} />
