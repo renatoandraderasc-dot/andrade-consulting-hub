@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCheck, Check, Info, Search, Undo2, RefreshCw } from "lucide-react";
+import { CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
@@ -16,11 +16,15 @@ import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { useGestaoProdutos } from "@/hooks/useGestaoProdutos";
 import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas";
 import { saveSelectedStore } from "@/lib/selectedStore";
-import { contarCategoriasGestao, filtrarProdutosGestao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
+import { contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
 type Ciente = Tables<"produtos_gestao_cientes">;
+type Cotacao = Tables<"produtos_gestao_cotacoes">;
+type ProdutoPendente = ProdutoGestao & { estoque: number | null };
+const dataBR = (iso: string) => iso.split("-").reverse().join("/");
+const statusVr = (c: Partial<Cotacao>) => c.vr_senha && c.vr_data ? `Senha ${c.vr_senha} · ${dataBR(c.vr_data)}` : null;
 const PAGE_SIZE = 50;
 const volume = (v: number | null) => v === null ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const rotuloMes = (inicio: string) => `${new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" }).format(new Date(`${inicio}T00:00:00Z`)).replace(".", "")}/${inicio.slice(0, 4)}`;
@@ -36,6 +40,10 @@ export default function GestaoProdutos() {
   const [tipo, setTipo] = useState("todos");
   const [aba, setAba] = useState("pendentes");
   const [salvando, setSalvando] = useState<string | null>(null);
+  const [acaoSalvando, setAcaoSalvando] = useState<"ciente" | "cotacao" | null>(null);
+  const [dataCotacao, setDataCotacao] = useState("todas");
+  const [enviandoVr, setEnviandoVr] = useState(false);
+  const [envioVr, setEnvioVr] = useState<{ data: string; senha: number; enviados: number; jaExistiam: number; fora: string[] } | null>(null);
   const [pagina, setPagina] = useState(1);
   const [ano, numeroMes] = mes.split("-").map(Number);
   const dados = useGestaoProdutos(storeId, ano, numeroMes);
@@ -55,6 +63,26 @@ export default function GestaoProdutos() {
     },
   });
 
+  const queryKeyCotacoes = ["gestao-produtos-cotacoes", user?.id, storeId, mesData];
+  const cotacoes = useQuery({
+    queryKey: queryKeyCotacoes, enabled: !!storeId && !!user,
+    queryFn: async () => {
+      const lista: Cotacao[] = [];
+      for (let inicio = 0; ; inicio += 1000) {
+        const { data, error } = await supabase.from("produtos_gestao_cotacoes").select("*").eq("store_id", storeId).eq("mes", mesData).order("id").range(inicio, inicio + 999);
+        if (error) throw error;
+        lista.push(...data);
+        if (data.length < 1000) return lista;
+      }
+    },
+  });
+
+  const sistema = useQuery({
+    queryKey: ["gestao-produtos-sistema", storeId], enabled: !!storeId, staleTime: Infinity,
+    queryFn: async () => { const { data } = await supabase.rpc("store_sistema", { _store_id: storeId }); return String(data ?? "").toUpperCase(); },
+  });
+  const lojaVr = sistema.data === "VR";
+
   useEffect(() => {
     let ativo = true;
     void carregarLojasPermitidas(user?.id, isGlobalAdmin).then((lista) => {
@@ -66,15 +94,20 @@ export default function GestaoProdutos() {
     return () => { ativo = false; };
   }, [user?.id, isGlobalAdmin]);
 
-  useEffect(() => { setPagina(1); }, [busca, categoria, tipo, aba, storeId, mes]);
+  useEffect(() => { setPagina(1); }, [busca, categoria, tipo, aba, storeId, mes, dataCotacao]);
+  useEffect(() => { setDataCotacao("todas"); setEnvioVr(null); }, [storeId, mes]);
   const permitidos = dados.produtos.filter((p) => !loadingDept && permiteDept(p.categoria));
   const marcados = (cientes.data ?? []).filter((p) => !loadingDept && permiteDept(p.categoria));
-  const pendentes = pendenciasGestao(permitidos, marcados, storeId, mesData);
-  const categorias = [...new Set([...permitidos, ...marcados].map((p) => p.categoria))].sort();
-  const linhas = aba === "pendentes" ? pendentes : marcados.map((p) => ({ ...p, chave: p.produto_chave, produto: p.descricao, atualVol: null, volumesMeses: [], mediaVol: null, queda: null, estoque: null }));
+  const cotados = (cotacoes.data ?? []).filter((p) => !loadingDept && permiteDept(p.categoria));
+  const pendentes = pendenciasGestao(permitidos, [...marcados, ...cotados], storeId, mesData);
+  const categorias = [...new Set([...permitidos, ...marcados, ...cotados].map((p) => p.categoria))].sort();
+  const datasEnvio = datasCotacao(cotados);
+  const registrados = aba === "cotacao" ? cotados.filter((p) => dataCotacao === "todas" || p.data_envio === dataCotacao) : marcados;
+  const linhas = aba === "pendentes" ? pendentes : registrados.map((p) => ({ ...p, chave: p.produto_chave, produto: p.descricao, atualVol: null, volumesMeses: [], mediaVol: null, queda: null, estoque: null }));
   const filtradas = filtrarProdutosGestao<typeof linhas[number]>(linhas, categoria, tipo, busca);
   const pendentesFiltrados = filtrarProdutosGestao(pendentes, categoria, tipo, busca);
   const cientesFiltrados = filtrarProdutosGestao(marcados.map((p) => ({ ...p, produto: p.descricao })), categoria, tipo, busca);
+  const cotadosFiltrados = filtrarProdutosGestao(cotados.map((p) => ({ ...p, produto: p.descricao })), categoria, tipo, busca);
   const quantidadesCategorias = new Map(contarCategoriasGestao(linhas).map((c) => [c.categoria, c.quantidade]));
   const categoriasFiltradas = contarCategoriasGestao(filtradas);
   const mesesAnteriores = dados.periodos.slice(1);
@@ -82,14 +115,14 @@ export default function GestaoProdutos() {
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / PAGE_SIZE));
   const paginaAtual = Math.min(pagina, totalPaginas);
   const visiveis = filtradas.slice((paginaAtual - 1) * PAGE_SIZE, paginaAtual * PAGE_SIZE);
-  const pronto = !dados.loading && !dados.erro && dados.nivelProduto && !loadingDept && !cientes.isPending && !cientes.error;
-  const carregando = aba === "pendentes" ? dados.loading || cientes.isPending || loadingDept : cientes.isPending || loadingDept;
-  const podeExibir = aba === "cientes" ? cientes.isSuccess && !loadingDept : pronto;
+  const pronto = !dados.loading && !dados.erro && dados.nivelProduto && !loadingDept && !cientes.isPending && !cientes.error && !cotacoes.isPending && !cotacoes.error;
+  const carregando = aba === "pendentes" ? dados.loading || cientes.isPending || cotacoes.isPending || loadingDept : aba === "cotacao" ? cotacoes.isPending || loadingDept : cientes.isPending || loadingDept;
+  const podeExibir = aba === "cientes" ? cientes.isSuccess && !loadingDept : aba === "cotacao" ? cotacoes.isSuccess && !loadingDept : pronto;
   const semBase = aba === "pendentes" && !dados.loading && !dados.erro && !dados.nivelProduto;
 
   async function marcar(p: ProdutoGestao) {
     if (!user || !pronto || salvando) return;
-    setSalvando(p.chave);
+    setSalvando(p.chave); setAcaoSalvando("ciente");
     const chaveConsulta = [...queryKey];
     try {
       const nomeMetadata = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
@@ -98,7 +131,62 @@ export default function GestaoProdutos() {
       await queryClient.invalidateQueries({ queryKey: chaveConsulta });
       toast.success("Ciente registrado neste mês.");
     } catch { toast.error("Não foi possível salvar a ciência. O produto continua pendente."); }
-    finally { setSalvando(null); }
+    finally { setSalvando(null); setAcaoSalvando(null); }
+  }
+
+  async function enviarCotacao(p: ProdutoPendente) {
+    if (!user || !pronto || salvando) return;
+    setSalvando(p.chave); setAcaoSalvando("cotacao");
+    const chaveConsulta = [...queryKeyCotacoes];
+    try {
+      const nomeMetadata = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+      const hoje = hojeSaoPaulo();
+      const { error } = await supabase.from("produtos_gestao_cotacoes").insert({ store_id: storeId, mes: mesData, data_envio: hoje, produto_chave: p.chave, codigo: p.codigo, ean: p.ean, descricao: p.produto, categoria: p.categoria, tipo: p.tipo, estoque: p.estoque, media_vol: p.mediaVol, user_id: user.id, user_nome: nomeMetadata || "Usuário" });
+      if (error && error.code !== "23505") throw error;
+      await queryClient.invalidateQueries({ queryKey: chaveConsulta });
+      toast.success(`Enviado para cotação em ${dataBR(hoje)}.`);
+    } catch { toast.error("Não foi possível enviar para cotação. O produto continua pendente."); }
+    finally { setSalvando(null); setAcaoSalvando(null); }
+  }
+
+  async function desfazerCotacao(chave: string) {
+    if (!user || salvando) return;
+    setSalvando(chave); setAcaoSalvando("cotacao");
+    const chaveConsulta = [...queryKeyCotacoes];
+    try {
+      const { error } = await supabase.from("produtos_gestao_cotacoes").delete().eq("store_id", storeId).eq("mes", mesData).eq("produto_chave", chave);
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: chaveConsulta });
+      toast.success("Produto retirado da cotação e devolvido às pendências.");
+    } catch { toast.error("Não foi possível retirar o produto da cotação."); }
+    finally { setSalvando(null); setAcaoSalvando(null); }
+  }
+
+  async function enviarParaVr() {
+    if (!user || enviandoVr || dataCotacao === "todas") return;
+    setEnviandoVr(true); setEnvioVr(null);
+    const chaveConsulta = [...queryKeyCotacoes];
+    const data = dataCotacao;
+    try {
+      const { data: r, error } = await supabase.functions.invoke("enviar-cotacao-vr", { body: { store_id: storeId, mes: mesData, data_envio: data } });
+      if (error || !r?.ok) { toast.error(r?.erro ? `Não enviado ao VR: ${r.erro}${r.parcial ? ` (${r.parcial})` : ""}` : "Não foi possível enviar ao VR. Nada foi confirmado."); return; }
+      setEnvioVr({ data, senha: r.senha, enviados: r.enviados, jaExistiam: r.ja_existiam, fora: [...(r.nao_encontrados ?? []), ...(r.sem_codigo ?? [])] });
+      if (r.aviso) toast.warning(r.aviso);
+      await queryClient.invalidateQueries({ queryKey: chaveConsulta });
+    } catch { toast.error("Não foi possível enviar ao VR. Nada foi confirmado."); }
+    finally { setEnviandoVr(false); }
+  }
+
+  async function baixarCotacao() {
+    const itens = filtradas.filter((p): p is typeof p & Cotacao => "data_envio" in p);
+    if (!itens.length) return;
+    const XLSX = await import("xlsx");
+    const planilha = XLSX.utils.json_to_sheet(linhasPlanilhaCotacao(itens));
+    planilha["!cols"] = [{ wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 48 }, { wch: 22 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 22 }];
+    const livro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(livro, planilha, "Cotação");
+    const loja = (lojas.find((l) => l.id === storeId)?.name ?? "loja").replace(/[^\p{L}\p{N}]+/gu, "-");
+    XLSX.writeFile(livro, `cotacao-${loja}-${dataCotacao === "todas" ? mes : dataCotacao}.xlsx`);
   }
 
   async function desfazer(chave: string) {
@@ -127,7 +215,8 @@ export default function GestaoProdutos() {
             </TooltipTrigger>
             <TooltipContent className="max-w-xs">
               Volume do dia 1 ao dia {Number(dados.fim.slice(-2))} comparado com os mesmos dias dos 3 meses anteriores.
-              Ao marcar Ciente, o produto sai das pendências somente neste mês.
+              Ao marcar Ciente ou Enviar para cotação, o produto sai das pendências somente neste mês.
+              O envio para cotação fica registrado com a data do dia.
             </TooltipContent>
           </Tooltip>
         </div>
@@ -161,7 +250,7 @@ export default function GestaoProdutos() {
               />
             </div>
 
-            <Button className="w-full sm:w-auto" disabled={!storeId || dados.loading || !!salvando} onClick={() => { void dados.refresh(); void cientes.refetch(); }}>
+            <Button className="w-full sm:w-auto" disabled={!storeId || dados.loading || !!salvando} onClick={() => { void dados.refresh(); void cientes.refetch(); void cotacoes.refetch(); }}>
               <RefreshCw className="w-4 h-4 mr-2" />Atualizar
             </Button>
 
@@ -204,10 +293,47 @@ export default function GestaoProdutos() {
                 <TabsList className="h-8">
                   <TabsTrigger value="pendentes">Pendentes</TabsTrigger>
                   <TabsTrigger value="cientes">Cientes do mês</TabsTrigger>
+                  <TabsTrigger value="cotacao">Em cotação</TabsTrigger>
                 </TabsList>
               </Tabs>
             </div>
           </div>
+
+          {aba === "cotacao" && cotacoes.isSuccess && (
+            <div className="flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-end">
+              <div className="space-y-1">
+                <div className="text-xs text-muted-foreground">Data do envio</div>
+                <Select value={dataCotacao} onValueChange={setDataCotacao}>
+                  <SelectTrigger className="h-8 w-full text-xs sm:w-[220px]" aria-label="Data do envio"><SelectValue /></SelectTrigger>
+                  <SelectContent className="bg-popover">
+                    <SelectItem value="todas">Todas as datas do mês ({cotados.length})</SelectItem>
+                    {datasEnvio.map((d) => <SelectItem key={d.data} value={d.data}>{dataBR(d.data)} ({d.quantidade})</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!filtradas.length} onClick={() => void baixarCotacao()}>
+                <Download className="w-4 h-4 mr-2" />Baixar lista (.xlsx)
+              </Button>
+              {lojaVr && (
+                <Button size="sm" className="w-full sm:w-auto" disabled={dataCotacao === "todas" || enviandoVr || !!salvando} title={dataCotacao === "todas" ? "Escolha uma data do envio" : "Grava a lista inteira dessa data na fila do coletor da Pré-Cotação do VR Master"} onClick={() => void enviarParaVr()}>
+                  <Upload className="w-4 h-4 mr-2" />{enviandoVr ? "Enviando ao VR…" : dataCotacao === "todas" ? "Enviar para o VR (escolha a data)" : `Enviar lista de ${dataBR(dataCotacao)} para o VR`}
+                </Button>
+              )}
+            </div>
+          )}
+
+          {aba === "cotacao" && envioVr && (
+            <div className="rounded-md border border-success/40 bg-success/10 p-3 text-sm" role="status">
+              <div className="font-semibold">Lista de {dataBR(envioVr.data)} gravada no coletor do VR — senha <span className="tabular-nums text-base">{envioVr.senha}</span></div>
+              <div className="text-muted-foreground">
+                {envioVr.enviados} {envioVr.enviados === 1 ? "produto novo" : "produtos novos"} na fila{envioVr.jaExistiam > 0 ? ` · ${envioVr.jaExistiam} já estavam` : ""}.
+                No VR Master: Pré-Cotação Fornecedor → Importação de Item Coletor.
+              </div>
+              {envioVr.fora.length > 0 && (
+                <div className="mt-1 text-destructive">Não entraram ({envioVr.fora.length}) por não terem código no VR: {envioVr.fora.slice(0, 5).join("; ")}{envioVr.fora.length > 5 ? "…" : ""}</div>
+              )}
+            </div>
+          )}
 
           {podeExibir && categoriasFiltradas.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
@@ -221,19 +347,20 @@ export default function GestaoProdutos() {
           )}
         </Card>
 
-        {(dados.erro || cientes.error) && (
+        {(dados.erro || cientes.error || cotacoes.error) && (
           <Card className="p-4 text-sm text-muted-foreground flex flex-wrap items-center gap-2" role="alert">
             <Info className="w-4 h-4 text-destructive" />
             <span>{dados.erro ? `Não foi possível concluir a análise: ${dados.erro}` : "Não foi possível carregar as marcações deste mês."}</span>
-            {cientes.error && <Button variant="link" className="h-auto p-0" onClick={() => void cientes.refetch()}>Tentar novamente</Button>}
+            {(cientes.error || cotacoes.error) && <Button variant="link" className="h-auto p-0" onClick={() => { void cientes.refetch(); void cotacoes.refetch(); }}>Tentar novamente</Button>}
           </Card>
         )}
 
-        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
           {[
             { label: "Sem giro pendentes", valor: pronto ? pendentesFiltrados.filter((p) => p.tipo === "sem_giro").length : "—" },
             { label: "Em queda pendentes", valor: pronto ? pendentesFiltrados.filter((p) => p.tipo === "em_queda").length : "—" },
             { label: "Cientes no mês", valor: cientes.isSuccess && !loadingDept ? cientesFiltrados.length : "—" },
+            { label: "Em cotação no mês", valor: cotacoes.isSuccess && !loadingDept ? cotadosFiltrados.length : "—" },
           ].map((c) => (
             <Card key={c.label} className="p-4">
               <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{c.label}</div>
@@ -255,7 +382,7 @@ export default function GestaoProdutos() {
           ) : !filtradas.length ? (
             <div className="p-10 text-center text-muted-foreground text-sm flex flex-col items-center gap-2">
               <CheckCheck className="w-6 h-6 text-success" />
-              {aba === "cientes" ? "Nenhum produto ciente neste filtro." : "Nenhum produto pendente neste filtro."}
+              {aba === "cientes" ? "Nenhum produto ciente neste filtro." : aba === "cotacao" ? "Nenhum produto enviado para cotação neste filtro." : "Nenhum produto pendente neste filtro."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -279,8 +406,9 @@ export default function GestaoProdutos() {
                       </>
                     ) : (
                       <>
-                        <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Ciência em</th>
-                        <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Marcado por</th>
+                        <th className="px-3 py-2 font-medium whitespace-nowrap text-left">{aba === "cotacao" ? "Enviado em" : "Ciência em"}</th>
+                        <th className="px-3 py-2 font-medium whitespace-nowrap text-left">{aba === "cotacao" ? "Enviado por" : "Marcado por"}</th>
+                        {aba === "cotacao" && lojaVr && <th className="px-3 py-2 font-medium whitespace-nowrap text-left">No VR</th>}
                       </>
                     )}
                     <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Ação</th>
@@ -312,6 +440,7 @@ export default function GestaoProdutos() {
                         <>
                           <td className="px-3 py-2 whitespace-nowrap">{"created_at" in p ? new Date(p.created_at).toLocaleString("pt-BR") : "—"}</td>
                           <td className="px-3 py-2 whitespace-nowrap">{"user_nome" in p ? p.user_nome || "Usuário" : "—"}</td>
+                          {aba === "cotacao" && lojaVr && <td className="px-3 py-2 whitespace-nowrap">{statusVr(p as Partial<Cotacao>) ?? <span className="text-muted-foreground">Não enviado</span>}</td>}
                         </>
                       )}
                       <td className="px-3 py-2 text-right whitespace-nowrap">{acao(p)}</td>
@@ -354,6 +483,16 @@ export default function GestaoProdutos() {
   );
 
   function acao(p: typeof linhas[number]) {
-    return aba === "pendentes" ? <Button size="sm" variant="outline" disabled={!!salvando || !pronto} onClick={() => { const item = pendentes.find((i) => i.chave === p.chave); if (item) void marcar(item); }}><Check className="w-4 h-4 mr-2" />{salvando === p.chave ? "Salvando…" : "Ciente"}</Button> : <Button size="sm" variant="ghost" disabled={!!salvando} onClick={() => void desfazer(p.chave)}><Undo2 className="w-4 h-4 mr-2" />Desfazer</Button>;
+    if (aba === "pendentes") {
+      const item = pendentes.find((i) => i.chave === p.chave);
+      const ocupado = salvando === p.chave;
+      return (
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="outline" disabled={!!salvando || !pronto} onClick={() => { if (item) void marcar(item); }}><Check className="w-4 h-4 mr-2" />{ocupado && acaoSalvando === "ciente" ? "Salvando…" : "Ciente"}</Button>
+          <Button size="sm" variant="outline" disabled={!!salvando || !pronto} onClick={() => { if (item) void enviarCotacao(item); }}><Send className="w-4 h-4 mr-2" />{ocupado && acaoSalvando === "cotacao" ? "Enviando…" : "Enviar para cotação"}</Button>
+        </div>
+      );
+    }
+    return <Button size="sm" variant="ghost" disabled={!!salvando} onClick={() => void (aba === "cotacao" ? desfazerCotacao(p.chave) : desfazer(p.chave))}><Undo2 className="w-4 h-4 mr-2" />Desfazer</Button>;
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LinhaHierarquia } from "@/hooks/useHierarquiaVendas";
-import { analisarProdutosGestao, contarCategoriasGestao, filtrarProdutosGestao, pendenciasGestao, periodosGestao, subtotalGestao } from "./gestaoProdutos";
+import { analisarProdutosGestao, contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, periodosGestao, subtotalGestao } from "./gestaoProdutos";
 
 const produto = (codigo: string, volume: number): LinhaHierarquia => ({ codigo, volume, n1: "MERCEARIA", n2: "", n3: "", produto: `Produto ${codigo}`, ean: "7891234567890", vendas: 0, lucro: 0 });
 const ciente = { store_id: "loja-a", mes: "2026-11-01", produto_chave: "1" };
@@ -73,5 +73,25 @@ describe("Checklist mensal de produtos", () => {
       { categoria: "LIMPEZA", tipo: "sem_giro", produto: "Açúcar", codigo: "3", ean: "791" },
     ];
     expect(filtrarProdutosGestao(itens, "MERCEARIA", "sem_giro", "acucar").map((p) => p.codigo)).toEqual(["1"]);
+  });
+  it("produto enviado para cotação sai das pendências só do mês e da loja em que foi enviado", () => {
+    const cotado = { store_id: "loja-a", mes: "2026-12-01", produto_chave: "2", data_envio: "2026-12-08" };
+    const itens = [{ chave: "1" }, { chave: "2" }, { chave: "3" }];
+    expect(pendenciasGestao(itens, [{ ...ciente, mes: "2026-12-01" }, cotado], "loja-a", "2026-12-01")).toEqual([{ chave: "3" }]);
+    expect(pendenciasGestao(itens, [cotado], "loja-a", "2027-01-01")).toHaveLength(3);
+    expect(pendenciasGestao(itens, [cotado], "loja-b", "2026-12-01")).toHaveLength(3);
+  });
+  it("registra o envio com a data de Brasília, mesmo quando já virou o dia em UTC", () => {
+    expect(hojeSaoPaulo(new Date("2026-12-09T01:30:00Z"))).toBe("2026-12-08");
+  });
+  it("agrupa a lista de cotação por data de envio, da mais recente para a mais antiga", () => {
+    expect(datasCotacao([{ data_envio: "2026-12-03" }, { data_envio: "2026-12-08" }, { data_envio: "2026-12-03" }])).toEqual([
+      { data: "2026-12-08", quantidade: 1 }, { data: "2026-12-03", quantidade: 2 },
+    ]);
+  });
+  it("monta a planilha da cotação com código, EAN e data no formato brasileiro", () => {
+    expect(linhasPlanilhaCotacao([{ data_envio: "2026-12-08", codigo: "123", ean: "7891234567890", descricao: "ARROZ 5KG", categoria: "MERCEARIA", tipo: "sem_giro", estoque: 12, media_vol: 30, user_nome: null }])).toEqual([
+      { "Data do envio": "08/12/2026", "Código": "123", "EAN": "7891234567890", "Descrição": "ARROZ 5KG", "Categoria": "MERCEARIA", "Situação": "Sem giro", "Estoque": 12, "Média 3 meses": 30, "Enviado por": "" },
+    ]);
   });
 });

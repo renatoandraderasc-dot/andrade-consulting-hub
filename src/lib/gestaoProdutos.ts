@@ -90,3 +90,26 @@ export function periodosGestao(ano: number, mes: number, hoje = new Date()) {
     return { inicio: `${a}-${pad(m)}-01`, fim: `${a}-${pad(m)}-${pad(Math.min(diaLimite, dias(a, m)))}` };
   });
 }
+
+export const hojeSaoPaulo = (agora = new Date()) => agora.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+
+// Datas de envio para cotação presentes na lista, da mais recente para a mais antiga.
+export function datasCotacao(itens: { data_envio: string }[]) {
+  const contagem = new Map<string, number>();
+  for (const item of itens) contagem.set(item.data_envio, (contagem.get(item.data_envio) ?? 0) + 1);
+  return Array.from(contagem, ([data, quantidade]) => ({ data, quantidade })).sort((a, b) => b.data.localeCompare(a.data));
+}
+
+export function linhasPlanilhaCotacao(itens: { data_envio: string; codigo: string; ean: string; descricao: string; categoria: string; tipo: string; estoque: number | null; media_vol: number | null; user_nome: string | null }[]) {
+  return itens.map((i) => ({
+    "Data do envio": i.data_envio.split("-").reverse().join("/"),
+    "Código": i.codigo,
+    "EAN": i.ean,
+    "Descrição": i.descricao,
+    "Categoria": i.categoria,
+    "Situação": i.tipo === "sem_giro" ? "Sem giro" : "Em queda",
+    "Estoque": i.estoque,
+    "Média 3 meses": i.media_vol,
+    "Enviado por": i.user_nome ?? "",
+  }));
+}

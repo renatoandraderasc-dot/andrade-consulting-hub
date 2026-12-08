@@ -47,3 +47,6 @@ verify_jwt = false
 
 [functions.websac-entrada]
 verify_jwt = false
+
+[functions.enviar-cotacao-vr]
+verify_jwt = false
