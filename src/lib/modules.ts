@@ -34,6 +34,7 @@ export const APP_MODULES = [
   { key: "repricing", label: "Re-PRICING", path: "/repricing" },
   { key: "pricing", label: "Pricing", path: "/precificacao/pricing" },
   { key: "precificacao_festas", label: "Oportunidade de Festas", path: "/precificacao/festas" },
+  { key: "precificacao_margens", label: "Margens", path: "/precificacao/margens" },
   { key: "checklist", label: "Checklist", path: "/checklist" },
   { key: "checklist_temperatura", label: "Checklist de Temperaturas", path: "/checklist-temperatura" },
   { key: "catalogo", label: "Catálogo de Produtos", path: "/catalogo" },
