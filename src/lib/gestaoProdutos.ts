@@ -51,6 +51,16 @@ export function contarCategoriasGestao(itens: { categoria: string }[]) {
     .sort((a, b) => a.categoria.localeCompare(b.categoria, "pt-BR"));
 }
 
+export function filtrarProdutosGestao<T extends { categoria: string; tipo: string; produto: string; codigo: string | null; ean: string | null }>(itens: T[], categoria: string, tipo: string, busca: string): T[] {
+  const normalizar = (valor: string) => valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const termo = normalizar(busca.trim());
+  return itens.filter((item) =>
+    (categoria === "todas" || item.categoria === categoria) &&
+    (tipo === "todos" || item.tipo === tipo) &&
+    (!termo || normalizar([item.produto, item.codigo, item.ean].join(" ")).includes(termo)),
+  );
+}
+
 export function subtotalGestao(itens: Array<ProdutoGestao & { estoque?: number | null }>) {
   const atualVol = itens.reduce((total, item) => total + item.atualVol, 0);
   const mediaVol = itens.reduce((total, item) => total + item.mediaVol, 0);

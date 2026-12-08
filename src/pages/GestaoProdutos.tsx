@@ -16,14 +16,13 @@ import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { useGestaoProdutos } from "@/hooks/useGestaoProdutos";
 import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas";
 import { saveSelectedStore } from "@/lib/selectedStore";
-import { contarCategoriasGestao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
+import { contarCategoriasGestao, filtrarProdutosGestao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
 type Ciente = Tables<"produtos_gestao_cientes">;
 const PAGE_SIZE = 50;
 const volume = (v: number | null) => v === null ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
-const normalizar = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const rotuloMes = (inicio: string) => `${new Intl.DateTimeFormat("pt-BR", { month: "short", timeZone: "UTC" }).format(new Date(`${inicio}T00:00:00Z`)).replace(".", "")}/${inicio.slice(0, 4)}`;
 
 export default function GestaoProdutos() {
@@ -73,7 +72,9 @@ export default function GestaoProdutos() {
   const pendentes = pendenciasGestao(permitidos, marcados, storeId, mesData);
   const categorias = [...new Set([...permitidos, ...marcados].map((p) => p.categoria))].sort();
   const linhas = aba === "pendentes" ? pendentes : marcados.map((p) => ({ ...p, chave: p.produto_chave, produto: p.descricao, atualVol: null, volumesMeses: [], mediaVol: null, queda: null, estoque: null }));
-  const filtradas = linhas.filter((p) => (categoria === "todas" || p.categoria === categoria) && (tipo === "todos" || p.tipo === tipo) && (!busca.trim() || normalizar([p.produto, p.codigo, p.ean].join(" ")).includes(normalizar(busca.trim()))));
+  const filtradas = filtrarProdutosGestao<typeof linhas[number]>(linhas, categoria, tipo, busca);
+  const pendentesFiltrados = filtrarProdutosGestao(pendentes, categoria, tipo, busca);
+  const cientesFiltrados = filtrarProdutosGestao(marcados.map((p) => ({ ...p, produto: p.descricao })), categoria, tipo, busca);
   const quantidadesCategorias = new Map(contarCategoriasGestao(linhas).map((c) => [c.categoria, c.quantidade]));
   const categoriasFiltradas = contarCategoriasGestao(filtradas);
   const mesesAnteriores = dados.periodos.slice(1);
@@ -230,9 +231,9 @@ export default function GestaoProdutos() {
 
         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
           {[
-            { label: "Sem giro pendentes", valor: pronto ? pendentes.filter((p) => p.tipo === "sem_giro").length : "—" },
-            { label: "Em queda pendentes", valor: pronto ? pendentes.filter((p) => p.tipo === "em_queda").length : "—" },
-            { label: "Cientes no mês", valor: cientes.isSuccess ? marcados.length : "—" },
+            { label: "Sem giro pendentes", valor: pronto ? pendentesFiltrados.filter((p) => p.tipo === "sem_giro").length : "—" },
+            { label: "Em queda pendentes", valor: pronto ? pendentesFiltrados.filter((p) => p.tipo === "em_queda").length : "—" },
+            { label: "Cientes no mês", valor: cientes.isSuccess && !loadingDept ? cientesFiltrados.length : "—" },
           ].map((c) => (
             <Card key={c.label} className="p-4">
               <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{c.label}</div>

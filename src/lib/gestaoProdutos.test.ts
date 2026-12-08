@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LinhaHierarquia } from "@/hooks/useHierarquiaVendas";
-import { analisarProdutosGestao, contarCategoriasGestao, pendenciasGestao, periodosGestao, subtotalGestao } from "./gestaoProdutos";
+import { analisarProdutosGestao, contarCategoriasGestao, filtrarProdutosGestao, pendenciasGestao, periodosGestao, subtotalGestao } from "./gestaoProdutos";
 
 const produto = (codigo: string, volume: number): LinhaHierarquia => ({ codigo, volume, n1: "MERCEARIA", n2: "", n3: "", produto: `Produto ${codigo}`, ean: "7891234567890", vendas: 0, lucro: 0 });
 const ciente = { store_id: "loja-a", mes: "2026-11-01", produto_chave: "1" };
@@ -55,5 +55,23 @@ describe("Checklist mensal de produtos", () => {
       { categoria: "AÇOUGUE", quantidade: 1 },
       { categoria: "MERCEARIA", quantidade: 2 },
     ]);
+  });
+  it("filtra contadores e subtotais pelo departamento selecionado, sem incluir outros departamentos", () => {
+    const bases = Array.from({ length: 3 }, () => [produto("1", 100), produto("2", 200), { ...produto("3", 300), n1: "LIMPEZA" }]);
+    const itens = analisarProdutosGestao([produto("2", 50)], bases).map((item) => ({ ...item, estoque: 10 }));
+    const filtrados = filtrarProdutosGestao(itens, "MERCEARIA", "todos", "");
+    expect(filtrados.filter((p) => p.tipo === "sem_giro")).toHaveLength(1);
+    expect(filtrados.filter((p) => p.tipo === "em_queda")).toHaveLength(1);
+    expect(subtotalGestao(filtrados)).toEqual({ quantidade: 2, atualVol: 50, volumesMeses: [300, 300, 300], mediaVol: 300, queda: (250 / 300) * 100, estoque: 20 });
+    expect(filtrarProdutosGestao(itens, "todas", "todos", "")).toHaveLength(3);
+    expect(filtrarProdutosGestao(itens, "PADARIA", "todos", "")).toHaveLength(0);
+  });
+  it("combina departamento, situação e busca também nos contadores de ciência", () => {
+    const itens = [
+      { categoria: "MERCEARIA", tipo: "sem_giro", produto: "Açúcar", codigo: "1", ean: "789" },
+      { categoria: "MERCEARIA", tipo: "em_queda", produto: "Arroz", codigo: "2", ean: "790" },
+      { categoria: "LIMPEZA", tipo: "sem_giro", produto: "Açúcar", codigo: "3", ean: "791" },
+    ];
+    expect(filtrarProdutosGestao(itens, "MERCEARIA", "sem_giro", "acucar").map((p) => p.codigo)).toEqual(["1"]);
   });
 });
