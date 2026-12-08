@@ -50,7 +50,7 @@ const CategoryChart = ({ data, title }: { data: CategoryChartData[]; title: stri
             <span className="w-2.5 h-2.5 rounded-sm bg-primary" /> Mês atual
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-muted-foreground/60" /> Mês anterior
+            <span className="w-2.5 h-2.5 rounded-sm bg-chart-previous-month" /> Mês anterior
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-muted-foreground/30" /> Ano anterior
@@ -96,7 +96,7 @@ const CategoryChart = ({ data, title }: { data: CategoryChartData[]; title: stri
             <LabelList dataKey="anoAnterior" position="right" formatter={(v: number) => fmtBRL2(Number(v))}
               style={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} />
           </Bar>
-          <Bar dataKey="mesAnterior" name="Mês anterior" fill="hsl(var(--muted-foreground) / 0.6)" radius={[3, 3, 3, 3]}>
+          <Bar dataKey="mesAnterior" name="Mês anterior" fill="hsl(var(--chart-previous-month))" radius={[3, 3, 3, 3]}>
             <LabelList dataKey="mesAnterior" position="right" formatter={(v: number) => fmtBRL2(Number(v))}
               style={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} />
           </Bar>

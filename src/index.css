@@ -76,6 +76,7 @@
     --chart-3: 32 94% 44%;
     --chart-4: 0 74% 51%;
     --chart-5: 218 13% 64%;
+    --chart-previous-month: 330 81% 65%;
 
     /* Legacy compat */
     --gold: 217 94% 58%;
@@ -119,6 +120,7 @@
     --border: 220 15% 90%;
     --input: 220 15% 90%;
     --ring: 217 94% 50%;
+    --chart-previous-month: 330 72% 48%;
     --paper: 220 20% 98%;
     --paper-shade: 220 15% 94%;
     --ink: 0 0% 100%;
