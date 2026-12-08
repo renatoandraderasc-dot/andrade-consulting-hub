@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Copy, Download, MessageCircle, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { CheckCircle2, Copy, Download, MessageCircle, RefreshCw, Send, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
 import { analisarCotacao } from "@/lib/cotacao/analise";
 import { chaveCodigo, coberturaAposPedido, lerParametros, margemPrevista, sugerirCompra, variacaoCusto, type ParametrosCompra } from "@/lib/cotacao/sugestao";
 import { cotacaoDb, type Convite, type ItemCotacao, type Pedido, type PedidoItem, type Preco } from "@/lib/cotacao/tipos";
-import { brl, dataBR, dataHoraBR, lerPreco, linkWhatsApp, mensagemPedido, numero } from "@/lib/cotacao/util";
+import { brl, dataBR, dataHoraBR, hojeSaoPaulo, lerPreco, linkWhatsApp, mensagemPedido, numero } from "@/lib/cotacao/util";
 import { chamarRelatorio } from "@/lib/vrReport";
 
 interface Props { cotacaoId: string; storeId: string; titulo: string; loja: string; aprovadoPor: string; itens: ItemCotacao[]; convites: Convite[]; precos: Preco[]; onMudou: () => void }
@@ -32,6 +34,15 @@ export default function PedidoCotacao({ cotacaoId, storeId, titulo, loja, aprova
   const [buscando, setBuscando] = useState(false);
   const [avisoErp, setAvisoErp] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  // Criação do pedido no VR Master: data de entrega + códigos de comprador e usuário (lembrados por loja neste navegador).
+  const chaveVr = `cotacao-vr:${storeId}`;
+  const [envioVr, setEnvioVr] = useState<{ pedido: Pedido; entrega: string; comprador: string; usuario: string; situacao: "1" | "2" } | null>(null);
+  const [enviandoVr, setEnviandoVr] = useState(false);
+  const sistema = useQuery({
+    queryKey: ["cotacao-sistema-loja", storeId], staleTime: Infinity,
+    queryFn: async () => { const { data } = await supabase.rpc("store_sistema", { _store_id: storeId }); return String(data ?? "").toUpperCase(); },
+  });
+  const lojaVr = sistema.data === "VR";
 
   const nomeConvite = useMemo(() => new Map(convites.map((c) => [c.id, c.fornecedor?.nome ?? "Fornecedor"])), [convites]);
   const precoDe = useMemo(() => { const m = new Map<string, number>(); for (const p of precos) m.set(`${p.item_id}|${p.convite_id}`, Number(p.preco)); return m; }, [precos]);
@@ -134,6 +145,30 @@ export default function PedidoCotacao({ cotacaoId, storeId, titulo, loja, aprova
     toast.success("Aprovação desfeita.");
   }
 
+  function abrirEnvioVr(pedido: Pedido) {
+    let salvo: { comprador?: string; usuario?: string; situacao?: string } = {};
+    try { salvo = JSON.parse(localStorage.getItem(chaveVr) ?? "{}"); } catch { salvo = {}; }
+    const amanha = hojeSaoPaulo(new Date(Date.now() + 86400000));
+    setEnvioVr({ pedido, entrega: amanha, comprador: salvo.comprador ?? "", usuario: salvo.usuario ?? "", situacao: salvo.situacao === "2" ? "2" : "1" });
+  }
+  async function criarNoVr() {
+    if (!envioVr || enviandoVr) return;
+    const { pedido, entrega, comprador, usuario, situacao } = envioVr;
+    if (!/^\d{1,9}$/.test(comprador.trim()) || !/^\d{1,9}$/.test(usuario.trim()) || Number(comprador) < 1 || Number(usuario) < 1) { toast.error("Informe o código do comprador e do usuário no VR (só números)."); return; }
+    if (!entrega || entrega < hojeSaoPaulo()) { toast.error("A data de entrega precisa ser de hoje em diante."); return; }
+    setEnviandoVr(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("criar-pedido-vr", { body: { pedido_id: pedido.id, entrega, comprador: comprador.trim(), usuario: usuario.trim(), situacao: Number(situacao) } });
+      if (error || !data?.ok) { toast.error(data?.erro ? `Pedido NÃO criado no VR: ${data.erro}` : "Não foi possível criar o pedido no VR. Nada foi confirmado."); await queryClient.invalidateQueries({ queryKey: chavePedidos }); return; }
+      try { localStorage.setItem(chaveVr, JSON.stringify({ comprador: comprador.trim(), usuario: usuario.trim(), situacao })); } catch { /* sem armazenamento */ }
+      await queryClient.invalidateQueries({ queryKey: chavePedidos });
+      setEnvioVr(null);
+      if (data.aviso) toast.warning(data.aviso);
+      else toast.success(data.ja_existia ? `Este pedido já estava no VR com o número ${data.pedido}.` : `Pedido ${data.pedido} criado no VR Master para ${nomeConvite.get(pedido.convite_id)}.`);
+    } catch { toast.error("Não foi possível criar o pedido no VR. Nada foi confirmado."); }
+    finally { setEnviandoVr(false); }
+  }
+
   const itemPorId = useMemo(() => new Map(itens.map((i) => [i.id, i])), [itens]);
   const itensDoPedido = (p: Pedido) => p.itens.map((it: PedidoItem) => ({ ...it, item: itemPorId.get(it.item_id) })).filter((x) => x.item).sort((a, b) => a.item!.descricao.localeCompare(b.item!.descricao, "pt-BR"));
   const textoPedido = (p: Pedido) => mensagemPedido({ fornecedor: nomeConvite.get(p.convite_id) ?? "", loja, titulo, itens: itensDoPedido(p).map((x) => ({ descricao: x.item!.descricao, quantidade: Number(x.quantidade), unidade: x.item!.unidade, preco: Number(x.preco) })) });
@@ -189,6 +224,12 @@ export default function PedidoCotacao({ cotacaoId, storeId, titulo, loja, aprova
                       : p.erp_erro ? <Badge variant="outline" className="text-destructive border-destructive/30">Erro ao gravar no sistema: {p.erp_erro}</Badge>
                       : <Badge variant="outline" className="text-muted-foreground">Ainda não gravado no sistema da loja</Badge>}
                   </div>
+                  {lojaVr && !p.erp_pedido && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <Button size="sm" disabled={!convite?.fornecedor?.codigo_erp || enviandoVr} onClick={() => abrirEnvioVr(p)}><Send className="w-3.5 h-3.5 mr-1.5" />Criar pedido no VR</Button>
+                      {!convite?.fornecedor?.codigo_erp && <span className="text-muted-foreground">Cadastre o código deste fornecedor no ERP (Cotação → Fornecedores).</span>}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -265,6 +306,34 @@ export default function PedidoCotacao({ cotacaoId, storeId, titulo, loja, aprova
           </table>
         </div>
       </Card>
+
+      <Dialog open={!!envioVr} onOpenChange={(a) => { if (!a && !enviandoVr) setEnvioVr(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Criar pedido de compra no VR Master</DialogTitle></DialogHeader>
+          {envioVr && (
+            <div className="space-y-3 text-sm">
+              <p><strong>{nomeConvite.get(envioVr.pedido.convite_id)}</strong> · {envioVr.pedido.itens.length} {envioVr.pedido.itens.length === 1 ? "produto" : "produtos"} · <strong className="tabular-nums">{brl(Number(envioVr.pedido.total))}</strong></p>
+              <p className="text-xs text-muted-foreground">O pedido entra no VR com frete CIF, quantidade em unidades e o custo unitário cotado. Depois de criado, não pode mais ser alterado nem desfeito pelo Hub.</p>
+              <div className="space-y-1">
+                <Label htmlFor="vr-situacao">Situação no VR</Label>
+                <select id="vr-situacao" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={envioVr.situacao} onChange={(e) => setEnvioVr({ ...envioVr, situacao: e.target.value === "2" ? "2" : "1" })}>
+                  <option value="1">Digitado — o comprador confere e finaliza no VR</option>
+                  <option value="2">Finalizado — já entra fechado, sem vencimentos</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1"><Label htmlFor="vr-entrega">Data de entrega</Label><Input id="vr-entrega" type="date" min={hojeSaoPaulo()} value={envioVr.entrega} onChange={(e) => setEnvioVr({ ...envioVr, entrega: e.target.value })} /></div>
+                <div className="space-y-1"><Label htmlFor="vr-comprador">Comprador (cód. VR)</Label><Input id="vr-comprador" inputMode="numeric" placeholder="Ex.: 1" value={envioVr.comprador} onChange={(e) => setEnvioVr({ ...envioVr, comprador: e.target.value.replace(/\D/g, "") })} /></div>
+                <div className="space-y-1"><Label htmlFor="vr-usuario">Usuário (cód. VR)</Label><Input id="vr-usuario" inputMode="numeric" placeholder="Ex.: 23" value={envioVr.usuario} onChange={(e) => setEnvioVr({ ...envioVr, usuario: e.target.value.replace(/\D/g, "") })} /></div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={enviandoVr} onClick={() => setEnvioVr(null)}>Cancelar</Button>
+            <Button disabled={enviandoVr} onClick={() => void criarNoVr()}>{enviandoVr ? "Criando no VR…" : "Criar pedido no VR"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
         <div className="min-w-0 space-y-1 text-sm">

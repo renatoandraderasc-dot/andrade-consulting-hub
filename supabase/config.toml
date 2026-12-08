@@ -50,3 +50,6 @@ verify_jwt = false
 
 [functions.enviar-cotacao-vr]
 verify_jwt = false
+
+[functions.criar-pedido-vr]
+verify_jwt = false
