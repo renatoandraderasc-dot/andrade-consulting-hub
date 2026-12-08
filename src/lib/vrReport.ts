@@ -184,6 +184,9 @@ export async function usaCustoReposicao(storeId: string): Promise<boolean> {
 export function avisoRelatorio(r: { indisponivel: boolean; offline: boolean; erro: string | null }): string | null {
   if (r.indisponivel) return "Este relatório ainda não está disponível no sistema desta loja.";
   if (r.offline) return "Sem conexão com o sistema da loja.";
+  if (r.erro && /timed out|time-?out|aborted/i.test(r.erro)) {
+    return "O sistema da loja demorou demais para responder a esta consulta. Tente um período menor ou tente de novo em alguns minutos.";
+  }
   return r.erro;
 }
 
