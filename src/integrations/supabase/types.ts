@@ -2804,6 +2804,7 @@ export type Database = {
           id: string
           iniciada_em: string | null
           observacoes: string | null
+          perfil_id: string | null
           periodo_ref: string
           responsavel: string | null
           status: Database["public"]["Enums"]["jornada_status"]
@@ -2819,6 +2820,7 @@ export type Database = {
           id?: string
           iniciada_em?: string | null
           observacoes?: string | null
+          perfil_id?: string | null
           periodo_ref: string
           responsavel?: string | null
           status?: Database["public"]["Enums"]["jornada_status"]
@@ -2833,6 +2835,7 @@ export type Database = {
           id?: string
           iniciada_em?: string | null
           observacoes?: string | null
+          perfil_id?: string | null
           periodo_ref?: string
           responsavel?: string | null
           status?: Database["public"]["Enums"]["jornada_status"]
@@ -2841,6 +2844,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "jornada_execucoes_perfil_id_fkey"
+            columns: ["perfil_id"]
+            isOneToOne: false
+            referencedRelation: "jornada_perfis"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "jornada_execucoes_store_id_fkey"
             columns: ["store_id"]

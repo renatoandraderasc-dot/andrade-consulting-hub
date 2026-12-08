@@ -589,6 +589,13 @@
       "when": 1796731347464,
       "tag": "0083_jornada_editar_perfil_tarefa",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796731545848,
+      "tag": "0084_jornada_perfil_historico_concluidas",
+      "breakpoints": true
     }
   ]
 }

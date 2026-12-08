@@ -25,7 +25,7 @@ import {
   CADENCIA_CLASS, CADENCIA_LABEL, Cadencia, JornadaStatus, STATUS_LABEL,
   hojeSP, navegar, periodoLabel, periodoRef,
 } from "@/lib/jornada";
-import { EdicaoTarefaJornada, parametrosEdicaoTarefa } from "@/lib/jornadaEdicao";
+import { EdicaoTarefaJornada, parametrosEdicaoTarefa, perfilDaExecucao } from "@/lib/jornadaEdicao";
 
 interface Perfil { id: string; chave: string; nome: string; cor: string; ativo: boolean; store_id: string | null }
 interface Template {
@@ -34,7 +34,7 @@ interface Template {
 }
 interface Exec {
   id: string; template_id: string; store_id: string; periodo_ref: string;
-  avulsa: boolean; status: JornadaStatus; responsavel: string | null; observacoes: string | null;
+  avulsa: boolean; status: JornadaStatus; responsavel: string | null; observacoes: string | null; perfil_id?: string | null;
 }
 interface Item { id: string; texto: string; ordem: number; feito: boolean }
 
@@ -125,7 +125,7 @@ const Jornada = () => {
     setLoading(true);
     const { data } = await supabase
       .from("jornada_execucoes")
-      .select("id,template_id,store_id,periodo_ref,avulsa,status,responsavel,observacoes")
+      .select("id,template_id,store_id,periodo_ref,avulsa,status,responsavel,observacoes,perfil_id")
       .eq("store_id", loja)
       .in("periodo_ref", refsPeriodo);
     const lista = (data || []) as Exec[];
@@ -189,14 +189,14 @@ const Jornada = () => {
       .map((e) => {
         const t = tplPorId.get(e.template_id);
         if (!t) return null;
-        const p = perfilPorId.get(t.perfil_id);
+        const p = perfilPorId.get(perfilDaExecucao(e, t.perfil_id));
         if (p && p.store_id && p.store_id !== e.store_id) return null;
         if (!p || !perfisVisiveis.some((v) => v.id === p.id)) return null;
         return { exec: e, tpl: t, perfil: p };
       })
       .filter(Boolean)
       .filter((c: any) => (cadencia === "todas" ? true : c.tpl.cadencia === cadencia))
-      .filter((c: any) => (perfil ? c.tpl.perfil_id === perfil : true))
+      .filter((c: any) => (perfil ? c.perfil.id === perfil : true))
       .filter((c: any) => c.exec.periodo_ref === periodoRef(c.tpl.cadencia as Cadencia, ancora) || c.exec.avulsa)
       .sort((a: any, b: any) => a.tpl.ordem - b.tpl.ordem || a.tpl.titulo.localeCompare(b.tpl.titulo)) as any[];
   }, [execs, tplPorId, perfilPorId, perfisVisiveis, cadencia, perfil, ancora]);
@@ -293,7 +293,7 @@ const Jornada = () => {
         template_id: avulsaTpl, store_id: loja, avulsa: true,
         periodo_ref: new Date().toISOString(), responsavel: user?.id ?? null,
       })
-      .select("id,template_id,store_id,periodo_ref,avulsa,status,responsavel,observacoes")
+      .select("id,template_id,store_id,periodo_ref,avulsa,status,responsavel,observacoes,perfil_id")
       .single();
     if (error || !data) return toast.error("Não foi possível criar a tarefa avulsa.");
     setExecs((l) => [...l, data as Exec]);
@@ -586,7 +586,7 @@ const Jornada = () => {
         <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
           {aberta && (() => {
             const tpl = tplPorId.get(aberta.template_id);
-            const p = tpl ? perfilPorId.get(tpl.perfil_id) : undefined;
+            const p = tpl ? perfilPorId.get(perfilDaExecucao(aberta, tpl.perfil_id)) : undefined;
             return (
               <>
                 <SheetHeader>

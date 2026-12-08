@@ -12,13 +12,14 @@ import {
   hojeSP, navegar, periodoLabel, periodoRef,
 } from "@/lib/jornada";
 
+import { perfilDaExecucao } from "@/lib/jornadaEdicao";
 interface Perfil { id: string; nome: string; cor: string; store_id: string | null }
 interface Template {
   id: string; titulo: string; cadencia: Cadencia; perfil_id: string; ordem: number;
 }
 interface Exec {
   id: string; template_id: string; store_id: string; periodo_ref: string; avulsa: boolean;
-  status: JornadaStatus; responsavel: string | null; updated_at: string | null; concluida_em: string | null;
+  status: JornadaStatus; responsavel: string | null; updated_at: string | null; concluida_em: string | null; perfil_id?: string | null;
 }
 
 const STATUS_CLASS: Record<JornadaStatus, string> = {
@@ -96,7 +97,7 @@ const JornadaExecucoes = () => {
     setLoading(true);
     const { data } = await supabase
       .from("jornada_execucoes")
-      .select("id,template_id,store_id,periodo_ref,avulsa,status,responsavel,updated_at,concluida_em")
+      .select("id,template_id,store_id,periodo_ref,avulsa,status,responsavel,updated_at,concluida_em,perfil_id")
       .eq("store_id", loja)
       .in("periodo_ref", refsPeriodo);
     const lista = (data || []) as Exec[];
@@ -147,13 +148,13 @@ const JornadaExecucoes = () => {
       .map((e) => {
         const tpl = tplPorId.get(e.template_id);
         if (!tpl) return null;
-        const p = perfilPorId.get(tpl.perfil_id);
+        const p = perfilPorId.get(perfilDaExecucao(e, tpl.perfil_id));
         if (!p || !perfisVisiveis.some((v) => v.id === p.id)) return null;
         return { exec: e, tpl, perfil: p };
       })
       .filter(Boolean)
       .filter((l: any) => (cadencia === "todas" ? true : l.tpl.cadencia === cadencia))
-      .filter((l: any) => (perfil ? l.tpl.perfil_id === perfil : true))
+      .filter((l: any) => (perfil ? l.perfil.id === perfil : true))
       .filter((l: any) => (status === "todos" ? true : l.exec.status === status))
       .filter((l: any) => l.exec.avulsa || l.exec.periodo_ref === periodoRef(l.tpl.cadencia as Cadencia, ancora))
       .sort((a: any, b: any) => a.tpl.ordem - b.tpl.ordem || a.tpl.titulo.localeCompare(b.tpl.titulo)) as any[];
