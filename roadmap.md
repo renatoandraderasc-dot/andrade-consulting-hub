@@ -1,4 +1,5 @@
 # Gestão Produtos sem giro e em queda
+- [x] Seleção por página ou todos do filtro, cotação/ciência em lote com confirmação e progresso; 25 testes aprovados e gravação/reabertura das duas ações conferidas no Bom de Preço RS com conta temporária.
 - [x] Mostrar subtotais dos produtos filtrados e quantidade por categoria; filtro Açougue conferido com 83 produtos e totais recalculados.
 - [x] Identificar o usuário em Cientes do mês, inclusive nas marcações existentes, sem ampliar acesso aos perfis; nome conferido no Oliveira.
 - [x] Exibir os três meses anteriores separadamente, preservando a média e os critérios atuais; nove testes aprovados e compilação OK.

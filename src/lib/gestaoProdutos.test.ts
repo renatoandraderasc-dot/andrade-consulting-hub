@@ -1,11 +1,46 @@
 import { describe, expect, it } from "vitest";
 import type { LinhaHierarquia } from "@/hooks/useHierarquiaVendas";
-import { analisarProdutosGestao, contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, periodosGestao, subtotalGestao } from "./gestaoProdutos";
+import { analisarProdutosGestao, contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, periodosGestao, subtotalGestao, selecionarProdutosGestao, processarLoteGestao } from "./gestaoProdutos";
 
 const produto = (codigo: string, volume: number): LinhaHierarquia => ({ codigo, volume, n1: "MERCEARIA", n2: "", n3: "", produto: `Produto ${codigo}`, ean: "7891234567890", vendas: 0, lucro: 0 });
 const ciente = { store_id: "loja-a", mes: "2026-11-01", produto_chave: "1" };
 
 describe("Checklist mensal de produtos", () => {
+  it("seleciona apenas a página e mantém as escolhas de outras páginas", () => {
+    const itens = Array.from({ length: 120 }, (_, i) => ({ chave: String(i) }));
+    const selecao = selecionarProdutosGestao(new Set(["100"]), itens.slice(0, 50), true);
+    expect(selecao.size).toBe(51);
+    expect(selecao.has("50")).toBe(false);
+    expect(selecao.has("100")).toBe(true);
+    expect([...selecionarProdutosGestao(selecao, itens.slice(0, 50), false)]).toEqual(["100"]);
+  });
+  it("seleciona todos os produtos filtrados além da primeira página, sem outros departamentos", () => {
+    const itens = Array.from({ length: 120 }, (_, i) => ({ chave: String(i), categoria: i < 110 ? "MERCEARIA" : "LIMPEZA", tipo: "sem_giro", produto: "Arroz", codigo: String(i), ean: "" }));
+    const filtrados = filtrarProdutosGestao(itens, "MERCEARIA", "todos", "");
+    const selecao = selecionarProdutosGestao(new Set(), filtrados, true);
+    expect(selecao.size).toBe(110);
+    expect(selecao.has("109")).toBe(true);
+    expect(selecao.has("110")).toBe(false);
+  });
+  it.each(["ciente", "cotacao"])("processa todos os selecionados em %s sem duplicar ou omitir produtos", async () => {
+    const itens = Array.from({ length: 205 }, (_, i) => i);
+    const lotes: number[][] = [];
+    const progresso: number[] = [];
+    await processarLoteGestao(itens, async (lote) => { lotes.push(lote); }, (n) => progresso.push(n));
+    expect(lotes.flat()).toEqual(itens);
+    expect(progresso).toEqual([100, 200, 205]);
+  });
+  it("não informa sucesso para lote falho nem processa os lotes seguintes", async () => {
+    const itens = Array.from({ length: 250 }, (_, i) => i);
+    const progresso: number[] = [];
+    const tentativas: number[] = [];
+    await expect(processarLoteGestao(itens, async (lote) => {
+      tentativas.push(lote[0]);
+      if (lote[0] === 100) throw new Error("Falha");
+    }, (n) => progresso.push(n))).rejects.toThrow("Falha");
+    expect(progresso).toEqual([100]);
+    expect(tentativas).toEqual([0, 100]);
+  });
   it("Ciente remove o produto da lista de pendências do mês e não altera o relatório original", () => {
     const itens = [{ chave: "1" }, { chave: "2" }];
     expect(pendenciasGestao(itens, [ciente], "loja-a", "2026-11-01")).toEqual([{ chave: "2" }]);

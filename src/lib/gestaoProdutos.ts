@@ -93,6 +93,24 @@ export function periodosGestao(ano: number, mes: number, hoje = new Date()) {
 
 export const hojeSaoPaulo = (agora = new Date()) => agora.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
+export function selecionarProdutosGestao(selecao: ReadonlySet<string>, itens: { chave: string }[], selecionar: boolean) {
+  const resultado = new Set(selecao);
+  for (const item of itens) {
+    if (selecionar) resultado.add(item.chave);
+    else resultado.delete(item.chave);
+  }
+  return resultado;
+}
+
+// Each successful batch is retained; a failed batch stops the queue and is safe to retry.
+export async function processarLoteGestao<T>(itens: T[], salvar: (lote: T[]) => Promise<void>, progresso: (concluidos: number) => void) {
+  for (let inicio = 0; inicio < itens.length; inicio += 100) {
+    const lote = itens.slice(inicio, inicio + 100);
+    await salvar(lote);
+    progresso(inicio + lote.length);
+  }
+}
+
 // Datas de envio para cotação presentes na lista, da mais recente para a mais antiga.
 export function datasCotacao(itens: { data_envio: string }[]) {
   const contagem = new Map<string, number>();

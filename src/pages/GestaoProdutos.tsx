@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,7 +18,7 @@ import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { useGestaoProdutos } from "@/hooks/useGestaoProdutos";
 import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas";
 import { saveSelectedStore } from "@/lib/selectedStore";
-import { contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
+import { selecionarProdutosGestao, processarLoteGestao, contarCategoriasGestao, datasCotacao, filtrarProdutosGestao, hojeSaoPaulo, linhasPlanilhaCotacao, pendenciasGestao, subtotalGestao, type ProdutoGestao } from "@/lib/gestaoProdutos";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -44,6 +46,10 @@ export default function GestaoProdutos() {
   const [dataCotacao, setDataCotacao] = useState("todas");
   const [enviandoVr, setEnviandoVr] = useState(false);
   const [envioVr, setEnvioVr] = useState<{ data: string; senha: number; enviados: number; jaExistiam: number; fora: string[] } | null>(null);
+  const [selecao, setSelecao] = useState<{ contexto: string; chaves: Set<string> }>({ contexto: "", chaves: new Set() });
+  const [confirmacao, setConfirmacao] = useState<"ciente" | "cotacao" | null>(null);
+  const [progressoLote, setProgressoLote] = useState<{ feitos: number; total: number } | null>(null);
+  const travaLote = useRef(false);
   const [pagina, setPagina] = useState(1);
   const [ano, numeroMes] = mes.split("-").map(Number);
   const dados = useGestaoProdutos(storeId, ano, numeroMes);
@@ -119,6 +125,44 @@ export default function GestaoProdutos() {
   const carregando = aba === "pendentes" ? dados.loading || cientes.isPending || cotacoes.isPending || loadingDept : aba === "cotacao" ? cotacoes.isPending || loadingDept : cientes.isPending || loadingDept;
   const podeExibir = aba === "cientes" ? cientes.isSuccess && !loadingDept : aba === "cotacao" ? cotacoes.isSuccess && !loadingDept : pronto;
   const semBase = aba === "pendentes" && !dados.loading && !dados.erro && !dados.nivelProduto;
+
+  const contextoSelecao = JSON.stringify([storeId, mes, aba, categoria, tipo, busca]);
+  const chavesSelecionadas = selecao.contexto === contextoSelecao ? selecao.chaves : new Set<string>();
+  const selecionados = pendentesFiltrados.filter((p) => chavesSelecionadas.has(p.chave));
+  const paginaSelecionada = visiveis.length > 0 && visiveis.every((p) => chavesSelecionadas.has(p.chave));
+  const paginaParcial = visiveis.some((p) => chavesSelecionadas.has(p.chave));
+  function selecionar(itens: { chave: string }[], valor: boolean) {
+    setSelecao((anterior) => ({ contexto: contextoSelecao, chaves: selecionarProdutosGestao(anterior.contexto === contextoSelecao ? anterior.chaves : new Set(), itens, valor) }));
+  }
+
+  async function registrarLote(acao: "ciente" | "cotacao") {
+    if (!user || !pronto || salvando || travaLote.current || !selecionados.length) return;
+    travaLote.current = true;
+    const itens = [...selecionados];
+    const contexto = contextoSelecao;
+    const chaveConsulta = [...(acao === "ciente" ? queryKey : queryKeyCotacoes)];
+    const nome = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
+    const hoje = hojeSaoPaulo();
+    let feitos = 0;
+    setSalvando("lote"); setAcaoSalvando(acao); setProgressoLote({ feitos: 0, total: itens.length });
+    try {
+      await processarLoteGestao(itens, async (lote) => {
+        const registros = lote.map((p) => ({ store_id: storeId, mes: mesData, produto_chave: p.chave, codigo: p.codigo, ean: p.ean, descricao: p.produto, categoria: p.categoria, tipo: p.tipo, user_id: user.id, user_nome: nome || "Usuário" }));
+        const opcoes = { onConflict: "store_id,mes,produto_chave", ignoreDuplicates: true };
+        const resultado = acao === "ciente"
+          ? await supabase.from("produtos_gestao_cientes").upsert(registros, opcoes)
+          : await supabase.from("produtos_gestao_cotacoes").upsert(registros.map((r, i) => ({ ...r, data_envio: hoje, estoque: lote[i].estoque, media_vol: lote[i].mediaVol })), opcoes);
+        if (resultado.error) throw resultado.error;
+        setSelecao((anterior) => anterior.contexto === contexto ? { contexto, chaves: selecionarProdutosGestao(anterior.chaves, lote, false) } : anterior);
+      }, (n) => { feitos = n; setProgressoLote({ feitos: n, total: itens.length }); });
+      toast.success(`${feitos} produtos ${acao === "ciente" ? "marcados como cientes" : "enviados para cotação"}.`);
+    } catch {
+      toast.error(`${feitos} de ${itens.length} produtos concluídos. Os restantes continuam selecionados para tentar novamente.`);
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: chaveConsulta });
+      setSalvando(null); setAcaoSalvando(null); setProgressoLote(null); travaLote.current = false;
+    }
+  }
 
   async function marcar(p: ProdutoGestao) {
     if (!user || !pronto || salvando) return;
@@ -226,7 +270,7 @@ export default function GestaoProdutos() {
             {lojas.length > 1 && (
               <div className="min-w-0 space-y-1">
                 <label className="text-xs text-muted-foreground">Loja</label>
-                <Select value={storeId} onValueChange={(id) => { setStoreId(id); setCategoria("todas"); saveSelectedStore(id); }}>
+                <Select value={storeId} disabled={!!salvando} onValueChange={(id) => { setStoreId(id); setCategoria("todas"); saveSelectedStore(id); }}>
                   <SelectTrigger className="w-full xl:w-[220px]" aria-label="Loja"><SelectValue placeholder="Loja" /></SelectTrigger>
                   <SelectContent className="bg-popover">{lojas.map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}</SelectContent>
                 </Select>
@@ -258,7 +302,7 @@ export default function GestaoProdutos() {
               <label className="text-xs text-muted-foreground">Buscar</label>
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <Input className="pl-8" aria-label="Buscar produto" placeholder="Código, descrição ou EAN" value={busca} onChange={(e) => setBusca(e.target.value)} />
+                <Input className="pl-8" aria-label="Buscar produto" placeholder="Código, descrição ou EAN" value={busca} disabled={!!salvando} onChange={(e) => setBusca(e.target.value)} />
               </div>
             </div>
           </div>
@@ -266,7 +310,7 @@ export default function GestaoProdutos() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[220px_220px_1fr] xl:items-end">
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Categoria</div>
-              <Select value={categoria} onValueChange={setCategoria}>
+              <Select value={categoria} disabled={!!salvando} onValueChange={setCategoria}>
                 <SelectTrigger className="h-8 w-full text-xs" aria-label="Categoria"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover">
                   <SelectItem value="todas">Todas as categorias</SelectItem>
@@ -277,7 +321,7 @@ export default function GestaoProdutos() {
 
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Situação</div>
-              <Select value={tipo} onValueChange={setTipo}>
+              <Select value={tipo} disabled={!!salvando} onValueChange={setTipo}>
                 <SelectTrigger className="h-8 w-full text-xs" aria-label="Situação"><SelectValue /></SelectTrigger>
                 <SelectContent className="bg-popover">
                   <SelectItem value="todos">Todas as situações</SelectItem>
@@ -289,7 +333,7 @@ export default function GestaoProdutos() {
 
             <div className="space-y-1 sm:col-span-2 xl:col-span-1 xl:justify-self-end">
               <div className="text-xs text-muted-foreground">Exibir</div>
-              <Tabs value={aba} onValueChange={setAba}>
+              <Tabs value={aba} onValueChange={(valor) => { if (!salvando) setAba(valor); }}>
                 <TabsList className="h-8">
                   <TabsTrigger value="pendentes">Pendentes</TabsTrigger>
                   <TabsTrigger value="cientes">Cientes do mês</TabsTrigger>
@@ -369,6 +413,30 @@ export default function GestaoProdutos() {
           ))}
         </div>
 
+        {aba === "pendentes" && pronto && filtradas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" aria-label="Seleção de produtos">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox aria-label="Selecionar produtos da página" checked={paginaSelecionada ? true : paginaParcial ? "indeterminate" : false} disabled={!!salvando} onCheckedChange={(valor) => selecionar(visiveis, valor === true)} />
+              Página ({visiveis.length})
+            </label>
+            <Button variant="outline" size="sm" disabled={!!salvando} onClick={() => selecionar(pendentesFiltrados, true)}><CheckCheck className="mr-2 h-4 w-4" />Selecionar todos do filtro ({pendentesFiltrados.length})</Button>
+            <span className="text-sm text-muted-foreground" role="status">{selecionados.length} selecionados</span>
+            {selecionados.length > 0 && <Button variant="ghost" size="sm" disabled={!!salvando} onClick={() => selecionar(pendentesFiltrados, false)}>Limpar seleção</Button>}
+            <Button size="sm" variant="outline" disabled={!!salvando || !selecionados.length} onClick={() => setConfirmacao("ciente")}><Check className="mr-2 h-4 w-4" />Cientes selecionados</Button>
+            <Button size="sm" disabled={!!salvando || !selecionados.length} onClick={() => setConfirmacao("cotacao")}><Send className="mr-2 h-4 w-4" />Enviar selecionados para cotação</Button>
+            {progressoLote && <span className="w-full text-sm text-muted-foreground" role="status">{acaoSalvando === "ciente" ? "Registrando ciências" : "Enviando para cotação"}: {progressoLote.feitos} de {progressoLote.total} produtos</span>}
+          </div>
+        )}
+        <AlertDialog open={confirmacao !== null} onOpenChange={(aberto) => { if (!aberto) setConfirmacao(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{confirmacao === "ciente" ? "Registrar ciências em lote?" : "Enviar produtos para cotação?"}</AlertDialogTitle>
+              <AlertDialogDescription>{selecionados.length} produtos selecionados de {lojas.find((l) => l.id === storeId)?.name} no mês {mes.split("-").reverse().join("/")} sairão das pendências deste mês. {confirmacao === "cotacao" ? "Ficarão na aba Em cotação; este passo não envia ao VR." : "A ciência ficará registrada com seu usuário."} Registros anteriores não serão substituídos.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => { if (confirmacao) void registrarLote(confirmacao); }}>Confirmar</AlertDialogAction></AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         <Card className="overflow-hidden">
           {carregando ? (
             <div className="p-4 space-y-2">
@@ -389,6 +457,7 @@ export default function GestaoProdutos() {
               <table className="w-full text-xs">
                 <thead className="bg-muted/40 text-muted-foreground">
                   <tr>
+                    {aba === "pendentes" && <th className="px-3 py-2"><Checkbox aria-label="Selecionar página" checked={paginaSelecionada ? true : paginaParcial ? "indeterminate" : false} disabled={!!salvando} onCheckedChange={(valor) => selecionar(visiveis, valor === true)} /></th>}
                     <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Cód.</th>
                     <th className="px-3 py-2 font-medium whitespace-nowrap text-left">Descrição</th>
                     <th className="px-3 py-2 font-medium whitespace-nowrap text-left">EAN</th>
@@ -417,6 +486,7 @@ export default function GestaoProdutos() {
                 <tbody>
                   {visiveis.map((p) => (
                     <tr key={p.chave} className="border-t border-border hover:bg-muted/30">
+                      {aba === "pendentes" && <td className="px-3 py-2"><Checkbox aria-label={`Selecionar ${p.codigo || p.produto}`} checked={chavesSelecionadas.has(p.chave)} disabled={!!salvando} onCheckedChange={(valor) => selecionar([p], valor === true)} /></td>}
                       <td className="px-3 py-2 whitespace-nowrap">{p.codigo || "—"}</td>
                       <td className="px-3 py-2 min-w-[220px] font-medium">{p.produto}</td>
                       <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{p.ean || "—"}</td>
@@ -450,7 +520,7 @@ export default function GestaoProdutos() {
                 {aba === "pendentes" && subtotal && (
                   <tfoot className="border-t-2 border-border bg-muted/50 font-semibold">
                     <tr>
-                      <td colSpan={5} className="px-3 py-3 whitespace-nowrap">
+                      <td colSpan={6} className="px-3 py-3 whitespace-nowrap">
                         Subtotal do filtro · {subtotal.quantidade} {subtotal.quantidade === 1 ? "produto" : "produtos"}
                       </td>
                       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{volume(subtotal.atualVol)}</td>
