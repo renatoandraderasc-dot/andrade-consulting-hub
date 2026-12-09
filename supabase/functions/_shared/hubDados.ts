@@ -38,7 +38,9 @@ export function diasEntre(inicio: string, fim: string): string[] {
   return dias;
 }
 
-const IDENT = /^(codigo|barras|ean|cod_.*|id_.*|loja)$/i;
+// Product and store identifiers under every bridge alias (DIRECTOR answers `cod`); summing one
+// across days turns the code into another number and the product stops matching other months.
+const IDENT = /^(cod|codigo|plu|gtin|barcode|barras|ean|id|loja|filial|cod_.*|codigo_.*|cod(produto|prod|barras|estabelec)|id_.*|.*_id|ean_.*)$/i;
 const NAO_SOMA = /(_pct|percent|preco|mix|margem|estoque|saldo|custo_medio|custo_unit)/i;
 const DATA = /^(data|dia|mes|ano|inicio|fim|data_.*|dt_.*|ultima_.*)$/i;
 const numero = (v: unknown): number | null => {

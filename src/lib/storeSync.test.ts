@@ -50,4 +50,11 @@ describe("sincronização por loja", () => {
     expect(rows[0].QUANTIDADE).toBe(35);
     expect(rows[0].TOTAL_VENDIDO).toBe(630);
   });
+  it("código do produto nunca é somado entre os dias, em qualquer nome de coluna", () => {
+    const dia = (qtd: number, valor: number) => [{ cod: 65536, barras: 281, descricao: "COXA C/SOBRECOXA FRANGO", qtd, valor }];
+    const rows = agregarDias([dia(10, 100), dia(5, 50), dia(1, 10)]);
+    expect(rows).toEqual([{ cod: 65536, barras: 281, descricao: "COXA C/SOBRECOXA FRANGO", qtd: 16, valor: 160 }]);
+    const websac = agregarDias([[{ codigo: 104, codigo_barras: "00001045", volume: 2 }], [{ codigo: 104, codigo_barras: "00001045", volume: 3 }]]);
+    expect(websac).toEqual([{ codigo: 104, codigo_barras: "00001045", volume: 5 }]);
+  });
 });
