@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { useNavigate } from "react-router-dom";
 import { Maximize, Pause, Play, ChevronLeft, ChevronRight, Newspaper, PackageX } from "lucide-react";
@@ -10,6 +10,7 @@ import { usePicDisplayMode } from "@/hooks/usePicDisplay";
 import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { useHierarquiaVendas } from "@/hooks/useHierarquiaVendas";
 import { carregarDepartamentosLoja } from "@/lib/departamentosLoja";
+import { semVendaTv } from "@/lib/produtosSemVenda";
 import TvWeather from "@/components/pic/TvWeather";
 import andradeLogo from "@/assets/andrade-logo.png";
 
@@ -20,6 +21,9 @@ import andradeLogo from "@/assets/andrade-logo.png";
  */
 
 const REFRESH_MS = 30 * 60 * 1000;
+// Vendas do mês por produto sem resposta da loja: consulta de novo em seguida.
+const RETRY_MS = 2 * 60 * 1000;
+const MAX_RETRY = 5;
 const INTERVALOS = [10, 15, 20, 30, 45, 60];
 const LS_KEY = "picTvCanalIntervalo";
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -116,10 +120,22 @@ export default function PicTvCanal() {
   const hAtual = useHierarquiaVendas(storeId, ref.ini, ref.ontem);
   const hAnt = useHierarquiaVendas(storeId, ref.antIni, ref.antFim);
 
+  // Só vale como "não vendeu" com as vendas do mês confirmadas por produto na loja.
+  const atualOk = !hAtual.loading && !hAtual.errorMsg && hAtual.nivelProduto;
+  const antOk = !hAnt.loading && !hAnt.errorMsg && hAnt.nivelProduto;
+  const tentativas = useRef(0);
+  useEffect(() => { tentativas.current = 0; }, [storeId, ref.ini, ref.ontem]);
+
   useEffect(() => {
-    const t = setInterval(() => { fetchMetas(); refresh(); hAtual.refresh(); hAnt.refresh(); }, REFRESH_MS);
+    const t = setInterval(() => { tentativas.current = 0; fetchMetas(); refresh(); hAtual.refresh(); hAnt.refresh(); }, REFRESH_MS);
     return () => clearInterval(t);
   }, [fetchMetas, refresh, hAtual.refresh, hAnt.refresh]);
+
+  useEffect(() => {
+    if (!storeId || hAtual.loading || atualOk || tentativas.current >= MAX_RETRY) return;
+    const t = setTimeout(() => { tentativas.current += 1; hAtual.refresh(); }, RETRY_MS);
+    return () => clearTimeout(t);
+  }, [storeId, hAtual.loading, atualOk, hAtual.updatedAt, hAtual.errorMsg, hAtual.refresh]);
 
   useEffect(() => {
     let lock: any = null;
@@ -169,14 +185,11 @@ export default function PicTvCanal() {
   const loja = useMemo(() => (restrito ? null : calc(LOJA)), [restrito, calc]);
 
   const semVenda = useMemo(() => {
-    const vendidos = new Set((hAtual.linhas ?? []).map((l) => l.codigo || l.produto));
     const permit = new Set(departamentos.map(canonDept));
-    return (hAnt.linhas ?? [])
-      .filter((l) => (l.codigo || l.produto) && !vendidos.has(l.codigo || l.produto))
+    return (semVendaTv(antOk ? hAnt.linhas : null, atualOk ? hAtual.linhas : null) ?? [])
       .filter((l) => !permit.size || permit.has(canonDept(l.n1)))
-      .sort((a, b) => b.vendas - a.vendas)
       .slice(0, 12);
-  }, [hAtual.linhas, hAnt.linhas, departamentos]);
+  }, [hAtual.linhas, hAnt.linhas, atualOk, antOk, departamentos]);
 
   const cenas: Cena[] = useMemo(() => [
     { tipo: "noticias" },

@@ -25,3 +25,22 @@ export function produtosSemVenda(referencia: ProdutoVenda[][], atual: ProdutoVen
   for (const l of grupos.values()) l.sort((a, b) => b.venda - a.venda);
   return new Map([...grupos.entries()].sort((a, b) => b[1].length - a[1].length));
 }
+
+/** Linha de venda por produto usada na cena da PIC TV. */
+export interface LinhaVendaTv { codigo: string; produto: string; n1: string; vendas: number }
+
+const chaveTv = (l: LinhaVendaTv) => {
+  const c = String(l.codigo ?? "").trim();
+  return c ? c.replace(/^0+/, "") || c : String(l.produto ?? "").trim().toUpperCase();
+};
+
+/**
+ * Vendeu no mês passado e ainda não vendeu neste mês.
+ * Devolve null quando as vendas deste mês não estão confirmadas por produto:
+ * consulta em andamento, com falha ou aberta só por seção nunca vale como "não vendeu".
+ */
+export function semVendaTv<T extends LinhaVendaTv>(anterior: T[] | null, atual: T[] | null): T[] | null {
+  if (!anterior || !atual || !atual.some((l) => String(l.codigo ?? "").trim())) return null;
+  const vendidos = new Set(atual.map(chaveTv));
+  return anterior.filter((l) => chaveTv(l) && !vendidos.has(chaveTv(l))).sort((a, b) => b.vendas - a.vendas);
+}
