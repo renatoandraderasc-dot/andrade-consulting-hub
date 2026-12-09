@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agregarDias, juntarDias, planejarSincronizacao } from "../../supabase/functions/_shared/hubDados";
+import { agregarDias, houveVenda, juntarDias, paramsParaLoja, planejarSincronizacao, precisaConferirVenda } from "../../supabase/functions/_shared/hubDados";
 import { permiteSincronizar } from "../../supabase/functions/_shared/syncAutorizacao";
 
 describe("sincronização por loja", () => {
@@ -22,6 +22,21 @@ describe("sincronização por loja", () => {
     const tasks = planejarSincronizacao("2026-11-12", [{ relatorio: "ranking_produtos", params: { inicio: "2026-11-01", fim: "2026-11-01" } }]);
     expect(tasks.some(t => t.relatorio === "ranking_produtos" && t.params.inicio === "2026-11-01")).toBe(false);
     expect(tasks.some(t => t.relatorio === "ranking_produtos" && t.params.inicio === "2026-11-12")).toBe(true);
+  });
+  it("vendas por produto sempre pedem todos os produtos à loja", () => {
+    expect(paramsParaLoja("ranking_produtos", { inicio: "2026-12-07", fim: "2026-12-07" })).toEqual({ inicio: "2026-12-07", fim: "2026-12-07", limite: 200000 });
+    expect(paramsParaLoja("ranking_produtos", { inicio: "2026-12-07", fim: "2026-12-07", limite: 50 }).limite).toBe(50);
+    expect(paramsParaLoja("analise_compras", { inicio: "2026-12-07", fim: "2026-12-07" })).toEqual({ inicio: "2026-12-07", fim: "2026-12-07" });
+  });
+  it("dia com venda e nenhum produto não é salvo como dia sem venda", () => {
+    const dia = { inicio: "2026-12-07", fim: "2026-12-07" };
+    expect(precisaConferirVenda("ranking_produtos", dia, 0)).toBe(true);
+    expect(precisaConferirVenda("ranking_produtos", dia, 1544)).toBe(false);
+    expect(precisaConferirVenda("analise_compras", dia, 0)).toBe(false);
+    expect(houveVenda([{ secao: "ACOUGUE", vendas: "21034.55" }])).toBe(true);
+    expect(houveVenda([{ FATURAMENTO: "30.120,90", cupons: 800 }])).toBe(true);
+    expect(houveVenda([{ faturamento: 0, cupons: 0 }])).toBe(false);
+    expect(houveVenda([])).toBe(false);
   });
   it("compra preserva notas separadas sem somar custos unitários", () => {
     expect(juntarDias("analise_compras", [[{ codigo: 1, custo: 2, quantidade: 10 }], [{ codigo: 1, custo: 3, quantidade: 5 }]])).toEqual([

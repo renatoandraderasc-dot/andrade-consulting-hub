@@ -10,7 +10,7 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja, type ConfigLoja, type ResultadoConsulta } from "./consultaLoja.ts";
-import { diario, diasEntre, escolherLeituraAnterior, juntarDias } from "./hubDados.ts";
+import { diario, diasEntre, escolherLeituraAnterior, houveVenda, juntarDias, paramsParaLoja, precisaConferirVenda } from "./hubDados.ts";
 
 export interface ConfigLojaCache extends ConfigLoja {
   modo_sync?: string | null;
@@ -141,9 +141,24 @@ export async function consultarComCache(opts: {
 
   const r = await consultarRelatorioLoja({
     supabaseUrl, serviceKey, storeId, relatorio,
-    params: rec.params, cfg, timeoutMs: opts.timeoutMs ?? 25000,
+    params: paramsParaLoja(relatorio, rec.params), cfg, timeoutMs: opts.timeoutMs ?? 25000,
   });
   if (!r.ok) return { ...r, origem: "ponte", recortado_d1: rec.recortado };
+
+  // Zero products on a day the store had revenue is a failed read: keep
+  // whatever is saved and report it, instead of saving "nothing sold".
+  if (precisaConferirVenda(relatorio, rec.params, r.dados.length)) {
+    const dia = { inicio: rec.params.inicio, fim: rec.params.fim };
+    for (const resumo of ["vendas_secao_periodo", "kpis_periodo"]) {
+      const v = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId, relatorio: resumo, params: dia, cfg, timeoutMs: opts.timeoutMs ?? 25000 });
+      if (!v.ok) continue;
+      if (houveVenda(v.dados)) {
+        const br = String(rec.params.fim).split("-").reverse().join("/");
+        return { ok: false, dados: [], origem: "ponte", recortado_d1: rec.recortado, erro: `A loja vendeu em ${br}, mas a consulta de produtos vendidos voltou vazia. Nada foi salvo; confira a consulta ranking_produtos e o código da loja na conexão.` };
+      }
+      break;
+    }
+  }
 
   const agora = new Date().toISOString();
   const { error: erroGravacao } = await service.from("relatorio_cache").upsert({

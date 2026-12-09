@@ -3,6 +3,30 @@ export type LinhaHub = Record<string, unknown>;
 export const RELATORIOS_DIARIOS = ["ranking_produtos", "compras_vendas_periodo", "analise_compras"] as const;
 export const diario = (relatorio: string) => (RELATORIOS_DIARIOS as readonly string[]).includes(relatorio);
 
+/** Bridges whose ranking SQL binds :limite answer an empty list without it. */
+export const LIMITE_PRODUTOS = 200000;
+/** Parameters sent to the store; the saved key keeps the caller's own parameters. */
+export function paramsParaLoja(relatorio: string, params: Record<string, unknown>): Record<string, unknown> {
+  const l = params.limite;
+  return relatorio === "ranking_produtos" && (l === undefined || l === null || l === "") ? { ...params, limite: LIMITE_PRODUTOS } : params;
+}
+
+const VENDA = /^(vendas?|total_vendido|total_venda|valor_venda|faturamento|arrecadacao)$/i;
+const valor = (v: unknown): number => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (typeof v !== "string") return 0;
+  const t = v.trim().replace(/[R$\s]/g, "");
+  const n = Number(/,\d{1,4}$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
+  return Number.isFinite(n) ? n : 0;
+};
+/** True when a sales summary (KPIs or sections) of the day shows revenue. */
+export function houveVenda(linhas: LinhaHub[]): boolean {
+  return linhas.some(l => !!l && typeof l === "object" && Object.entries(l).some(([k, v]) => VENDA.test(k) && valor(v) > 0));
+}
+/** A day with revenue and no product is a failed read, never "nothing sold". */
+export const precisaConferirVenda = (relatorio: string, params: Record<string, unknown>, linhas: number) =>
+  relatorio === "ranking_produtos" && linhas === 0 && typeof params.inicio === "string" && params.inicio === params.fim;
+
 export function diasEntre(inicio: string, fim: string): string[] {
   const dias: string[] = [];
   const d = new Date(`${inicio}T12:00:00Z`);
