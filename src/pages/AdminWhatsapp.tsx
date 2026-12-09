@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { RELATORIOS_WHATSAPP, catalogoPrints } from "@/lib/whatsappRelatorios";
 import { capturarTela, CONFIG_PRINT_PADRAO, type ConfigPrint } from "@/lib/capturarTela";
 import ConfigPrintsTab from "@/components/whatsapp/ConfigPrintsTab";
 import StatusDiarioTab from "@/components/whatsapp/StatusDiarioTab";
+import { montarHistorico, resumoEnviado, type EnvioHist, type StatusHist } from "@/lib/whatsappHistorico";
 
 type Contato = { id: string; nome: string; telefone: string; grupo: string | null; ativo: boolean; store_id: string | null; relatorios: string[] };
 type Campanha = { id: string; titulo: string; mensagem: string; imagens: string[]; contato_ids: string[]; status: string; created_at: string };
@@ -46,6 +47,9 @@ const AdminWhatsapp = () => {
   const [ocupado, setOcupado] = useState(false);
   const [aberta, setAberta] = useState<string | null>(null);
   const [envios, setEnvios] = useState<Envio[]>([]);
+  const [enviosHist, setEnviosHist] = useState<EnvioHist[]>([]);
+  const [statusHist, setStatusHist] = useState<StatusHist[]>([]);
+  const [itemAberto, setItemAberto] = useState<string | null>(null);
   const { user, isGlobalAdmin } = useAuth();
   const [lojas, setLojas] = useState<LojaSimples[]>([]);
   const [comPrints, setComPrints] = useState(true);
@@ -72,6 +76,16 @@ const AdminWhatsapp = () => {
     ]);
     setContatos((c.data as Contato[]) || []);
     setCampanhas((k.data as Campanha[]) || []);
+    // Histórico: para quem foi cada mensagem e os resumos automáticos enviados.
+    const ids = ((k.data as Campanha[]) || []).map((x) => x.id);
+    const [e, s] = await Promise.all([
+      ids.length
+        ? supabase.from("whatsapp_envios").select("campanha_id,contato_id,telefone,status,imagens").in("campanha_id", ids)
+        : Promise.resolve({ data: [] }),
+      supabase.from("whatsapp_status_envios").select("id,tipo,contato_id,status,erro,mensagem,created_at").order("created_at", { ascending: false }).limit(100),
+    ]);
+    setEnviosHist((e.data as EnvioHist[]) || []);
+    setStatusHist((s.data as StatusHist[]) || []);
   };
   useEffect(() => { carregar(); }, []);
 
@@ -90,6 +104,12 @@ const AdminWhatsapp = () => {
     setNovo({ nome: "", telefone: "", grupo: "", loja: "" });
     carregar();
   };
+
+  const historico = useMemo(
+    () => montarHistorico({ campanhas, envios: enviosHist, status: statusHist, contatos, lojas, relatorios: catalogo }),
+    [campanhas, enviosHist, statusHist, contatos, lojas, catalogo],
+  );
+  const detalhe = historico.find((h) => h.id === itemAberto) || null;
 
   const grupos = Array.from(new Set(contatos.map((c) => c.grupo).filter(Boolean))) as string[];
   const toggle = (id: string) => setSelecionados((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -318,31 +338,67 @@ const AdminWhatsapp = () => {
           <TabsContent value="historico" className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardContent className="divide-y pt-6">
-                {campanhas.map((k) => (
-                  <button key={k.id} className="flex w-full items-center gap-3 py-2 text-left hover:bg-muted" onClick={() => verEnvios(k.id)}>
-                    <span className="flex-1">{k.titulo}</span>
-                    <span className="text-xs text-muted-foreground">{new Date(k.created_at).toLocaleString("pt-BR")}</span>
-                    <Badge variant={cor(k.status)}>{k.status}</Badge>
+                {historico.length === 0 && <p className="py-2 text-sm text-muted-foreground">Nenhuma mensagem enviada ainda.</p>}
+                {historico.map((h) => (
+                  <button
+                    key={h.id}
+                    className={`block w-full px-2 py-2.5 text-left hover:bg-muted ${itemAberto === h.id ? "bg-muted" : ""}`}
+                    onClick={() => { setItemAberto(h.id); if (h.campanhaId) verEnvios(h.campanhaId); else { setAberta(null); setEnvios([]); } }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate font-medium">{h.clientes.join(", ") || "Cliente não informado"}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{new Date(h.data).toLocaleString("pt-BR")}</span>
+                      <Badge variant={cor(h.status)}>{h.status}</Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {h.titulo}{h.origem === "automatico" ? " (automático)" : ""} · Para: {h.contatos.join(", ") || "contato removido"}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">Enviado: {resumoEnviado(h)}</p>
                   </button>
                 ))}
               </CardContent>
             </Card>
-            {aberta && (
+            {detalhe && (
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between">
-                  <CardTitle>Envios</CardTitle>
-                  <Button size="sm" variant="outline" disabled={ocupado} onClick={async () => {
-                    await supabase.from("whatsapp_envios").update({ status: "pendente", erro: null }).eq("campanha_id", aberta).eq("status", "erro");
-                    processar(aberta);
-                  }}>Retomar / reenviar falhas</Button>
+                <CardHeader className="flex flex-row items-center justify-between gap-2">
+                  <CardTitle>{detalhe.titulo}</CardTitle>
+                  {detalhe.campanhaId && (
+                    <Button size="sm" variant="outline" disabled={ocupado} onClick={async () => {
+                      await supabase.from("whatsapp_envios").update({ status: "pendente", erro: null }).eq("campanha_id", detalhe.campanhaId!).eq("status", "erro");
+                      processar(detalhe.campanhaId!);
+                    }}>Retomar / reenviar falhas</Button>
+                  )}
                 </CardHeader>
-                <CardContent className="max-h-[32rem] divide-y overflow-auto">
-                  {envios.map((e) => (
-                    <div key={e.id} className="py-2 text-sm">
-                      <div className="flex justify-between"><span>{contatos.find((c) => normalizarTelefone(c.telefone) === e.telefone)?.nome || e.telefone}</span><Badge variant={cor(e.status)}>{e.status}</Badge></div>
-                      {e.erro && <p className="text-xs text-destructive">{e.erro}</p>}
+                <CardContent className="max-h-[36rem] space-y-3 overflow-auto text-sm">
+                  <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5">
+                    <dt className="text-muted-foreground">Cliente</dt><dd>{detalhe.clientes.join(", ") || "Não informado"}</dd>
+                    <dt className="text-muted-foreground">Enviado para</dt><dd>{detalhe.contatos.join(", ") || "Contato removido"}</dd>
+                    <dt className="text-muted-foreground">Data</dt><dd>{new Date(detalhe.data).toLocaleString("pt-BR")}</dd>
+                    <dt className="text-muted-foreground">Tipo</dt><dd>{detalhe.origem === "automatico" ? "Automático" : "Mensagem enviada pela tela"}</dd>
+                    <dt className="text-muted-foreground">Situação</dt>
+                    <dd>
+                      {detalhe.status}
+                      {detalhe.campanhaId && ` · ${detalhe.enviados} enviado(s), ${detalhe.falhas} com falha, ${detalhe.pendentes} pendente(s)`}
+                    </dd>
+                    {detalhe.prints.length > 0 && <><dt className="text-muted-foreground">Prints</dt><dd>{detalhe.prints.join(", ")}</dd></>}
+                    {detalhe.imagens > 0 && <><dt className="text-muted-foreground">Imagens</dt><dd>{detalhe.imagens}</dd></>}
+                  </dl>
+                  {detalhe.erro && <p className="text-xs text-destructive">{detalhe.erro}</p>}
+                  <div>
+                    <p className="mb-1 text-muted-foreground">Mensagem</p>
+                    <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3">{detalhe.texto || "Sem texto (somente imagens ou prints)."}</p>
+                  </div>
+                  {detalhe.campanhaId && envios.length > 0 && (
+                    <div className="divide-y">
+                      <p className="pb-1 text-muted-foreground">Envios por contato</p>
+                      {envios.map((e) => (
+                        <div key={e.id} className="py-2">
+                          <div className="flex justify-between"><span>{contatos.find((c) => normalizarTelefone(c.telefone) === e.telefone)?.nome || e.telefone}</span><Badge variant={cor(e.status)}>{e.status}</Badge></div>
+                          {e.erro && <p className="text-xs text-destructive">{e.erro}</p>}
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </CardContent>
               </Card>
             )}
