@@ -121,7 +121,7 @@ export default function HierarquiaVendasTable({ storeId, inicio, fim, title }: P
         <button
           type="button"
           onClick={() => temFilhos && alternar(no.chave)}
-          className={`w-full grid grid-cols-[1fr_repeat(4,minmax(70px,110px))] items-center gap-2 px-3 py-2 text-left border-b border-border/60 hover:bg-muted/40 transition-colors ${
+          className={`w-full grid grid-cols-[1fr_repeat(5,minmax(64px,110px))] items-center gap-2 px-3 py-2 text-left border-b border-border/60 hover:bg-muted/40 transition-colors ${
             nivel === 0 ? "font-medium text-foreground" : "text-muted-foreground"
           }`}
         >
@@ -133,6 +133,7 @@ export default function HierarquiaVendasTable({ storeId, inicio, fim, title }: P
             )}
             <span className="truncate text-xs sm:text-sm">{no.nome}</span>
           </span>
+          <span className="text-right text-xs tabular-nums">{qtd(no.volume)}</span>
           <span className="text-right text-xs tabular-nums">{formatBRL(no.vendas)}</span>
           <span className="text-right text-xs tabular-nums">{pct(part)}</span>
           <span className="text-right text-xs tabular-nums">{formatBRL(no.lucro)}</span>
@@ -180,16 +181,18 @@ export default function HierarquiaVendasTable({ storeId, inicio, fim, title }: P
           <p className="p-4 text-sm text-muted-foreground">Nenhuma venda no período.</p>
         ) : (
           <div className="max-h-[600px] overflow-auto">
-            <div className="grid grid-cols-[1fr_repeat(4,minmax(70px,110px))] gap-2 px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border sticky top-0 bg-card z-10">
+            <div className="grid grid-cols-[1fr_repeat(5,minmax(64px,110px))] gap-2 px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground border-b border-border sticky top-0 bg-card z-10">
               <span>Mercadológico</span>
+              <span className="text-right">Qtd.</span>
               <span className="text-right">Venda</span>
               <span className="text-right">Part.</span>
               <span className="text-right">Lucro</span>
               <span className="text-right">Margem</span>
             </div>
             {arvore.map((n) => renderNo(n, 0))}
-            <div className="grid grid-cols-[1fr_repeat(4,minmax(70px,110px))] gap-2 px-3 py-2 text-xs font-semibold border-t border-border bg-muted/30">
+            <div className="grid grid-cols-[1fr_repeat(5,minmax(64px,110px))] gap-2 px-3 py-2 text-xs font-semibold border-t border-border bg-muted/30">
               <span>Total ({arvore.length} níveis 1)</span>
+              <span className="text-right tabular-nums">{qtd(filtradas.reduce((s, l) => s + l.volume, 0))}</span>
               <span className="text-right tabular-nums">{formatBRL(totalFiltrado)}</span>
               <span className="text-right tabular-nums">
                 {total > 0 ? pct((totalFiltrado / total) * 100) : "100,0%"}
@@ -204,9 +207,6 @@ export default function HierarquiaVendasTable({ storeId, inicio, fim, title }: P
                     : 0,
                 )}
               </span>
-            </div>
-            <div className="px-3 py-2 text-[11px] text-muted-foreground">
-              Volume total: {qtd(filtradas.reduce((s, l) => s + l.volume, 0))}
             </div>
           </div>
         )}
