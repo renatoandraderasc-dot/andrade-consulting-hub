@@ -4,11 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Store, Plus, Pencil, Trash2, X, Check, Eye } from "lucide-react";
+import { Store, Plus, Pencil, Trash2, Eye, Wifi } from "lucide-react";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import LojaFormDialog from "@/components/admin/LojaFormDialog";
+import { MODOS_SYNC, type ConexaoSalva } from "@/lib/lojaCadastro";
 import {
   PicDisplayMap,
   PicDisplayMode,
@@ -25,18 +26,18 @@ interface StoreItem {
   colaboradores: number | null;
 }
 
+interface Teste { testando?: boolean; online?: boolean; erro?: string | null }
+
 const AdminStores = () => {
   const { user, isGlobalAdmin: isAdmin, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [stores, setStores] = useState<StoreItem[]>([]);
+  const [conexoes, setConexoes] = useState<Record<string, ConexaoSalva>>({});
   const [loading, setLoading] = useState(true);
-  const [newName, setNewName] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editArea, setEditArea] = useState("");
-  const [editColab, setEditColab] = useState("");
+  // undefined = janela fechada; null = loja nova
+  const [editando, setEditando] = useState<StoreItem | null | undefined>(undefined);
+  const [testes, setTestes] = useState<Record<string, Teste>>({});
   const [picDisplay, setPicDisplay] = useState<PicDisplayMap>({});
   const [savingPic, setSavingPic] = useState<string | null>(null);
 
@@ -65,45 +66,36 @@ const AdminStores = () => {
 
 
   const fetchStores = async () => {
-    const { data } = await supabase
-      .from("stores")
-      .select("*")
-      .order("name");
+    // a chave da conexão nunca é lida para a tela
+    const [{ data, error }, { data: cfgs, error: cfgError }] = await Promise.all([
+      supabase.from("stores").select("*").order("name"),
+      supabase.from("store_vr_config")
+        .select("store_id, sistema, api_url, codigo_loja, modo_sync, max_dias_consulta, id_usuario_vr, enabled"),
+    ]);
+    if (error || cfgError) {
+      toast({ title: "Erro ao carregar as lojas", description: (error ?? cfgError)?.message, variant: "destructive" });
+    }
     setStores(data || []);
+    // sem a leitura das conexões, mantém o que já estava na tela para não tratar loja conectada como nova
+    if (!cfgError) setConexoes(Object.fromEntries((cfgs || []).map((c) => [c.store_id, c as ConexaoSalva])));
     setLoading(false);
   };
 
-  const addStore = async () => {
-    const name = newName.trim();
-    if (!name) return;
-    const { error } = await supabase.from("stores").insert({ name });
-    if (error) {
-      toast({ title: "Erro", description: error.message, variant: "destructive" });
-    } else {
-      toast({ title: "Loja cadastrada!" });
-      setNewName("");
-      setAdding(false);
-      fetchStores();
-    }
+  const testar = async (storeId: string) => {
+    setTestes((t) => ({ ...t, [storeId]: { testando: true } }));
+    const { data, error } = await supabase.functions.invoke("vr-health", { body: { store_id: storeId } });
+    const online = !error && !!data?.online;
+    const erro = error ? error.message : data?.erro ?? null;
+    setTestes((t) => ({ ...t, [storeId]: { online, erro } }));
+    toast(online
+      ? { title: "Conexão respondendo", description: data?.latency_ms != null ? `${data.latency_ms} ms` : undefined }
+      : { title: "A conexão não respondeu", description: erro ?? "Sem resposta do sistema da loja.", variant: "destructive" });
   };
 
-  const updateStore = async (id: string) => {
-    const name = editName.trim();
-    if (!name) return;
-    const area = Number(String(editArea).replace(",", "."));
-    const colab = Number(String(editColab).replace(",", "."));
-    const { error } = await supabase.from("stores").update({
-      name,
-      area_m2: isFinite(area) && area > 0 ? area : 500,
-      colaboradores: isFinite(colab) && colab > 0 ? Math.round(colab) : 25,
-    }).eq("id", id);
-    if (error) {
-      toast({ title: "Erro", description: error.message, variant: "destructive" });
-    } else {
-      toast({ title: "Loja atualizada!" });
-      setEditingId(null);
-      fetchStores();
-    }
+  const aoSalvar = async (storeId: string, comTeste: boolean) => {
+    toast({ title: editando ? "Loja atualizada!" : "Loja cadastrada!" });
+    await fetchStores();
+    if (comTeste) testar(storeId);
   };
 
   const deleteStore = async (id: string, name: string) => {
@@ -133,117 +125,92 @@ const AdminStores = () => {
             <Store className="w-8 h-8 text-primary" />
             <h1 className="font-display text-3xl font-bold">Cadastro de Lojas</h1>
           </div>
-          <p className="text-muted-foreground font-body">Gerencie as lojas da rede.</p>
+          <p className="text-muted-foreground font-body">Gerencie as lojas da rede e a conexão de cada uma.</p>
         </motion.div>
 
         <div className="mb-6">
-          {adding ? (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="flex gap-2">
-              <Input
-                placeholder="Nome da loja"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addStore()}
-                autoFocus
-                className="flex-1"
-              />
-              <Button onClick={addStore} size="sm">
-                <Check className="w-4 h-4 mr-1" /> Salvar
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => { setAdding(false); setNewName(""); }}>
-                <X className="w-4 h-4" />
-              </Button>
-            </motion.div>
-          ) : (
-            <Button onClick={() => setAdding(true)} className="w-full">
-              <Plus className="w-4 h-4 mr-2" /> Adicionar Loja
-            </Button>
-          )}
+          <Button onClick={() => setEditando(null)} className="w-full">
+            <Plus className="w-4 h-4 mr-2" /> Cadastrar loja
+          </Button>
         </div>
 
         <div className="space-y-2">
-          {stores.map((store, i) => (
-            <motion.div
-              key={store.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.03 }}
-              className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3"
-            >
-              {editingId === store.id ? (
-                <div className="flex-1 flex flex-wrap gap-2">
-                  <Input
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && updateStore(store.id)}
-                    autoFocus
-                    className="flex-1 min-w-[160px]"
-                  />
-                  <Input
-                    value={editArea}
-                    onChange={(e) => setEditArea(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && updateStore(store.id)}
-                    placeholder="Área (m²)"
-                    className="w-28"
-                  />
-                  <Input
-                    value={editColab}
-                    onChange={(e) => setEditColab(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && updateStore(store.id)}
-                    placeholder="Colaboradores"
-                    className="w-32"
-                  />
-                  <Button size="sm" onClick={() => updateStore(store.id)}>
-                    <Check className="w-4 h-4" />
+          {stores.map((store, i) => {
+            const cfg = conexoes[store.id];
+            const teste = testes[store.id];
+            return (
+              <motion.div
+                key={store.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: Math.min(i, 12) * 0.03 }}
+                className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Store className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-body font-semibold text-sm">{store.name}</span>
+                    <p className="text-xs text-muted-foreground">
+                      {Number(store.area_m2 ?? 500).toLocaleString("pt-BR")} m² · {store.colaboradores ?? 25} colaboradores
+                    </p>
+                    {cfg ? (
+                      <p className="text-xs text-muted-foreground break-all">
+                        {(cfg.sistema ?? "VR").toUpperCase()}
+                        {cfg.codigo_loja ? ` · código ${cfg.codigo_loja}` : " · sem código da loja"}
+                        {` · ${MODOS_SYNC.find((m) => m.value === cfg.modo_sync)?.label ?? "Consulta ao sistema na hora"}`}
+                        {cfg.enabled === false ? " · conexão desativada" : ""}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-warning">Sem conexão cadastrada</p>
+                    )}
+                    {teste && !teste.testando && (
+                      <p className={`text-xs ${teste.online ? "text-success" : "text-destructive"}`}>
+                        {teste.online ? "Conexão respondendo" : `Sem resposta: ${teste.erro ?? "sistema da loja fora do ar"}`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {cfg && (
+                    <Button
+                      variant="ghost" size="icon" className="h-8 w-8" aria-label={`Testar conexão de ${store.name}`}
+                      title="Testar conexão" disabled={teste?.testando} onClick={() => testar(store.id)}
+                    >
+                      <Wifi className={`w-3.5 h-3.5 ${teste?.testando ? "animate-pulse" : ""}`} />
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost" size="icon" className="h-8 w-8" aria-label={`Editar ${store.name}`} title="Editar"
+                    onClick={() => setEditando(store)}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
-                    <X className="w-4 h-4" />
+                  <Button
+                    variant="ghost" size="icon" aria-label={`Excluir ${store.name}`} title="Excluir"
+                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    onClick={() => deleteStore(store.id, store.name)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </Button>
                 </div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-3">
-                    <Store className="w-4 h-4 text-muted-foreground" />
-                    <div>
-                      <span className="font-body font-semibold text-sm">{store.name}</span>
-                      <p className="text-xs text-muted-foreground">
-                        {Number(store.area_m2 ?? 500).toLocaleString("pt-BR")} m² · {store.colaboradores ?? 25} colaboradores
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => {
-                        setEditingId(store.id);
-                        setEditName(store.name);
-                        setEditArea(String(store.area_m2 ?? 500));
-                        setEditColab(String(store.colaboradores ?? 25));
-                      }}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => deleteStore(store.id, store.name)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </>
-              )}
-            </motion.div>
-          ))}
+              </motion.div>
+            );
+          })}
           {stores.length === 0 && (
             <p className="text-muted-foreground font-body text-sm bg-card border border-border rounded-xl p-6 text-center">
               Nenhuma loja cadastrada.
             </p>
           )}
         </div>
+
+        <LojaFormDialog
+          open={editando !== undefined}
+          onOpenChange={(v) => { if (!v) setEditando(undefined); }}
+          loja={editando ?? null}
+          conexao={editando ? conexoes[editando.id] ?? null : null}
+          outrosNomes={stores.filter((s) => s.id !== editando?.id).map((s) => s.name)}
+          onSaved={aoSalvar}
+        />
 
         {/* Exibicao do PIC por cliente */}
         <div className="mt-10">
