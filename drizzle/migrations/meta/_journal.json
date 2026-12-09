@@ -617,6 +617,13 @@
       "when": 1796749141119,
       "tag": "0087_cotacao_pedidos_nova",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796816286696,
+      "tag": "0088_produtos_descricao_encarte",
+      "breakpoints": true
     }
   ]
 }

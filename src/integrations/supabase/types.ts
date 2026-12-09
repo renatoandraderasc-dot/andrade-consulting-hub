@@ -4170,6 +4170,42 @@ export type Database = {
         }
         Relationships: []
       }
+      produtos_descricao_encarte: {
+        Row: {
+          codigo: string
+          descricao: string
+          id: string
+          store_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          codigo: string
+          descricao: string
+          id?: string
+          store_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          codigo?: string
+          descricao?: string
+          id?: string
+          store_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "produtos_descricao_encarte_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       produtos_fora_mix: {
         Row: {
           categoria: string

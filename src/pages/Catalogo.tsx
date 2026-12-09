@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Download, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Download, RefreshCw, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import * as XLSX from "xlsx";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import { supabase } from "@/integrations/supabase/client";
 import { ALIAS_EAN, chamarRelatorio, avisoRelatorio, pick as col } from "@/lib/vrReport";
 import { carregarBaseCatalogo, carregarCodigosAtivos12m, normalizarCodigo, filtrarCatalogo, temBaseSalva, type CatalogoItem } from "@/lib/catalogoProdutos";
+import { carregarCodigosComMovimento, type FiltroMovimento, type TipoMovimento } from "@/lib/catalogoMovimento";
+import { gerarDescricoesEncarte } from "@/lib/descricaoEncarte";
 import { useAuth } from "@/hooks/useAuth";
 import ClientLayout from "@/components/ClientLayout";
 import { useToast } from "@/hooks/use-toast";
@@ -27,6 +29,8 @@ interface Linha {
   m2_grupo: string | null;
   m3_subgrupo: string | null;
   m4_familia: string | null;
+  /** Descrição para encarte calculada (sem sabor/fragrância). */
+  sugestao_encarte?: string;
 }
 
 const PAGE_SIZE = 50;
@@ -49,7 +53,10 @@ const Catalogo = () => {
   const [buscaAtiva, setBuscaAtiva] = useState("");
   const [inicio, setInicio] = useState("");
   const [fim, setFim] = useState("");
-  const [periodoAtivo, setPeriodoAtivo] = useState<{ inicio: string; fim: string } | null>(null);
+  const [tipoMov, setTipoMov] = useState<TipoMovimento>("ambos");
+  const [periodoAtivo, setPeriodoAtivo] = useState<FiltroMovimento | null>(null);
+  // Descrições para encarte alteradas à mão (chave: código sem zeros à esquerda).
+  const [descSalvas, setDescSalvas] = useState<Record<string, string>>({});
   const [pagina, setPagina] = useState(0);
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [loading, setLoading] = useState(false);
@@ -87,17 +94,55 @@ const Catalogo = () => {
     })();
   }, [user, isAdmin]);
 
+  useEffect(() => {
+    setDescSalvas({});
+    if (!storeId) return;
+    let ativo = true;
+    (async () => {
+      const mapa: Record<string, string> = {};
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await supabase.from("produtos_descricao_encarte")
+          .select("codigo, descricao").eq("store_id", storeId).order("codigo").range(de, de + 999);
+        if (error || !data?.length) break;
+        for (const r of data) mapa[r.codigo] = r.descricao;
+        if (data.length < 1000) break;
+      }
+      if (ativo) setDescSalvas(mapa);
+    })();
+    return () => { ativo = false; };
+  }, [storeId]);
+
+  const descEncarte = (l: Linha) => descSalvas[normalizarCodigo(l.codigo)] ?? l.sugestao_encarte ?? l.descricao;
+
+  // Texto vazio ou igual ao automático volta para a descrição automática.
+  const salvarDescEncarte = async (l: Linha, texto: string) => {
+    const chave = normalizarCodigo(l.codigo);
+    const novo = texto.replace(/\s+/g, " ").trim().toUpperCase();
+    const automatico = l.sugestao_encarte ?? l.descricao;
+    if (!chave || !user || novo === descEncarte(l)) return;
+    if (!novo || novo === automatico) {
+      const { error } = await supabase.from("produtos_descricao_encarte").delete().eq("store_id", storeId).eq("codigo", chave);
+      if (error) { toast({ title: "Não foi possível salvar", description: error.message, variant: "destructive" }); return; }
+      setDescSalvas((m) => { const { [chave]: _, ...resto } = m; return resto; });
+      return;
+    }
+    const { error } = await supabase.from("produtos_descricao_encarte").upsert(
+      { store_id: storeId, codigo: chave, descricao: novo, user_id: user.id, updated_at: new Date().toISOString() },
+      { onConflict: "store_id,codigo" },
+    );
+    if (error) { toast({ title: "Não foi possível salvar", description: error.message, variant: "destructive" }); return; }
+    setDescSalvas((m) => ({ ...m, [chave]: novo }));
+  };
+
   const consultar = async (
     pg: number,
     termo: string,
-    periodo: { inicio: string; fim: string } | null,
     limite = PAGE_SIZE,
   ): Promise<{ linhas: Linha[]; aviso: string | null }> => {
-    const r = await chamarRelatorio(storeId, periodo ? "catalogo_produtos_vendidos" : "catalogo_produtos", {
+    const r = await chamarRelatorio(storeId, "catalogo_produtos", {
       busca: termo,
       limite,
       offset: pg * limite,
-      ...(periodo ? { inicio: periodo.inicio, fim: periodo.fim } : {}),
     });
     const linhas: Linha[] = r.dados.map((l) => ({
       codigo: col(l, "codigo", "cod_produto", "produto") ?? "",
@@ -125,7 +170,13 @@ const Catalogo = () => {
     });
     const ativos = await carregarCodigosAtivos12m(storeId);
     const comMov = ativos ? unicas.filter((l) => ativos.has(normalizarCodigo(l.codigo))) : unicas;
-    return { linhas: comMov, aviso: avisoRelatorio(r) };
+    const sugestoes = gerarDescricoesEncarte(
+      comMov.map((l) => ({ codigo: String(l.codigo), descricao: l.descricao, familia: l.m4_familia })),
+    );
+    return {
+      linhas: comMov.map((l) => ({ ...l, sugestao_encarte: sugestoes.get(String(l.codigo)) })),
+      aviso: avisoRelatorio(r),
+    };
   };
 
   const doItem = (p: CatalogoItem): Linha => ({
@@ -149,15 +200,34 @@ const Catalogo = () => {
 
   // Lojas cujo conector nao publica "catalogo_produtos" (caso dos VR)
   // montam a base com produtos + produtos_precos + estoque_atual.
+  // Com filtro de movimentação, vale o cadastro inteiro restrito a quem teve
+  // compra e/ou venda no intervalo; uma leitura que falha interrompe a lista.
+  const listaLocal = async (termo: string, periodo: FiltroMovimento | null): Promise<Linha[]> => {
+    let base: CatalogoItem[];
+    if (periodo) {
+      const [cadastro, mov] = await Promise.all([
+        carregarBaseCatalogo(storeId),
+        carregarCodigosComMovimento(storeId, periodo),
+      ]);
+      if (mov.erro) throw new Error(mov.erro);
+      base = cadastro.filter((p) => mov.codigos.has(normalizarCodigo(p.codigo)));
+    } else {
+      base = await baseAtiva();
+    }
+    // A família é avaliada no cadastro todo, não só na página exibida.
+    const sugestoes = gerarDescricoesEncarte(base.map((p) => ({ codigo: p.codigo, descricao: p.descricao, familia: p.n4 })));
+    return filtrarCatalogo(base, termo, base.length).map((p) => ({ ...doItem(p), sugestao_encarte: sugestoes.get(p.codigo) }));
+  };
+
   const buscarLocal = async (
     pg: number,
     termo: string,
+    periodo: FiltroMovimento | null = null,
     limite = PAGE_SIZE,
   ): Promise<{ linhas: Linha[]; total: number }> => {
-    const base = await baseAtiva();
-    const filtradas = filtrarCatalogo(base, termo, base.length);
+    const filtradas = await listaLocal(termo, periodo);
     return {
-      linhas: filtradas.slice(pg * limite, pg * limite + limite).map(doItem),
+      linhas: filtradas.slice(pg * limite, pg * limite + limite),
       total: filtradas.length,
     };
   };
@@ -167,14 +237,14 @@ const Catalogo = () => {
     setLoading(true);
     try {
       // Synced stores open from the Hub immediately, without querying the bridge.
-      if (!periodo && (await temBaseSalva(storeId))) {
-        const { linhas: locais, total } = await buscarLocal(pg, termo);
+      if (periodo || (await temBaseSalva(storeId))) {
+        const { linhas: locais, total } = await buscarLocal(pg, termo, periodo);
         setLocalTotal(total);
         setLinhas(locais);
-        setAviso(total ? null : "Nenhum produto encontrado.");
+        setAviso(total ? null : periodo ? "Nenhum produto com movimentação neste intervalo." : "Nenhum produto encontrado.");
         return;
       }
-      const { linhas: l, aviso: a } = await consultar(pg, termo, periodo);
+      const { linhas: l, aviso: a } = await consultar(pg, termo);
       if (l.length) {
         setLocalTotal(null);
         setLinhas(l);
@@ -186,7 +256,7 @@ const Catalogo = () => {
       if (total) {
         setLocalTotal(total);
         setLinhas(locais);
-        setAviso(periodo ? "Esta loja não tem o relatório por período; exibindo o cadastro completo." : null);
+        setAviso(null);
       } else {
         setLocalTotal(null);
         setLinhas([]);
@@ -208,7 +278,11 @@ const Catalogo = () => {
   const aplicarBusca = () => {
     setPagina(0);
     setBuscaAtiva(busca.trim());
-    setPeriodoAtivo(inicio && fim ? { inicio, fim } : null);
+    if ((inicio || fim) && !(inicio && fim && inicio <= fim)) {
+      toast({ title: "Informe o intervalo", description: "Preencha as duas datas da movimentação, com a inicial antes da final.", variant: "destructive" });
+      return;
+    }
+    setPeriodoAtivo(inicio && fim ? { inicio, fim, tipo: tipoMov } : null);
   };
 
   const limparPeriodo = () => {
@@ -224,11 +298,10 @@ const Catalogo = () => {
       const LOTE = 1000;
       const todas: Linha[] = [];
       if (localTotal !== null) {
-        const base = await baseAtiva();
-        todas.push(...filtrarCatalogo(base, buscaAtiva, base.length).map(doItem));
+        todas.push(...(await listaLocal(buscaAtiva, periodoAtivo)));
       } else {
         for (let pg = 0; pg < 200; pg++) {
-          const { linhas: parte } = await consultar(pg, buscaAtiva, periodoAtivo, LOTE);
+          const { linhas: parte } = await consultar(pg, buscaAtiva, LOTE);
           todas.push(...parte);
           if (parte.length < LOTE) break;
         }
@@ -236,6 +309,7 @@ const Catalogo = () => {
       const dados = todas.map((l) => ({
         Código: l.codigo,
         Descrição: l.descricao,
+        "Descrição para encarte": descEncarte(l),
         Custo: parseFloat(String(l.custo ?? "")) || 0,
         "Preço de Venda": parseFloat(String(l.preco_venda ?? "")) || 0,
         "Preço Oferta": parseFloat(String(l.preco_oferta ?? "")) || 0,
@@ -264,7 +338,9 @@ const Catalogo = () => {
       <div className="p-4 md:p-6 space-y-4">
         <div>
           <h1 className="text-xl font-semibold text-foreground">Catálogo de Produtos</h1>
-          <p className="text-sm text-muted-foreground">Consulta ao vivo no sistema da loja — nada é gravado.</p>
+          <p className="text-sm text-muted-foreground">
+            Consulta no sistema da loja. A descrição para encarte é uma alternativa sem sabor ou fragrância (vale para toda a família) e pode ser ajustada; a descrição original não muda.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
@@ -294,10 +370,19 @@ const Catalogo = () => {
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Com venda de</span>
-            <Input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className="w-[150px]" />
+            <span className="text-xs text-muted-foreground">Movimentação</span>
+            <Select value={tipoMov} onValueChange={(v) => setTipoMov(v as TipoMovimento)}>
+              <SelectTrigger className="w-[170px]" aria-label="Tipo de movimentação"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ambos">Compras ou vendas</SelectItem>
+                <SelectItem value="vendas">Só vendas</SelectItem>
+                <SelectItem value="compras">Só compras</SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">de</span>
+            <Input type="date" aria-label="Movimentação de" value={inicio} onChange={(e) => setInicio(e.target.value)} className="w-[150px]" />
             <span className="text-xs text-muted-foreground">até</span>
-            <Input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className="w-[150px]" />
+            <Input type="date" aria-label="Movimentação até" value={fim} onChange={(e) => setFim(e.target.value)} className="w-[150px]" />
             {periodoAtivo && (
               <Button variant="ghost" size="sm" onClick={limparPeriodo}>Limpar</Button>
             )}
@@ -321,6 +406,7 @@ const Catalogo = () => {
               <tr className="text-left">
                 <th className="px-3 py-2 font-medium">Código</th>
                 <th className="px-3 py-2 font-medium">Descrição</th>
+                <th className="px-3 py-2 font-medium min-w-[240px]">Descrição para encarte</th>
                 <th className="px-3 py-2 font-medium text-right">Custo</th>
                 <th className="px-3 py-2 font-medium text-right">Preço de Venda</th>
                 <th className="px-3 py-2 font-medium text-right">Preço Oferta</th>
@@ -333,15 +419,37 @@ const Catalogo = () => {
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">Consultando…</td></tr>
+                <tr><td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">Consultando…</td></tr>
               )}
               {!loading && !linhas.length && (
-                <tr><td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">{aviso || "Nenhum produto encontrado."}</td></tr>
+                <tr><td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">{aviso || "Nenhum produto encontrado."}</td></tr>
               )}
               {!loading && linhas.map((l, i) => (
                 <tr key={`${l.codigo}-${i}`} className="border-t border-border hover:bg-secondary/30">
                   <td className="px-3 py-2 tabular-nums">{l.codigo}</td>
                   <td className="px-3 py-2">{l.descricao}</td>
+                  <td className="px-3 py-1">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        key={`${storeId}-${l.codigo}-${descEncarte(l)}`}
+                        defaultValue={descEncarte(l)}
+                        aria-label={`Descrição para encarte de ${l.descricao}`}
+                        className="h-8 min-w-[220px]"
+                        onBlur={(e) => salvarDescEncarte(l, e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                      />
+                      {descSalvas[normalizarCodigo(l.codigo)] !== undefined && (
+                        <Button
+                          variant="ghost" size="icon" className="h-8 w-8 shrink-0"
+                          title="Voltar para a descrição automática"
+                          aria-label="Voltar para a descrição automática"
+                          onClick={() => salvarDescEncarte(l, "")}
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.custo)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.preco_venda)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.preco_oferta)}</td>
