@@ -110,6 +110,14 @@ export function classificarFalha(r: { semConfig?: boolean; semConexao?: boolean;
 /** O estoque devolvido pela loja é o de hoje: só vale para o último mês fechado (ou o mês em curso). */
 export const gravaEstoque = (mes: string, agora: Date = new Date()) => mes >= mesFechado(agora);
 
+const CAMPOS_ESTOQUE = ["ruptura_pct", "itens_ativos", "itens_sem_estoque", "estoque_fim_mes"];
+/**
+ * Mês antigo: as colunas de estoque saem da gravação, para o que já foi salvo quando
+ * aquele mês era o último fechado continuar valendo (linha nova nasce com elas nulas).
+ */
+export const semCamposDeEstoque = (linhas: Record<string, unknown>[]): Record<string, unknown>[] =>
+  linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !CAMPOS_ESTOQUE.includes(k))));
+
 export const SEM_LINHAS = "relatório sem linhas";
 const NOME_RELATORIO: Record<string, string> = { book_kpis_mes: "Indicadores do mês", book_produtos_mes: "Venda por produto" };
 const TEXTO_FALHA: Partial<Record<StatusSync, string>> = {

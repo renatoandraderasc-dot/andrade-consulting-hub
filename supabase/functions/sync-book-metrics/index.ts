@@ -8,7 +8,7 @@ import { z } from "npm:zod@3";
 import { consultarRelatorioLoja, type ConfigLoja } from "../_shared/consultaLoja.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import {
-  SEM_LINHAS, classificarFalha, gravaEstoque, mapearKpis, mapearProdutos, mesFechado, periodoDoMes, resumirCarga,
+  SEM_LINHAS, classificarFalha, gravaEstoque, mapearKpis, mapearProdutos, mesFechado, periodoDoMes, resumirCarga, semCamposDeEstoque,
   type Linha, type StatusSync,
 } from "./mapear.ts";
 
@@ -96,7 +96,9 @@ Deno.serve(async (req) => {
               await gravar(
                 relatorio === "book_kpis_mes" ? "book_kpis_mensais" : "book_produtos_mensais",
                 relatorio === "book_kpis_mes" ? "store_id,mes,departamento" : "store_id,mes,codigo",
-                cfg.store_id, linhas as unknown as Record<string, unknown>[], agora,
+                cfg.store_id,
+                comEstoque ? linhas as unknown as Record<string, unknown>[] : semCamposDeEstoque(linhas as unknown as Record<string, unknown>[]),
+                agora,
               );
               res = { relatorio, status: "ok", linhas: linhas.length, erro: null };
             }

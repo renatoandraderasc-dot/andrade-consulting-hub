@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { executarFila, mesesEntre, montarFila, progressoLoja, type ItemCarga, type ResultadoCarga } from "@/lib/bookCarga";
-import { gravaEstoque, mapearKpis, mapearProdutos, resumirCarga } from "../../supabase/functions/sync-book-metrics/mapear";
+import { gravaEstoque, mapearKpis, mapearProdutos, resumirCarga, semCamposDeEstoque } from "../../supabase/functions/sync-book-metrics/mapear";
 
 const OK: ResultadoCarga = { status: "ok", mensagem: null, pular_loja: false };
 
@@ -87,5 +87,17 @@ describe("carga histórica do book", () => {
     const produtos = [{ codigo: 1, qtd: 10, venda: 50, estoque: 4 }];
     expect(mapearProdutos(produtos, "s1", "2026-11", "x", true)[0].estoque_fim_mes).toBe(4);
     expect(mapearProdutos(produtos, "s1", "2026-10", "x", false)[0]).toMatchObject({ quantidade: 10, valor: 50, estoque_fim_mes: null });
+  });
+
+  it("mês antigo não envia ruptura nem estoque na gravação, preservando o que já estava salvo", () => {
+    const kpi = mapearKpis([{ departamento: "LOJA", cupons: 100, ruptura_pct: 3.2 }], "s1", "2026-10", "x", false);
+    const [k] = semCamposDeEstoque(kpi as unknown as Record<string, unknown>[]);
+    expect(k).toMatchObject({ store_id: "s1", mes: "2026-10", departamento: "", cupons: 100, atualizado_em: "x" });
+    for (const campo of ["ruptura_pct", "itens_ativos", "itens_sem_estoque"]) expect(k).not.toHaveProperty(campo);
+
+    const prod = mapearProdutos([{ codigo: 1, qtd: 10, venda: 50, estoque: 4 }], "s1", "2026-10", "x", false);
+    const [p] = semCamposDeEstoque(prod as unknown as Record<string, unknown>[]);
+    expect(p).toMatchObject({ codigo: "1", quantidade: 10, valor: 50 });
+    expect(p).not.toHaveProperty("estoque_fim_mes");
   });
 });
