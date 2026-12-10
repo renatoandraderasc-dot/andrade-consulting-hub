@@ -1,15 +1,17 @@
 import { useMemo } from 'react';
-import { Pencil } from 'lucide-react';
+import { Pencil, Printer, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { DadosEscala, FuncionarioRow } from '@/lib/escala/carregarContexto';
 import { diaSemana, minParaHhmm, NOMES_DIA, numParaData } from '@/lib/escala/escala-motor';
 import { faixasDescobertas, horariosDoDia, minParaHora } from '@/lib/escala/horarioDia';
+import { celularWhatsapp, diasDoCartao, linkWhatsapp, textoCartao } from '@/lib/escala/cartao';
 
 const ROTULOS: Record<string, string> = { FOLGA: 'Folga', FOLGA_COMP: 'Folga compensatória', FERIAS: 'Férias', ATESTADO: 'Atestado', AFASTADO: 'Afastado', FERIADO: 'Feriado', LOJA_FECHADA: 'Loja fechada', TRABALHO: 'Sem horário definido' };
 
-export function HorariosFuncionario({ funcionario, dados, dias, editavel, onEditar, onClose }: {
+export function HorariosFuncionario({ funcionario, dados, dias, editavel, loja, mesAno, onImprimir, onEditar, onClose }: {
   funcionario: FuncionarioRow | null; dados: DadosEscala; dias: number[]; editavel: boolean;
+  loja: string; mesAno: string; onImprimir: (f: FuncionarioRow) => void;
   onEditar: (data: string) => void; onClose: () => void;
 }) {
   const linhas = useMemo(() => {
@@ -23,13 +25,21 @@ export function HorariosFuncionario({ funcionario, dados, dias, editavel, onEdit
     });
   }, [funcionario, dados, dias]);
   const diasDescobertos = linhas.filter((l) => l.faltas.length).length;
+  const temEscala = linhas.some((l) => l.status);
+  // O texto é montado no clique, com a escala que está na tela.
+  const linkEnvio = () => funcionario ? linkWhatsapp(funcionario.celular, textoCartao(funcionario.nome, loja, mesAno, diasDoCartao(dados, funcionario.id, dias), (dados.ctx.config?.semana_inicia ?? 1) as 0 | 1)) : '';
   return <Dialog open={!!funcionario} onOpenChange={(open) => !open && onClose()}>
     <DialogContent className="max-w-3xl">
       <DialogHeader>
         <DialogTitle>Horários de {funcionario?.nome}</DialogTitle>
         <DialogDescription>{funcionario?.departamento} · {diasDescobertos ? `${diasDescobertos} dia(s) com horário sem ninguém no setor` : 'Nenhum horário do setor fica sem funcionário'}</DialogDescription>
       </DialogHeader>
-      <div className="max-h-[60vh] overflow-auto border rounded-md">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" disabled={!temEscala} onClick={() => funcionario && onImprimir(funcionario)}><Printer size={14} />Imprimir cartão</Button>
+        <Button variant="outline" size="sm" disabled={!temEscala} onClick={() => window.open(linkEnvio(), '_blank', 'noopener,noreferrer')}><Send size={14} />Enviar por WhatsApp</Button>
+        <span className="text-xs text-muted-foreground">{celularWhatsapp(funcionario?.celular) ? `Abre a conversa com ${funcionario?.celular}` : 'Sem celular no cadastro: o WhatsApp pede para escolher o contato.'}</span>
+      </div>
+      <div className="max-h-[55vh] overflow-auto border rounded-md">
         <table className="w-full text-sm tabular-nums">
           <thead className="sticky top-0 bg-card text-xs text-muted-foreground"><tr>
             {['Dia', 'Entrada', 'Saída', 'Entrada', 'Saída', 'Horas', 'Setor sem ninguém'].map((t, i) => <th key={i} className="p-2 text-left font-medium">{t}</th>)}

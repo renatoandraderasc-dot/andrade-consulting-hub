@@ -158,3 +158,9 @@
 - [ ] Conferir com login de administrador: "Gerar books do mês", "Gerar com IA", Salvar rascunho e Aprovar (o login disponível para testes não é admin; a IA foi testada fora da tela com os números do Oliveira).
 - [x] Identidade do book (Admin, logotipos) e botão "Baixar PDF" no Book, com "Marcar como enviado" para admin
 - [ ] Conferir com login de administrador: tela Identidade do book (enviar/trocar/remover logotipo) e "Marcar como enviado".
+
+# Escala — impressão, cartões e TV
+- [x] Mural impresso com entrada, almoço (saída e volta) e saída em cada dia, status por extenso.
+- [x] Cartões de escala: lista de funcionários com PDF individual, WhatsApp e PDF com todos.
+- [x] Tela para TV (/escala/tv) com folgas de hoje, de amanhã e escala geral por setor.
+- [x] Horas previstas por funcionário e por semana, na loja e por departamento.

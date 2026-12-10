@@ -58,6 +58,7 @@ import WebSacSync from "./pages/WebSacSync";
 import PIC from "./pages/PIC";
 import PicTv from "./pages/PicTv";
 import PicTvCanal from "./pages/PicTvCanal";
+import EscalaTv from "./pages/EscalaTv";
 import DashboardPadaria from "./pages/DashboardPadaria";
 import AdminPadariaImport from "./pages/AdminPadariaImport";
 import AdminStores from "./pages/AdminStores";
@@ -194,6 +195,7 @@ const App = () => (
             <Route path="/encartes/editor/:id" element={g("encarte_editor", <EncarteEditor />)} />
             <Route path="/jornada" element={g("jornada", <Jornada />)} />
             <Route path="/escala" element={g("escala", <Escala />)} />
+            <Route path="/escala/tv" element={g("escala", <EscalaTv />)} />
             <Route path="/escala/funcionarios" element={g("escala_funcionarios", <EscalaFuncionarios />)} />
             <Route path="/escala/dimensionamento" element={g("escala_dimensionamento", <EscalaDimensionamento />)} />
             <Route path="/admin/escala" element={g("admin_escala", <AdminEscala />)} />
