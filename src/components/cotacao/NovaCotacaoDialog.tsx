@@ -17,10 +17,12 @@ interface Props {
   aberto: boolean; storeId: string; fornecedores: Fornecedor[]; criadoPor: string;
   /** Data (AAAA-MM-DD) de uma lista "Enviar para cotação" a carregar ao abrir. */
   listaInicial?: string | null;
+  /** Produtos já escolhidos (Cotação da loja) para abrir a cotação preenchida. */
+  itensIniciais?: ItemNovo[] | null;
   onFechar: () => void; onCriada: (id: string) => void;
 }
 
-export default function NovaCotacaoDialog({ aberto, storeId, fornecedores, criadoPor, listaInicial, onFechar, onCriada }: Props) {
+export default function NovaCotacaoDialog({ aberto, storeId, fornecedores, criadoPor, listaInicial, itensIniciais, onFechar, onCriada }: Props) {
   const [titulo, setTitulo] = useState("");
   const [prazo, setPrazo] = useState("");
   const [observacao, setObservacao] = useState("");
@@ -55,8 +57,8 @@ export default function NovaCotacaoDialog({ aberto, storeId, fornecedores, criad
 
   useEffect(() => {
     if (!aberto) return;
-    setTitulo(""); setPrazo(""); setObservacao(""); setItens([]); setColado(""); setDataLista(listaInicial ?? ""); setEscolhidos(new Set());
-  }, [aberto, listaInicial]);
+    setTitulo(itensIniciais?.length ? `Cotação da loja — ${dataBR(hojeSaoPaulo())}` : ""); setPrazo(""); setObservacao(""); setItens(itensIniciais ?? []); setColado(""); setDataLista(listaInicial ?? ""); setEscolhidos(new Set());
+  }, [aberto, listaInicial, itensIniciais]);
   useEffect(() => {
     if (!aberto || !listaInicial || !listas.data) return;
     carregarLista(listaInicial, true);

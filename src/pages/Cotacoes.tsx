@@ -15,6 +15,8 @@ import { cotacaoDb, type Cotacao, type Fornecedor } from "@/lib/cotacao/tipos";
 import { dataBR, dataHoraBR, hojeSaoPaulo } from "@/lib/cotacao/util";
 import FornecedoresTab from "@/components/cotacao/FornecedoresTab";
 import NovaCotacaoDialog from "@/components/cotacao/NovaCotacaoDialog";
+import CotacaoLojaTab from "@/components/cotacao/CotacaoLojaTab";
+import type { ItemNovo } from "@/lib/cotacao/tipos";
 
 type CotacaoLista = Cotacao & { cotacao_itens: { count: number }[]; cotacao_convites: { id: string; respondido_em: string | null }[] };
 
@@ -26,6 +28,7 @@ export default function Cotacoes() {
   const [storeId, setStoreId] = useState("");
   const [aba, setAba] = useState("cotacoes");
   const [nova, setNova] = useState(false);
+  const [itensLoja, setItensLoja] = useState<ItemNovo[] | null>(null);
   const listaInicial = /^\d{4}-\d{2}-\d{2}$/.test(params.get("lista") ?? "") ? params.get("lista") : null;
 
   useEffect(() => {
@@ -59,7 +62,7 @@ export default function Cotacoes() {
 
   // Veio da Gestão de Produtos com uma lista: abre a nova cotação quando os fornecedores carregarem.
   useEffect(() => { if (listaInicial && storeId && fornecedores.isSuccess) setNova(true); }, [listaInicial, storeId, fornecedores.isSuccess]);
-  const fecharNova = () => { setNova(false); if (listaInicial) setParams({}, { replace: true }); };
+  const fecharNova = () => { setNova(false); setItensLoja(null); if (listaInicial) setParams({}, { replace: true }); };
 
   const criadoPor = typeof user?.user_metadata?.full_name === "string" && user.user_metadata.full_name.trim() ? user.user_metadata.full_name.trim() : "Usuário";
   const hoje = hojeSaoPaulo();
@@ -86,6 +89,7 @@ export default function Cotacoes() {
           <TabsList>
             <TabsTrigger value="cotacoes">Cotações{cotacoes.data ? ` (${cotacoes.data.length})` : ""}</TabsTrigger>
             <TabsTrigger value="fornecedores">Fornecedores{fornecedores.data ? ` (${fornecedores.data.length})` : ""}</TabsTrigger>
+            <TabsTrigger value="loja">Cotação da loja</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -93,7 +97,9 @@ export default function Cotacoes() {
           <Card className="p-4 text-sm text-muted-foreground" role="alert">Não foi possível carregar a cotação desta loja. Tente atualizar.</Card>
         )}
 
-        {aba === "fornecedores" ? (
+        {aba === "loja" ? (
+          storeId ? <CotacaoLojaTab storeId={storeId} criadoPor={criadoPor} userId={user?.id} onCriarCotacao={(itens) => { setItensLoja(itens); setNova(true); }} /> : null
+        ) : aba === "fornecedores" ? (
           <FornecedoresTab storeId={storeId} fornecedores={fornecedores.data ?? []} carregando={fornecedores.isPending} queryKey={chaveFornecedores} />
         ) : (
           <Card className="overflow-hidden">
@@ -129,7 +135,7 @@ export default function Cotacoes() {
         )}
       </div>
 
-      <NovaCotacaoDialog aberto={nova} storeId={storeId} fornecedores={fornecedores.data ?? []} criadoPor={criadoPor} listaInicial={listaInicial}
+      <NovaCotacaoDialog aberto={nova} storeId={storeId} fornecedores={fornecedores.data ?? []} criadoPor={criadoPor} listaInicial={listaInicial} itensIniciais={itensLoja}
         onFechar={fecharNova} onCriada={(id) => { fecharNova(); navigate(`/cotacoes/${id}`); }} />
     </ClientLayout>
   );

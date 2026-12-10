@@ -15,6 +15,14 @@ export function ontemIso() {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Lista para o filtro "in" com chaves em JSON: cada valor vai entre aspas com as aspas
+ * internas escapadas; sem isso o filtro não casa com nenhuma linha e o dia parece não salvo.
+ */
+export function listaDeChaves(chaves: string[]): string {
+  return `(${chaves.map(c => `"${c.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(",")})`;
+}
+
 type LeituraHub = { dados: LinhaHub[]; atualizadoEm: string | null };
 type RegistroHub = { params: unknown; dados: unknown; atualizado_em: string };
 
@@ -73,7 +81,7 @@ export async function lerDiasSalvos(storeId: string, relatorio: string, dias: st
     const chaves = bloco.flatMap(d => [chaveDia({ fim: d, inicio: d }), chaveDia({ fim: d, inicio: d, limite: 200000 })]);
     const { data, error } = await supabase.from("relatorio_cache")
       .select("params, dados, atualizado_em")
-      .eq("store_id", storeId).eq("relatorio", relatorio).in("params_chave", chaves);
+      .eq("store_id", storeId).eq("relatorio", relatorio).filter("params_chave", "in", listaDeChaves(chaves));
     if (error || !data) continue;
     for (const dia of bloco) {
       const leitura = selecionarLeituraHub(data, { inicio: dia, fim: dia });
@@ -95,7 +103,7 @@ async function montarDiasDoHub(storeId: string, relatorio: string, params: Recor
   const chaves = dias.map((d) => chaveDia({ fim: d, inicio: d }));
   const { data, error } = await supabase.from("relatorio_cache")
     .select("params_chave, params, dados, atualizado_em")
-    .eq("store_id", storeId).eq("relatorio", relatorio).in("params_chave", chaves);
+    .eq("store_id", storeId).eq("relatorio", relatorio).filter("params_chave", "in", listaDeChaves(chaves));
   if (error || !data || data.length < dias.length || data.some(r => !leituraCompleta(r.params as Record<string, unknown>, r.atualizado_em) || linhasHub(r.dados) === null)) return null;
   const ordenados = [...data].sort((a, b) => a.params_chave.localeCompare(b.params_chave));
   const linhas: LinhaHub[][] = ordenados.map(r => Array.isArray(r.dados)

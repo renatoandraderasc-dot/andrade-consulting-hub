@@ -3,7 +3,11 @@ import { carregarBaseCatalogo, normalizarCodigo } from "@/lib/catalogoProdutos";
 import { lerDiasSalvos, ontemIso } from "@/lib/hubDiario";
 import { estoquePorEntrada, type EntradaProduto } from "@/lib/estoqueVendas";
 
-export interface BaseEstoque { estoque: Map<string, number>; ean: Map<string, string> }
+export interface BaseEstoque {
+  estoque: Map<string, number>; ean: Map<string, string>;
+  /** Códigos cujo estoque foi calculado (compra − vendas); os demais vieram do cadastro. */
+  calculados: Set<string>;
+}
 
 /** Dias que podem ser buscados na loja quando ainda não estão salvos no Hub. */
 const MAX_DIAS_NA_LOJA = 5;
@@ -30,6 +34,7 @@ async function lerDiasDeVenda(storeId: string, dias: string[]): Promise<Map<stri
 export async function carregarBaseEstoque(storeId: string): Promise<BaseEstoque> {
   const estoque = new Map<string, number>();
   const ean = new Map<string, string>();
+  const calculados = new Set<string>();
   const d1 = ontemIso();
   const d = new Date(`${d1}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 89);
@@ -52,6 +57,7 @@ export async function carregarBaseEstoque(storeId: string): Promise<BaseEstoque>
   const calculado = await estoquePorEntrada(entradas, d1, dias => lerDiasDeVenda(storeId, dias)).catch(() => new Map<string, number>());
   for (const [cod, valor] of calculado) {
     estoque.set(`c:${cod}`, valor);
+    calculados.add(cod);
     const cb = eanDoCodigo.get(cod);
     if (cb) estoque.set(`e:${cb}`, valor);
   }
@@ -64,5 +70,5 @@ export async function carregarBaseEstoque(storeId: string): Promise<BaseEstoque>
       if (cb && !estoque.has(`e:${cb}`)) estoque.set(`e:${cb}`, p.estoque);
     }
   }
-  return { estoque, ean };
+  return { estoque, ean, calculados };
 }

@@ -659,6 +659,13 @@
       "when": 1796911967563,
       "tag": "0093_metas_sazonais_zero_sem_media_anual",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796936566193,
+      "tag": "0094_cotacao_loja",
+      "breakpoints": true
     }
   ]
 }

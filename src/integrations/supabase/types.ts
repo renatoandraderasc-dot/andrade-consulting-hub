@@ -1082,6 +1082,93 @@ export type Database = {
           },
         ]
       }
+      cotacao_loja_itens: {
+        Row: {
+          categoria: string
+          codigo: string
+          created_at: string
+          created_by: string | null
+          created_nome: string | null
+          descricao: string
+          ean: string
+          id: string
+          quantidade: number
+          store_id: string
+          sugestao: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          categoria?: string
+          codigo: string
+          created_at?: string
+          created_by?: string | null
+          created_nome?: string | null
+          descricao?: string
+          ean?: string
+          id?: string
+          quantidade?: number
+          store_id: string
+          sugestao?: number | null
+        }
+        Update: {
+          categoria?: string
+          codigo?: string
+          created_at?: string
+          created_by?: string | null
+          created_nome?: string | null
+          descricao?: string
+          ean?: string
+          id?: string
+          quantidade?: number
+          store_id?: string
+          sugestao?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacao_loja_itens_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cotacao_loja_parametros: {
+        Row: {
+          cobertura_dias: number
+          lead_time_dias: number
+          seguranca_dias: number
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cobertura_dias?: number
+          lead_time_dias?: number
+          seguranca_dias?: number
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          cobertura_dias?: number
+          lead_time_dias?: number
+          seguranca_dias?: number
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacao_loja_parametros_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: true
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cotacao_pedido_itens: {
         Row: {
           cotacao_id: string

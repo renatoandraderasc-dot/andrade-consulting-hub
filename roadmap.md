@@ -164,3 +164,10 @@
 - [x] Cartões de escala: lista de funcionários com PDF individual, WhatsApp e PDF com todos.
 - [x] Tela para TV (/escala/tv) com folgas de hoje, de amanhã e escala geral por setor.
 - [x] Horas previstas por funcionário e por semana, na loja e por departamento.
+
+# Cotação da loja
+- [x] Aba com busca por descrição, câmera, código de barras ou código reduzido e ficha completa do produto; conferida no Nascimento Embu com o produto 104.
+- [x] Parâmetros por loja (cobertura, lead time, segurança) e sugestão de compra, inclusive da loja toda (1.011 produtos sugeridos no Embu, sem incluir).
+- [x] Análise da I.A. sobre a sugestão, com situação, quantidade ajustada e explicação; conferida com um produto real.
+- [x] Filtro para calcular pelo estoque dinâmico ou pelo do sistema, mostrando os dois.
+- [ ] Quantidade por caixa, última compra e venda por semana dependem da consulta de parâmetros de compra na ponte de cada loja; o Nascimento Embu ainda não tem. Leitura pela câmera não foi testada com um aparelho.
