@@ -3,6 +3,7 @@
 - [x] Escondido em Gestão, PIC sem giro, Produtos sem venda, Estoque Dinâmico, Capilaridade e resumo diário do WhatsApp (publicado); Comparativo por produtos não foi escolhido. Estoque Dinâmico, Capilaridade, PIC e resumo real não foram abertos com um produto marcado.
 
 # Gestão Produtos sem giro e em queda
+- [x] Botões Excel e PDF da aba/filtros ativos, todos os produtos filtrados e subtotais; 24 testes aprovados e ambos downloads conferidos com dois cientes reais do Oliveira.
 - [x] Seleção por página ou todos do filtro, cotação/ciência em lote com confirmação e progresso; 25 testes aprovados e gravação/reabertura das duas ações conferidas no Bom de Preço RS com conta temporária.
 - [x] Mostrar subtotais dos produtos filtrados e quantidade por categoria; filtro Açougue conferido com 83 produtos e totais recalculados.
 - [x] Identificar o usuário em Cientes do mês, inclusive nas marcações existentes, sem ampliar acesso aos perfis; nome conferido no Oliveira.

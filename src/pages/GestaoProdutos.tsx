@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, CheckCheck, Check, Download, Info, Search, Send, Undo2, RefreshCw, Upload, Users } from "lucide-react";
+import { Ban, CheckCheck, Check, Download, FileSpreadsheet, FileText, Info, Search, Send, Undo2, RefreshCw, Upload, Users } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ import { selecionarProdutosGestao, processarLoteGestao, contarCategoriasGestao, 
 import { chaveForaMix, estaForaMix, useForaMix } from "@/lib/foraMix";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { baixarGestao, excelGestao, pdfGestao, type OpcoesGestaoExport } from "@/lib/exportGestaoProdutos";
+import { carregarLogo } from "@/lib/exportBranding";
 
 type Ciente = Tables<"produtos_gestao_cientes">;
 type Cotacao = Tables<"produtos_gestao_cotacoes">;
@@ -55,6 +57,9 @@ export default function GestaoProdutos() {
   const [progressoLote, setProgressoLote] = useState<{ feitos: number; total: number } | null>(null);
   const travaLote = useRef(false);
   const [pagina, setPagina] = useState(1);
+  const [arquivoExport, setArquivoExport] = useState<{ blob: Blob; opcoes: OpcoesGestaoExport; formato: "xlsx" | "pdf" } | null>(null);
+  const [logoExport, setLogoExport] = useState<Awaited<ReturnType<typeof carregarLogo>>>();
+  useEffect(() => { let ativo = true; void carregarLogo().then((logo) => { if (ativo) setLogoExport(logo); }).catch(() => undefined); return () => { ativo = false; }; }, []);
   const [ano, numeroMes] = mes.split("-").map(Number);
   const dados = useGestaoProdutos(storeId, ano, numeroMes);
   const queryClient = useQueryClient();
@@ -87,6 +92,7 @@ export default function GestaoProdutos() {
       }
     },
   });
+  useEffect(() => { setArquivoExport(null); }, [storeId, mes, aba, categoria, tipo, busca, dataCotacao, dados.loading, cientes.dataUpdatedAt, cotacoes.dataUpdatedAt]);
 
   const sistema = useQuery({
     queryKey: ["gestao-produtos-sistema", storeId], enabled: !!storeId, staleTime: Infinity,
@@ -130,6 +136,24 @@ export default function GestaoProdutos() {
   const carregando = aba === "pendentes" ? dados.loading || cientes.isPending || cotacoes.isPending || foraMix.consulta.isPending || loadingDept : aba === "cotacao" ? cotacoes.isPending || loadingDept : cientes.isPending || loadingDept;
   const podeExibir = aba === "cientes" ? cientes.isSuccess && !loadingDept : aba === "cotacao" ? cotacoes.isSuccess && !loadingDept : pronto;
   const semBase = aba === "pendentes" && !dados.loading && !dados.erro && !dados.nivelProduto;
+
+  function exportar(formato: "xlsx" | "pdf") {
+    if (!podeExibir || carregando || !filtradas.length) return;
+    const opcoes: OpcoesGestaoExport = {
+      loja: lojas.find((l) => l.id === storeId)?.name ?? "Loja", mes, aba,
+      meses: mesesAnteriores.map((p) => rotuloMes(p.inicio)), linhas: filtradas,
+      filtros: [categoria === "todas" ? "Todos os departamentos" : categoria,
+        tipo === "todos" ? "Todas as situações" : tipo === "sem_giro" ? "Sem giro" : "Em queda",
+        busca.trim() ? `Busca: ${busca.trim()}` : "", aba === "cotacao" && dataCotacao !== "todas" ? `Envio: ${dataBR(dataCotacao)}` : ""].filter(Boolean).join(" · "),
+    };
+    try {
+      const inicio = performance.now();
+      const blob = formato === "xlsx" ? excelGestao(opcoes) : pdfGestao(opcoes, logoExport);
+      if (performance.now() - inicio > 900) setArquivoExport({ blob, opcoes, formato });
+      else { setArquivoExport(null); baixarGestao(blob, opcoes, formato); }
+    }
+    catch { toast.error(`Não foi possível exportar ${formato === "xlsx" ? "o Excel" : "o PDF"}. Tente novamente.`); }
+  }
 
   const contextoSelecao = JSON.stringify([storeId, mes, aba, categoria, tipo, busca]);
   const chavesSelecionadas = selecao.contexto === contextoSelecao ? selecao.chaves : new Set<string>();
@@ -270,7 +294,7 @@ export default function GestaoProdutos() {
   return (
     <ClientLayout storeName={lojas.find((l) => l.id === storeId)?.name}>
       <div className="w-full mx-auto space-y-4 p-3 sm:p-4 md:p-6">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl md:text-2xl font-bold text-foreground">Gestão Produtos sem giro e em queda</h1>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -285,6 +309,11 @@ export default function GestaoProdutos() {
               Fora do mix tira o produto dos relatórios de todos os meses, até você devolvê-lo.
             </TooltipContent>
           </Tooltip>
+          <div className="ml-auto flex items-center gap-2">
+            <Button size="sm" variant="outline" disabled={!podeExibir || carregando || !filtradas.length} onClick={() => exportar("xlsx")}><FileSpreadsheet className="mr-2 h-4 w-4" />Excel</Button>
+            <Button size="sm" variant="outline" disabled={!podeExibir || carregando || !filtradas.length} onClick={() => exportar("pdf")}><FileText className="mr-2 h-4 w-4" />PDF</Button>
+            {arquivoExport && <Button size="sm" onClick={() => baixarGestao(arquivoExport.blob, arquivoExport.opcoes, arquivoExport.formato)}><Download className="mr-2 h-4 w-4" />Baixar {arquivoExport.formato === "pdf" ? "PDF" : "Excel"}</Button>}
+          </div>
         </div>
 
         <Card className="p-4 space-y-4">
