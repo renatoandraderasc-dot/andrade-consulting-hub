@@ -98,7 +98,7 @@ export default function Cotacoes() {
         )}
 
         {aba === "loja" ? (
-          storeId ? <CotacaoLojaTab storeId={storeId} criadoPor={criadoPor} userId={user?.id} onCriarCotacao={(itens) => { setItensLoja(itens); setNova(true); }} /> : null
+          storeId ? <CotacaoLojaTab key={storeId} storeId={storeId} criadoPor={criadoPor} userId={user?.id} onCriarCotacao={(itens) => { setItensLoja(itens); setNova(true); }} /> : null
         ) : aba === "fornecedores" ? (
           <FornecedoresTab storeId={storeId} fornecedores={fornecedores.data ?? []} carregando={fornecedores.isPending} queryKey={chaveFornecedores} />
         ) : (
