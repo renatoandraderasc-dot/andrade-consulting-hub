@@ -138,6 +138,12 @@
 - [x] Executar 15 testes de conferência, contagem segura e criação/revalidação; compilação OK e publicação confirmada.
 - [ ] Conferir telas com nota real: a conta disponível foi redirecionada ao Dashboard por falta de acesso ao módulo; sem revalidar ou alterar a nota real.
 
+# Metas sazonais — dezembro
+- [x] Corrigir os geradores do banco para alinhar 24/12 e 31/12 pela mesma data no ano anterior.
+- [x] Corrigir a sugestão analítica e excluir picos sazonais das médias semanais.
+- [x] Validar 19 testes dos cálculos e das funções, incluindo zeros confirmados, centavos e dias fechados.
+- [x] Recalcular dezembro autorizado: 22 lojas, 52 departamentos, 1.612 dias; quatro totais mensais preservados e nenhum dia fechado com meta.
+
 # Dashboard — sugestão de meta da loja
 - [x] Usar a participação de vendas dos últimos 12 meses fechados somente quando não houver metas por departamento; preservar PIC e todas as metas já criadas.
 - [x] Seis testes do rateio e 26 testes relacionados aprovados; compilação OK e Oliveira conferido com rateio visual, sem escritas nas metas.

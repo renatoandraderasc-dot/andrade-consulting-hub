@@ -624,6 +624,41 @@
       "when": 1796816286696,
       "tag": "0088_produtos_descricao_encarte",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796911375652,
+      "tag": "0089_metas_datas_sazonais",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796911495132,
+      "tag": "0090_metas_sazonais_escopo_e_fallback",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796911598834,
+      "tag": "0091_metas_sazonais_zero_confirmado",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796911701068,
+      "tag": "0092_metas_sazonais_ajuste_centavos",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796911967563,
+      "tag": "0093_metas_sazonais_zero_sem_media_anual",
+      "breakpoints": true
     }
   ]
 }

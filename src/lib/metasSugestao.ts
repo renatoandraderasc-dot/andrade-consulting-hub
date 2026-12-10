@@ -216,11 +216,17 @@ export function calcularCenarios(base: number, gAno: number, gRecente: number): 
 
 export interface PesoDia extends DiaCalendario {
   peso: number;      // participacao normalizada (0..1)
-  origem: "espelho" | "media_dow" | "fallback_8s";
+  origem: "espelho" | "media_dow" | "fallback_8s" | "sazonal";
+}
+
+/** Vésperas de Natal e Ano Novo seguem a data, nunca a posição semanal. */
+export function diaSazonalMeta(date: string): boolean {
+  return date.slice(5) === "12-24" || date.slice(5) === "12-31";
 }
 
 /**
- * Espelho posicional: (dia-da-semana, enesima ocorrencia) do mes espelho.
+ * Datas sazonais: mesma data do ano anterior; fora das médias semanais.
+ * Demais dias: (dia-da-semana, enesima ocorrencia) do mes espelho.
  * Fallback 1: media do dia-da-semana no proprio espelho.
  * Fallback 2: media do dia-da-semana nas ultimas 8 semanas do range recente.
  */
@@ -237,6 +243,7 @@ export function calcularPesosDiarios(
   const porPos = new Map<string, number>();
   const porDow = new Map<number, number[]>();
   for (const c of espCal) {
+    if (diaSazonalMeta(c.date)) continue;
     const v = vendaPorData.get(c.date) ?? 0;
     porPos.set(`${c.dow}|${c.nth}`, v);
     if (v > 0) porDow.set(c.dow, [...(porDow.get(c.dow) ?? []), v]);
@@ -251,7 +258,7 @@ export function calcularPesosDiarios(
   const ult = recOrd.slice(-56);
   const fbDow = new Map<number, number[]>();
   for (const d of ult) {
-    if (d.vendas <= 0) continue;
+    if (d.vendas <= 0 || diaSazonalMeta(d.date)) continue;
     const dow = dowOf(d.date);
     fbDow.set(dow, [...(fbDow.get(dow) ?? []), d.vendas]);
   }
@@ -261,6 +268,19 @@ export function calcularPesosDiarios(
   };
 
   const brutos = cal.map((c) => {
+    if (diaSazonalMeta(c.date)) {
+      const mesmaData = `${alvo.ano - 1}${c.date.slice(4)}`;
+      const vendaSazonal = vendaPorData.get(mesmaData);
+      if (vendaSazonal !== undefined && vendaSazonal >= 0) {
+        return { ...c, bruto: vendaSazonal, origem: "sazonal" as const };
+      }
+      // Sem leitura dessa data, não inventar um pico nem usar uma quinta-feira.
+      const normais = diasEspelho.filter((d) => !diaSazonalMeta(d.date) && d.vendas > 0);
+      const recentes = ult.filter((d) => !diaSazonalMeta(d.date) && d.vendas > 0);
+      const base = normais.length ? normais : recentes;
+      const bruto = base.length ? base.reduce((s, d) => s + d.vendas, 0) / base.length : 0;
+      return { ...c, bruto, origem: "fallback_8s" as const };
+    }
     const pos = porPos.get(`${c.dow}|${c.nth}`);
     if (pos !== undefined && pos > 0) return { ...c, bruto: pos, origem: "espelho" as const };
     const md = mediaDow(c.dow);
@@ -357,7 +377,7 @@ export function distribuirMeta(
   const diff = round2(metaMes - soma);
   if (Math.abs(diff) >= 0.01) {
     for (let i = out.length - 1; i >= 0; i--) {
-      if (!out[i].travado && !out[i].fechado) {
+      if (!out[i].travado && !out[i].fechado && !(diaSazonalMeta(out[i].date) && info[i].p.peso === 0)) {
         out[i].meta = round2(out[i].meta + diff);
         break;
       }

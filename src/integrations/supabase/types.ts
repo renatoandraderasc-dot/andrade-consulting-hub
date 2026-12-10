@@ -6751,6 +6751,7 @@ export type Database = {
       }
       jornada_tem_acesso_loja: { Args: { p_store: string }; Returns: boolean }
       loja_max_dias_consulta: { Args: { p_store: string }; Returns: number }
+      meta_dia_sazonal: { Args: { p_data: string }; Returns: boolean }
       meta_venda_mes_dashboard: {
         Args: { p_ano: number; p_mes: number; p_store_id: string }
         Returns: number
