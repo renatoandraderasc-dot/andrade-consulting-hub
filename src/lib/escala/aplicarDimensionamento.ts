@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { DadosEscala } from "./carregarContexto";
+import { administrativo } from './regrasFuncionario';
 import type { PlanoSetor } from "./dimensionamento";
 
 // ============================================================
@@ -104,7 +105,7 @@ export async function aplicarDimensionamento(
     // 4) cobertura mínima por dia da semana (qualquer turno)
     for (let dow = 0; dow < 7; dow++) {
       const antiga = dados.cobertura.find((c) => c.departamento === plano.departamento && c.dia_semana === dow && c.turno_id === null);
-      const minimo = plano.cobertura.find((c) => c.dia_semana === dow)?.minimo ?? 0;
+      const minimo = administrativo(plano.departamento) && (dow === 0 || dow === 6) ? 0 : plano.cobertura.find((c) => c.dia_semana === dow)?.minimo ?? 0;
       if (!antiga && !minimo) continue;
       const r = await supabase.from("escala_cobertura").upsert({ ...(antiga ? { id: antiga.id } : {}), store_id: storeId, departamento: plano.departamento, turno_id: null, dia_semana: dow, minimo });
       if (r.error) throw r.error;

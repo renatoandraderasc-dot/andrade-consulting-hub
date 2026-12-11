@@ -171,3 +171,9 @@
 - [x] Análise da I.A. sobre a sugestão, com situação, quantidade ajustada e explicação; conferida com um produto real.
 - [x] Filtro para calcular pelo estoque dinâmico ou pelo do sistema, mostrando os dois.
 - [ ] Quantidade por caixa, última compra e venda por semana dependem da consulta de parâmetros de compra na ponte de cada loja; o Nascimento Embu ainda não tem. Leitura pela câmera não foi testada com um aparelho.
+
+# Escala — regras por funcionário e funcionamento
+- [x] Administrativo: folgas fixas sábado/domingo.
+- [x] Aprendizes: 6x1, domingo de folga, 5h/dia e até 30h/semana.
+- [x] Salvar funcionamento por loja e respeitar domingo às 15:30 no Nascimento Embu.
+- [x] Conferir regras, escala existente e testes sem alterar o motor fornecido: 69 testes aprovados, aprendizes/Administrativo/domingo conferidos na escala real do Nascimento Embu. O botão de salvar funcionamento não foi exercitado: a sessão disponível é redirecionada ao Dashboard no Dimensionamento.

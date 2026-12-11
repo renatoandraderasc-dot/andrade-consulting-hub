@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { supabase } from '@/integrations/supabase/client';
 import { EscalaTopo, Campo, Seletor, useEscala, mensagemErro, MESES } from '@/components/escala/EscalaShared';
-import { gerarEscala, validarEscala, marcoEfetivo, diasDoMes, numParaData, diaSemana, NOMES_DIA, minParaHhmm, type ResultadoGeracao } from '@/lib/escala/escala-motor';
+import { marcoEfetivo, diasDoMes, numParaData, diaSemana, NOMES_DIA, minParaHhmm, type ResultadoGeracao } from '@/lib/escala/escala-motor';
 import { exportarExcel, imprimirCartoes, imprimirMural, SIGLAS } from '@/lib/escala/exportar';
 import { resumoHoras } from '@/lib/escala/cartao';
 import { semanasDoMes, minutosPorSemanaPorFuncionario } from '@/lib/escala/horasSemanais';
@@ -20,6 +20,8 @@ import { CartoesDialog } from '@/components/escala/CartoesDialog';
 import type { FuncionarioRow } from '@/lib/escala/carregarContexto';
 import { horariosDoDia, minParaHora } from '@/lib/escala/horarioDia';
 import { alocacaoParaMotor, mudarStatusCelula, type StatusCelula, type AlocacaoCelula } from '@/lib/escala/statusDia';
+
+import { gerarComRegras, validarComRegras } from '@/lib/escala/regrasFuncionario';
 
 const STATUS: { value: StatusCelula; label: string }[] = [{value:'TRABALHO',label:'Trabalho'},{value:'FOLGA',label:'Folga'},{value:'FOLGA_COMP',label:'Folga compensatória'},{value:'FERIAS',label:'Férias'},{value:'ATESTADO',label:'Atestado'},{value:'AFASTADO',label:'Afastado'},{value:'FERIADO',label:'Feriado'},{value:'LOJA_FECHADA',label:'Loja fechada'}];
 export default function Escala() {
@@ -35,7 +37,7 @@ export default function Escala() {
   const [conformidade, setConformidade] = useState(false);
   const [cartoes, setCartoes] = useState(false);
   const [busy, setBusy] = useState(false);
-  const validacao = useMemo(() => dados ? validarEscala(dados.ctx) : null, [dados]);
+  const validacao = useMemo(() => dados ? validarComRegras(dados.ctx) : null, [dados]);
   const dias = diasDoMes(state.ano, state.mes);
   const semanaInicia = (dados?.ctx.config?.semana_inicia ?? 1) as 0 | 1;
   const semanas = useMemo(() => semanasDoMes(dias, semanaInicia), [dias, semanaInicia]);
@@ -55,6 +57,8 @@ export default function Escala() {
   }
   async function salvarGeracao() {
     if (!dados || !geracao) return;
+    const impedimentos = geracao.validacao.violacoes.filter(v => v.nivel === 'erro' && (['aprendiz_domingo','aprendiz_cinco_horas','administrativo_folga','funcionamento'].includes(v.regra) || (v.regra === 'horas_semanais' && dados.funcionarios.some(f => f.id === v.funcionario_id && f.aprendiz))));
+    if (impedimentos.length) { toast.error(impedimentos[0].mensagem + ' Revise as células travadas antes de gerar.'); return; }
     await executar(async () => {
       const alocacoes = geracao.alocacoes.map(a => {
         const original = dados.alocacoes.find(x => x.travado && x.funcionario_id === a.funcionario_id && x.data === a.data);
@@ -68,6 +72,9 @@ export default function Escala() {
   async function salvarCelula() {
     if (!dados || !edit) return;
     await executar(async () => {
+      const proposta = [...dados.ctx.alocacoes.filter(a => !(a.funcionario_id === edit.funcionario_id && a.data === edit.data)), alocacaoParaMotor(edit)];
+      const erros = validarComRegras({ ...dados.ctx, alocacoes: proposta }).violacoes.filter(v => v.nivel === 'erro' && v.funcionario_id === edit.funcionario_id && (v.data === edit.data || v.regra === 'horas_semanais') && ['aprendiz_domingo','aprendiz_cinco_horas','administrativo_folga','funcionamento','horas_semanais'].includes(v.regra));
+      if (erros.length) throw new Error(erros.map(v => v.mensagem).join('\n'));
       const p = await periodoRascunho();
       const result = await supabase.from('escala_alocacoes').upsert({ ...edit, intervalo_inicio: edit.status === 'TRABALHO' ? edit.intervalo_inicio || null : null, store_id: state.loja, periodo_id: p.id, origem: 'manual' }, { onConflict: 'funcionario_id,data' }).select().single();
       if (result.error) throw result.error;
@@ -78,6 +85,7 @@ export default function Escala() {
   }
   async function transicao(status: 'publicada' | 'rascunho') {
     if (!dados?.periodo || !validacao) return;
+    if (status === 'publicada' && validacao.violacoes.some(v => v.nivel === 'erro' && ['aprendiz_domingo','aprendiz_cinco_horas','administrativo_folga','funcionamento'].includes(v.regra))) { toast.error('Corrija as regras do Administrativo, aprendiz e funcionamento antes de publicar.'); return; }
     await executar(async () => {
       const result = await supabase.from('escala_periodos').update({ status, erros: validacao.erros, alertas: validacao.alertas, justificativa_publicacao: justificativa || null }).eq('id', dados.periodo?.id || '');
       if (result.error) throw result.error;
@@ -92,7 +100,7 @@ export default function Escala() {
       {!dados.podeGerir && dados.periodo?.status !== 'publicada' ? <div className="text-center py-20"><CalendarDays className="mx-auto text-muted-foreground mb-3" size={40} /><h2>Escala em elaboração</h2></div> : <>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-3">{[['Funcionários na escala',String(validacao?.resumo.length || 0),''],['Horas previstas',minParaHhmm(horasLoja.total),horasLoja.pessoas ? `${minParaHhmm(horasLoja.media)} por funcionário` : ''],['Hora extra estimada',minParaHhmm(validacao?.resumo.reduce((s,r) => s+r.minutos_acima_limite,0) || 0),''],['Pendências',`${validacao?.erros || 0} erros · ${validacao?.alertas || 0} alertas`,'']].map(([label,value,sub]) => <div key={label} className="border rounded-md p-4 bg-card"><div className="text-xs text-muted-foreground">{label}</div><div className="text-xl font-semibold tabular-nums mt-2">{value}</div>{sub && <div className="text-xs text-muted-foreground tabular-nums mt-1">{sub}</div>}</div>)}</div>
       <div className="border rounded-md bg-card p-4 mb-5"><div className="text-xs text-muted-foreground mb-3">Horas previstas por semana</div><div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">{horasLoja.semanas.map(s => <div key={s.inicio}><div className="text-xs text-muted-foreground">{s.rotulo} · a partir de {numParaData(Math.max(s.inicio, dias[0])).slice(8)}/{numParaData(Math.max(s.inicio, dias[0])).slice(5,7)}</div><div className="font-semibold tabular-nums mt-1">{minParaHhmm(s.total)}</div><div className="text-xs text-muted-foreground tabular-nums">{minParaHhmm(s.media)} por funcionário</div></div>)}</div></div>
-      <div className="flex flex-wrap gap-2 mb-5">{editable && <Button disabled={busy || !dados.funcionarios.length} onClick={() => setGeracao(gerarEscala(dados.ctx))}><WandSparkles size={16} />Gerar escala</Button>}{dados.podeGerir && dados.periodo && <Button variant="outline" disabled={busy} onClick={() => dados.periodo?.status === 'publicada' ? void transicao('rascunho') : setPublicar(true)}>{dados.periodo.status === 'publicada' ? 'Reabrir' : 'Publicar'}</Button>}<Button variant="outline" onClick={() => exportarExcel(dados)} disabled={!dados.alocacoes.length}><Download size={16} />Excel</Button><Button variant="outline" onClick={() => imprimirMural(dados,state.nomeLoja,MESES[state.mes-1])} disabled={!dados.alocacoes.length}><Printer size={16} />Imprimir mural</Button><Button variant="outline" title="Baixar ou enviar a escala de cada funcionário" onClick={() => setCartoes(true)} disabled={!dados.alocacoes.length}><IdCard size={16} />Cartões por funcionário</Button><Button variant="outline" onClick={() => setConformidade(true)}><ShieldCheck size={16} />Conformidade</Button><div className="w-60 ml-auto"><Seletor label="Departamento" value={dep} onChange={setDep} options={[{value:'todos',label:'Todos os departamentos'},...departamentos.map(d => ({value:d,label:d}))]} /></div></div>
+      <div className="flex flex-wrap gap-2 mb-5">{editable && <Button disabled={busy || !dados.funcionarios.length} onClick={() => setGeracao(gerarComRegras(dados.ctx))}><WandSparkles size={16} />Gerar escala</Button>}{dados.podeGerir && dados.periodo && <Button variant="outline" disabled={busy} onClick={() => dados.periodo?.status === 'publicada' ? void transicao('rascunho') : setPublicar(true)}>{dados.periodo.status === 'publicada' ? 'Reabrir' : 'Publicar'}</Button>}<Button variant="outline" onClick={() => exportarExcel(dados)} disabled={!dados.alocacoes.length}><Download size={16} />Excel</Button><Button variant="outline" onClick={() => imprimirMural(dados,state.nomeLoja,MESES[state.mes-1])} disabled={!dados.alocacoes.length}><Printer size={16} />Imprimir mural</Button><Button variant="outline" title="Baixar ou enviar a escala de cada funcionário" onClick={() => setCartoes(true)} disabled={!dados.alocacoes.length}><IdCard size={16} />Cartões por funcionário</Button><Button variant="outline" onClick={() => setConformidade(true)}><ShieldCheck size={16} />Conformidade</Button><div className="w-60 ml-auto"><Seletor label="Departamento" value={dep} onChange={setDep} options={[{value:'todos',label:'Todos os departamentos'},...departamentos.map(d => ({value:d,label:d}))]} /></div></div>
       {!dados.funcionarios.length ? <p className="text-muted-foreground py-12">Nenhum funcionário cadastrado nesta loja.</p> : <div className="overflow-x-auto border rounded-md max-h-[65vh]"><table className="escala-grade text-xs border-collapse w-full"><thead className="sticky top-0 z-20"><tr><th className="sticky left-0 z-30 bg-card p-3 text-left min-w-48">Funcionário</th>{dias.map(n => <th key={n} className={`p-2 min-w-12 ${diaSemana(n)===0 || dados.datas.some(d => d.data===numParaData(n)&&d.tipo==='feriado') ? 'escala-dia-especial' : 'bg-card'}`}>{numParaData(n).slice(8)}<span className="block font-normal text-muted-foreground">{NOMES_DIA[diaSemana(n)]}</span></th>)}{['Horas', ...semanas.map(s => s.rotulo), 'Folgas','Dom.','HE'].map(t => <th key={t} className="bg-card p-2 min-w-16">{t}</th>)}</tr></thead><tbody>
       {departamentos.filter(d => dep==='todos'||dep===d).map(d => { const fs=dados.funcionarios.filter(f=>f.departamento===d); const hd=horasDe(fs.map(f=>f.id)); return <Group key={d}>
         <tr><td colSpan={dias.length+5+semanas.length} className="bg-muted p-2"><Button variant="ghost" size="sm" onClick={() => setRecolhidos(old => { const next=new Set(old); next.has(d)?next.delete(d):next.add(d); return next; })}>{recolhidos.has(d)?'▸':'▾'} {d} · {fs.length} pessoas · {minParaHhmm(hd.total)} previstas · {minParaHhmm(hd.media)} por funcionário</Button></td></tr>

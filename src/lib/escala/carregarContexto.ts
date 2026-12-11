@@ -2,6 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Tables } from '@/integrations/supabase/types';
 import { CONFIG_PADRAO, diasDoMes, numParaData, type ContextoEscala, type Alocacao } from './escala-motor';
 import { alocacaoParaMotor } from './statusDia';
+import type { ContextoRegras, Funcionamento } from './regrasFuncionario';
 
 export type FuncionarioRow = Tables<'escala_funcionarios'>;
 export type TurnoRow = Tables<'escala_turnos'>;
@@ -9,7 +10,7 @@ export type AlocacaoRow = Tables<'escala_alocacoes'>;
 export type PeriodoRow = Tables<'escala_periodos'>;
 export type ConfigRow = Tables<'escala_config_loja'>;
 export interface DadosEscala {
-  ctx: ContextoEscala;
+  ctx: ContextoRegras;
   funcionarios: FuncionarioRow[];
   turnos: TurnoRow[];
   config: ConfigRow | null;
@@ -64,7 +65,8 @@ export async function carregarDadosEscala(storeId: string, ano: number, mes: num
   const alocacoes = todas.filter(a => a.data >= inicio).map(a => ({ ...a, inicio: a.inicio?.slice(0, 5) || null, fim: a.fim?.slice(0, 5) || null }));
   const datasRows = precedenciaDatas(datas.data || [], storeId);
   const configRow = config.data;
-  const ctx: ContextoEscala = {
+  const ctx: ContextoRegras = {
+    funcionamento: (configRow?.horario_funcionamento || {}) as Funcionamento,
     store_id: storeId, ano, mes,
     config: { ...CONFIG_PADRAO, ...configRow, semana_inicia: configRow?.semana_inicia === 0 ? 0 : 1 },
     marcos: (marcos.data || []).map(m => ({ ...m, horas_semanais: Number(m.horas_semanais) })),

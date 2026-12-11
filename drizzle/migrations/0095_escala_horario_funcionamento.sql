@@ -1,0 +1,1 @@
+ALTER TABLE public.escala_config_loja ADD COLUMN IF NOT EXISTS horario_funcionamento jsonb NOT NULL DEFAULT '{}'::jsonb; COMMENT ON COLUMN public.escala_config_loja.horario_funcionamento IS 'Horários por dia da semana (0 domingo a 6 sábado), abre/fecha; dias ausentes não limitam turnos.';

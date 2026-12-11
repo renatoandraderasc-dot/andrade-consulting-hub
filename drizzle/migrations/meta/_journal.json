@@ -666,6 +666,13 @@
       "when": 1796936566193,
       "tag": "0094_cotacao_loja",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1797018115021,
+      "tag": "0095_escala_horario_funcionamento",
+      "breakpoints": true
     }
   ]
 }

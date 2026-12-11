@@ -1,7 +1,8 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { diasDoMes, numParaData, minParaHhmm, validarEscala } from './escala-motor';
+import { validarComRegras } from './regrasFuncionario';
+import { diasDoMes, numParaData, minParaHhmm } from './escala-motor';
 import type { DadosEscala } from './carregarContexto';
 import { carregarLogo } from '@/lib/exportBranding';
 import { diasDoCartao, horariosDoMes, quatroHoras, ROTULO_STATUS, semanasDoCartao } from './cartao';
@@ -9,7 +10,7 @@ import type { FuncionarioRow } from './carregarContexto';
 export const SIGLAS: Record<string, string> = { FOLGA: 'F', FOLGA_COMP: 'FC', FERIAS: 'FÉR', ATESTADO: 'AT', AFASTADO: 'AF', FERIADO: 'FE', LOJA_FECHADA: 'LF' };
 export function linhasExportacao(dados: DadosEscala) {
   const dias = diasDoMes(dados.ctx.ano, dados.ctx.mes).map(numParaData);
-  const valid = validarEscala(dados.ctx);
+  const valid = validarComRegras(dados.ctx);
   const linhas = dados.funcionarios.map(f => {
     const r = valid.resumo.find(x => x.funcionario_id === f.id);
     const row: Record<string, string | number> = { Departamento: f.departamento, Funcionário: f.nome };
@@ -73,7 +74,7 @@ export async function imprimirMural(dados: DadosEscala, loja: string, mes: strin
   if (!dados.alocacoes.length || !dados.funcionarios.length) return;
   const numeros = diasDoMes(dados.ctx.ano, dados.ctx.mes);
   const dias = numeros.map(numParaData);
-  const valid = validarEscala(dados.ctx);
+  const valid = validarComRegras(dados.ctx);
   const horarios = horariosDoMes(dados, numeros);
   const pdf = new jsPDF({ orientation: 'landscape', format: 'a4' });
   const { paper, ink, brand, accent, muted, line, stripe, weekend, status: statusColors } = paleta();
@@ -161,7 +162,7 @@ export async function imprimirCartoes(dados: DadosEscala, loja: string, mes: str
   if (!funcionarios.length) return;
   const numeros = diasDoMes(dados.ctx.ano, dados.ctx.mes);
   const horarios = horariosDoMes(dados, numeros);
-  const valid = validarEscala(dados.ctx);
+  const valid = validarComRegras(dados.ctx);
   const semanaInicia = (dados.ctx.config?.semana_inicia ?? 1) as 0 | 1;
   const pdf = new jsPDF({ orientation: 'portrait', format: 'a4' });
   const { paper, ink, brand, accent, muted, line, stripe, weekend, status: statusColors } = paleta();

@@ -15,6 +15,7 @@ import {
   type CurvaVendas, type EntradaSetor, type HorarioSemana, type MarcoDim,
 } from '@/lib/escala/dimensionamento';
 import { buscarVendasHora } from '@/lib/escala/vendasHora';
+import { supabase } from '@/integrations/supabase/client';
 import { aplicarDimensionamento, preverAplicacao } from '@/lib/escala/aplicarDimensionamento';
 
 interface Guardado {
@@ -83,6 +84,8 @@ export default function EscalaDimensionamento() {
       setSetores(nomes.map((departamento) => ({ departamento, quantidade: contagem.get(departamento) || 0, minimo: 1 })));
       setHorario(HORARIO_PADRAO); setReserva(10); setHorasRef(null); setCurva(null); setPeriodo(null);
     }
+    const salvo = dados.ctx.funcionamento;
+    if (salvo && Object.keys(salvo).length) setHorario(old => old.map((d, dow) => salvo[String(dow)] ? { abre: salvo[String(dow)].fechado ? null : salvo[String(dow)].abre ?? d.abre, fecha: salvo[String(dow)].fechado ? null : salvo[String(dow)].fecha ?? d.fecha } : d));
     setAvisoVenda(''); setPronto(state.loja);
   }, [dados, state.loja, pronto]);
 
@@ -126,10 +129,16 @@ export default function EscalaDimensionamento() {
     } catch (error) { mensagemErro(error); } finally { setLendo(null); }
   }
 
+  async function salvarFuncionamento() {
+    const horarios = Object.fromEntries(horario.map((d, dow) => [String(dow), { ...d, fechado: !d?.abre || !d.fecha }]));
+    const r = await supabase.from('escala_config_loja').upsert({ ...(dados?.config || {}), store_id: state.loja, horario_funcionamento: horarios });
+    if (r.error) throw r.error;
+  }
   async function aplicar() {
     if (!dados) return;
     setBusy(true);
     try {
+      await salvarFuncionamento();
       const r = await aplicarDimensionamento(state.loja, dados, planos, quantidades);
       setConfirmar(false);
       toast.success(`${r.turnos} turnos, ${r.posicoesCriadas} posições novas e ${r.coberturas} coberturas gravados. Abra a Escala do Mês e clique em Gerar escala.`);
@@ -158,7 +167,7 @@ export default function EscalaDimensionamento() {
 
         <div>
           <h2 className="text-lg font-medium mb-1">2. Horário de funcionamento</h2>
-          <p className="text-sm text-muted-foreground mb-3">Horário em que a loja fica aberta ao público em cada dia.</p>
+          <p className="text-sm text-muted-foreground mb-3">A escala respeita os horários salvos abaixo. Administrativo folga sábado/domingo; aprendiz segue 6x1, sem domingo, 5h/dia e até 30h/semana.</p><Button variant="outline" disabled={busy || !dados.podeGerir} onClick={() => void (async () => { setBusy(true); try { await salvarFuncionamento(); toast.success('Horário de funcionamento salvo. Gere a escala novamente para aplicar.'); await state.carregar(); } catch (e) { mensagemErro(e); } finally { setBusy(false); } })()}>Salvar horário de funcionamento</Button>
           <div className="border rounded-md divide-y">
             {ORDEM_DIAS.map((dow) => { const d = horario[dow]; const aberto = !!(d?.abre && d.fecha); return <div key={dow} className="grid grid-cols-[6rem_3rem_1fr_1fr] gap-3 px-3 py-2 items-center">
               <span className="text-sm">{DIAS_SEMANA[dow]}</span>

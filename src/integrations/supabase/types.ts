@@ -2474,6 +2474,7 @@ export type Database = {
           cct_vigencia_fim: string | null
           domingo_folga_cada_semanas: number
           feriado_autorizado_cct: boolean
+          horario_funcionamento: NonNullable<Json>
           intervalo_min_minutos: number
           max_dias_consecutivos: number
           preferir_folgas_seguidas: boolean
@@ -2490,6 +2491,7 @@ export type Database = {
           cct_vigencia_fim?: string | null
           domingo_folga_cada_semanas?: number
           feriado_autorizado_cct?: boolean
+          horario_funcionamento?: NonNullable<Json>
           intervalo_min_minutos?: number
           max_dias_consecutivos?: number
           preferir_folgas_seguidas?: boolean
@@ -2505,6 +2507,7 @@ export type Database = {
           cct_vigencia_fim?: string | null
           domingo_folga_cada_semanas?: number
           feriado_autorizado_cct?: boolean
+          horario_funcionamento?: NonNullable<Json>
           intervalo_min_minutos?: number
           max_dias_consecutivos?: number
           preferir_folgas_seguidas?: boolean
