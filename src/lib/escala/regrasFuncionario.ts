@@ -39,12 +39,13 @@ export function ajustarHorario(a: Alocacao, ctx: ContextoRegras): Alocacao {
   if (d?.abre) entrada = Math.max(entrada, hhmmParaMin(d.abre));
   if (d?.fecha) saida = Math.min(saida, hhmmParaMin(d.fecha));
   if (f?.aprendiz) {
-    intervalo = 15;
+    intervalo = Math.max(15, a.origem === 'manual' ? intervalo : (t?.intervalo_min ?? intervalo));
+    const jornada = 300 + intervalo;
     const fecha = d?.fecha ? hhmmParaMin(d.fecha) : 1320;
     // Mantém 5h líquidas sem passar do fechamento; se a janela não comporta,
     // preserva a jornada curta para a validação sinalizar, nunca inventa 5h.
-    entrada = Math.max(d?.abre ? hhmmParaMin(d.abre) : 300, Math.min(entrada, fecha - 315));
-    saida = Math.min(fecha, entrada + 315);
+    entrada = Math.max(d?.abre ? hhmmParaMin(d.abre) : 300, Math.min(entrada, fecha - jornada));
+    saida = Math.min(fecha, entrada + jornada);
   }
   if (saida <= entrada) return { ...a, status: 'FOLGA', turno_id: null, inicio: null, fim: null, intervalo_min: null };
   return { ...a, inicio: hora(entrada), fim: hora(saida), intervalo_min: Math.min(intervalo, saida - entrada) };

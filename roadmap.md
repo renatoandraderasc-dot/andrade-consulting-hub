@@ -177,3 +177,8 @@
 - [x] Aprendizes: 6x1, domingo de folga, 5h/dia e até 30h/semana.
 - [x] Salvar funcionamento por loja e respeitar domingo às 15:30 no Nascimento Embu.
 - [x] Conferir regras, escala existente e testes sem alterar o motor fornecido: 69 testes aprovados, aprendizes/Administrativo/domingo conferidos na escala real do Nascimento Embu. O botão de salvar funcionamento não foi exercitado: a sessão disponível é redirecionada ao Dashboard no Dimensionamento.
+
+# Escala — almoço e filtro por turno
+- [x] Respeitar intervalo configurado dos aprendizes; 120 jornadas automáticas não travadas do rascunho de dezembro do Nascimento Embu corrigidas para 07:00–13:00 com 60 minutos.
+- [x] Filtro Abertura / Intermediário / Fechamento e turnos específicos, combinado com Departamento.
+- [x] 77 testes aprovados; almoço real 09:30–10:30, saída 13:00 e 5h líquidas conferidos. Três filtros, combinação com Departamento e persistência do turno após recarregar conferidos no navegador.

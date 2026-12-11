@@ -11,8 +11,22 @@ describe('regras de planejamento', () => {
     const r=gerarComRegras(base()); const semana=r.alocacoes.filter(a=>a.funcionario_id==='apr'&&a.data>='2026-12-14'&&a.data<='2026-12-20');
     expect(semana.filter(a=>a.status==='TRABALHO')).toHaveLength(6);
     expect(semana.find(a=>a.data==='2026-12-20')?.status).toBe('FOLGA');
-    expect(semana.filter(a=>a.status==='TRABALHO').map(a=>[a.inicio,a.fim,a.intervalo_min])).toEqual(Array(6).fill(['07:00','12:15',15]));
+    expect(semana.filter(a=>a.status==='TRABALHO').map(a=>[a.inicio,a.fim,a.intervalo_min])).toEqual(Array(6).fill(['07:00','13:00',60]));
     expect(r.validacao.violacoes.filter(v=>v.funcionario_id==='apr'&&v.regra==='horas_semanais')).toEqual([]);
+  });
+  it('Regeneração não herda os 15 minutos automáticos quando o turno tem 60', () => {
+    const a=ajustarHorario({funcionario_id:'apr',data:'2026-12-14',status:'TRABALHO',turno_id:'t',inicio:'07:00',fim:'12:15',intervalo_min:15,origem:'auto'},base());
+    expect([a.inicio,a.fim,a.intervalo_min]).toEqual(['07:00','13:00',60]);
+  });
+  it('Intervalo manual do aprendiz prevalece e mantém 5h líquidas', () => {
+    const a=ajustarHorario({funcionario_id:'apr',data:'2026-12-14',status:'TRABALHO',turno_id:'t',intervalo_min:30,origem:'manual'},base());
+    expect([a.inicio,a.fim,a.intervalo_min]).toEqual(['07:00','12:30',30]);
+  });
+  it('Almoço configurado não permite saída após o fechamento', () => {
+    const ctx=base();ctx.funcionamento={'1':{abre:'07:00',fecha:'12:30'}};
+    const a=ajustarHorario({funcionario_id:'apr',data:'2026-12-14',status:'TRABALHO',turno_id:'t'},ctx);
+    expect([a.inicio,a.fim,a.intervalo_min]).toEqual(['07:00','12:30',60]);
+    expect(validarComRegras({...ctx,alocacoes:[a]}).violacoes.some(v=>v.regra==='aprendiz_cinco_horas')).toBe(true);
   });
   it('Domingo limita saída ao fechamento de 15:30',()=>{
     const a=ajustarHorario({funcionario_id:'cx',data:'2026-12-06',status:'TRABALHO',turno_id:'t'},base());

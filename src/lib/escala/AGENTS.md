@@ -3,3 +3,6 @@
 - Print, per-employee card, WhatsApp text and the /escala/tv screen all read saved allocations through cartao.ts (built on horarioDia.ts), so every output shows the same four daily times; the TV lists only FOLGA/FOLGA_COMP (never medical absences), shows drafts only to store managers, and reloads only when the date changes or on Atualizar.
 
 - Employee scheduling exceptions live in regrasFuncionario.ts around the unchanged supplied engine: learners use a separate 30-hour/one-rest-day context, Administrative weekends are fixed rests, and saved shop opening hours cap new allocations. All production validators and exports use the wrapper so exceptions do not drift.
+
+- Learner generation respects configured shift breaks (manual allocation overrides only for manual origin), preserving 300 net minutes and opening-hour limits; never force the minimum break over a configured one.
+- Shift filters use actual working allocations and named/code categories through filtroTurno, not assumed clock thresholds; monthly rows remain complete and department coverage remains unfiltered.
