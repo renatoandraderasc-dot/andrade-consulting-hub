@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gerarComRegras, validarComRegras, ajustarHorario, type ContextoRegras } from './regrasFuncionario';
+import { gerarComRegras, validarComRegras, ajustarHorario, cobrirFuncionamento, furosDeFuncionamento, type ContextoRegras } from './regrasFuncionario';
 import { diaSemana, dataParaNum } from './escala-motor';
 const base = (): ContextoRegras => ({ ano:2026, mes:12, funcionarios:[{id:'adm',nome:'Administrativo',departamento:'ADMINISTRATIVO',turno_padrao_id:'t'},{id:'apr',nome:'Aprendiz',departamento:'CAIXA',turno_padrao_id:'t',aprendiz:true},{id:'cx',nome:'Caixa',departamento:'CAIXA',turno_padrao_id:'t'}],turnos:[{id:'t',codigo:'A',inicio:'07:00',fim:'16:24',intervalo_min:60}],funcionamento:{'0':{fecha:'15:30'}} });
 describe('regras de planejamento', () => {
@@ -51,4 +51,33 @@ describe('regras de planejamento', () => {
     expect(validarComRegras(ctx).violacoes.filter(v=>v.regra==='cobertura'&&v.data==='2026-12-14')).toEqual([]);
   });
   it('Ausências são preservadas no administrativo',()=>{const ctx=base();ctx.alocacoes=[{funcionario_id:'adm',data:'2026-12-05',status:'FERIAS',travado:true}];expect(gerarComRegras(ctx).alocacoes.find(a=>a.funcionario_id==='adm'&&a.data==='2026-12-05')?.status).toBe('FERIAS');});
+  describe('abertura e fechamento cobertos', () => {
+    const loja = (): ContextoRegras => ({ ano:2026, mes:12,
+      funcionarios:['a','b','c','d','e','f','g'].map((id,i)=>({id,nome:id,departamento:'AÇOUGUE',turno_padrao_id:i<2?'A':i<5?'I':'F'})),
+      turnos:[{id:'A',codigo:'ACO-A',inicio:'08:00',fim:'17:24',intervalo_min:60,departamento:'AÇOUGUE'},{id:'I',codigo:'ACO-I',inicio:'09:30',fim:'18:54',intervalo_min:60,departamento:'AÇOUGUE'},{id:'F',codigo:'ACO-F',inicio:'10:36',fim:'20:00',intervalo_min:60,departamento:'AÇOUGUE'}],
+      funcionamento:Object.fromEntries([0,1,2,3,4,5,6].map(d=>[String(d),{abre:'08:00',fecha:d===0?'13:00':'20:00'}])) });
+    it('nenhum dia aberto fica sem alguém do setor na abertura e no fechamento', () => {
+      const ctx=loja(); const r=gerarComRegras(ctx);
+      expect(furosDeFuncionamento(r.alocacoes,ctx)).toEqual([]);
+      expect(r.validacao.violacoes.filter(v=>['abertura_descoberta','fechamento_descoberto','interjornada'].includes(v.regra))).toEqual([]);
+    });
+    it('domingo curto: todos entram na abertura e saem no fechamento', () => {
+      const ctx=loja(); const dom=gerarComRegras(ctx).alocacoes.filter(a=>a.data==='2026-12-20'&&a.status==='TRABALHO');
+      expect(dom.length).toBeGreaterThan(0);
+      expect(dom.every(a=>a.inicio==='08:00'&&a.fim==='13:00')).toBe(true);
+    });
+    it('só intermediário e fechamento no dia: um passa para a abertura, sem mudar a duração', () => {
+      const ctx=loja(); const base=[{funcionario_id:'c',data:'2026-12-21',status:'TRABALHO' as const,turno_id:'I',inicio:'09:30',fim:'18:54'},{funcionario_id:'f',data:'2026-12-21',status:'TRABALHO' as const,turno_id:'F',inicio:'10:36',fim:'20:00'}];
+      expect(furosDeFuncionamento(base,ctx)).toEqual([{data:'2026-12-21',departamento:'AÇOUGUE',ponta:'abertura',hora:'08:00'}]);
+      const r=cobrirFuncionamento(base,ctx);
+      expect(r.map(a=>[a.funcionario_id,a.turno_id,a.inicio,a.fim])).toEqual([['c','A','08:00','17:24'],['f','F','10:36','20:00']]);
+    });
+    it('não mexe em célula travada nem quebra as 11h entre jornadas', () => {
+      const ctx=loja(); ctx.funcionamento!['1']={abre:'06:00',fecha:'20:00'};
+      const base=[{funcionario_id:'c',data:'2026-12-20',status:'TRABALHO' as const,turno_id:'F',inicio:'10:36',fim:'20:00'},{funcionario_id:'c',data:'2026-12-21',status:'TRABALHO' as const,turno_id:'I',inicio:'09:30',fim:'18:54'},{funcionario_id:'f',data:'2026-12-21',status:'TRABALHO' as const,turno_id:'F',inicio:'10:36',fim:'20:00',travado:true}];
+      const r=cobrirFuncionamento(base,ctx).filter(a=>a.data==='2026-12-21');
+      expect(r.map(a=>a.inicio)).toEqual(['09:30','10:36']);
+      expect(validarComRegras({...ctx,alocacoes:base}).violacoes.some(v=>v.regra==='abertura_descoberta'&&v.nivel==='erro')).toBe(true);
+    });
+  });
 });

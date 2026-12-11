@@ -36,8 +36,11 @@ export function ajustarHorario(a: Alocacao, ctx: ContextoRegras): Alocacao {
   let intervalo = a.intervalo_min ?? t?.intervalo_min ?? 0;
   const d = ctx.funcionamento?.[String(diaSemana(dataParaNum(a.data)))];
   if (d?.fechado) return { ...a, status: 'FERIADO', turno_id: null, inicio: null, fim: null, intervalo_min: null };
-  if (d?.abre) entrada = Math.max(entrada, hhmmParaMin(d.abre));
-  if (d?.fecha) saida = Math.min(saida, hhmmParaMin(d.fecha));
+  // Turno que não cabe no dia (domingo curto) é deslocado para dentro do funcionamento,
+  // em vez de só cortado: senão o setor abre vazio e alguém trabalha 2 horas.
+  const duracao = saida - entrada;
+  if (d?.abre && entrada < hhmmParaMin(d.abre)) { entrada = hhmmParaMin(d.abre); saida = entrada + duracao; }
+  if (d?.fecha && saida > hhmmParaMin(d.fecha)) { saida = hhmmParaMin(d.fecha); if (d.abre) entrada = Math.max(hhmmParaMin(d.abre), saida - duracao); }
   if (f?.aprendiz) {
     intervalo = Math.max(15, a.origem === 'manual' ? intervalo : (t?.intervalo_min ?? intervalo));
     const jornada = 300 + intervalo;
@@ -49,6 +52,83 @@ export function ajustarHorario(a: Alocacao, ctx: ContextoRegras): Alocacao {
   }
   if (saida <= entrada) return { ...a, status: 'FOLGA', turno_id: null, inicio: null, fim: null, intervalo_min: null };
   return { ...a, inicio: hora(entrada), fim: hora(saida), intervalo_min: Math.min(intervalo, saida - entrada) };
+}
+const INTERJORNADA = 660;
+const NOMES = ['dom','seg','ter','qua','qui','sex','sáb'];
+type Horas = { entrada: number; saida: number };
+function horasDe(a: Alocacao | undefined, ctx: ContextoRegras): Horas | null {
+  if (!a || a.status !== 'TRABALHO') return null;
+  const t = ctx.turnos.find(t => t.id === a.turno_id), ini = a.inicio ?? t?.inicio, fim = a.fim ?? t?.fim;
+  if (!ini || !fim) return null;
+  const entrada = hhmmParaMin(ini.slice(0,5)); let saida = hhmmParaMin(fim.slice(0,5)); if (saida <= entrada) saida += 1440;
+  return { entrada, saida };
+}
+function janelaDoDia(ctx: ContextoRegras, data: string): { abre: number; fecha: number } | null {
+  const d = ctx.funcionamento?.[String(diaSemana(dataParaNum(data)))];
+  if (!d || d.fechado || !d.abre || !d.fecha) return null;
+  return { abre: hhmmParaMin(d.abre), fecha: hhmmParaMin(d.fecha) };
+}
+function setores(ctx: ContextoRegras) {
+  const m = new Map<string, string[]>();
+  // Aprendiz não responde sozinho pela abertura nem pelo fechamento do setor.
+  for (const f of ctx.funcionarios) if (!f.aprendiz) m.set(f.departamento, [...(m.get(f.departamento) || []), f.id]);
+  return m;
+}
+/** Setores com duas ou mais pessoas no dia e ninguém na abertura ou no fechamento da loja. */
+export function furosDeFuncionamento(alocacoes: Alocacao[], ctx: ContextoRegras): { data: string; departamento: string; ponta: 'abertura' | 'fechamento'; hora: string }[] {
+  const por = new Map(alocacoes.map(a => [`${a.funcionario_id}|${a.data}`, a]));
+  const furos: { data: string; departamento: string; ponta: 'abertura' | 'fechamento'; hora: string }[] = [];
+  for (const n of diasDoMes(ctx.ano, ctx.mes)) {
+    const data = numParaData(n), j = janelaDoDia(ctx, data); if (!j) continue;
+    for (const [departamento, ids] of setores(ctx)) {
+      const hs = ids.map(id => horasDe(por.get(`${id}|${data}`), ctx)).filter((h): h is Horas => !!h);
+      if (hs.length < 2) continue;
+      if (!hs.some(h => h.entrada <= j.abre)) furos.push({ data, departamento, ponta: 'abertura', hora: hora(j.abre) });
+      if (!hs.some(h => h.saida >= j.fecha)) furos.push({ data, departamento, ponta: 'fechamento', hora: hora(j.fecha) });
+    }
+  }
+  return furos;
+}
+/**
+ * Garante alguém do setor na abertura e no fechamento da loja em todo dia aberto.
+ * Só troca o horário do dia de quem já trabalha (mesma duração, folgas intactas),
+ * nunca mexe em célula travada ou manual e respeita as 11h entre jornadas.
+ */
+export function cobrirFuncionamento(alocacoes: Alocacao[], ctx: ContextoRegras): Alocacao[] {
+  const out = alocacoes.map(a => ({ ...a }));
+  const por = new Map(out.map(a => [`${a.funcionario_id}|${a.data}`, a]));
+  const hist = new Map((ctx.historico || []).map(a => [`${a.funcionario_id}|${a.data}`, a]));
+  const vizinho = (id: string, n: number) => horasDe(por.get(`${id}|${numParaData(n)}`) ?? hist.get(`${id}|${numParaData(n)}`), ctx);
+  const mover = (a: Alocacao, departamento: string, entrada: number, saida: number, ponta: 'inicio' | 'fim') => {
+    const alvo = ponta === 'inicio' ? hora(entrada) : hora(saida % 1440);
+    const t = ctx.turnos.find(t => t.departamento === departamento && t[ponta].slice(0,5) === alvo);
+    a.inicio = hora(entrada); a.fim = hora(saida % 1440);
+    if (t) { a.turno_id = t.id; a.intervalo_min = Math.min(t.intervalo_min, saida - entrada); }
+  };
+  for (const n of diasDoMes(ctx.ano, ctx.mes)) {
+    const data = numParaData(n), j = janelaDoDia(ctx, data); if (!j) continue;
+    for (const [departamento, ids] of setores(ctx)) {
+      const dia = () => ids.map(id => ({ a: por.get(`${id}|${data}`)!, h: horasDe(por.get(`${id}|${data}`), ctx)! })).filter(x => x.h);
+      if (dia().length < 2) continue;
+      const livre = (a: Alocacao) => !a.travado && a.origem !== 'manual';
+      if (!dia().some(x => x.h.entrada <= j.abre)) {
+        for (const x of dia().filter(x => livre(x.a)).sort((p, q) => p.h.entrada - q.h.entrada)) {
+          const ontem = vizinho(x.a.funcionario_id, n - 1);
+          if (ontem && 1440 - ontem.saida + j.abre < INTERJORNADA) continue;
+          mover(x.a, departamento, j.abre, Math.min(j.fecha, j.abre + x.h.saida - x.h.entrada), 'inicio'); break;
+        }
+      }
+      if (!dia().some(x => x.h.saida >= j.fecha)) {
+        const abrem = dia().filter(x => x.h.entrada <= j.abre);
+        for (const x of dia().filter(x => livre(x.a) && !(abrem.length === 1 && abrem[0].a === x.a)).sort((p, q) => q.h.saida - p.h.saida)) {
+          const amanha = vizinho(x.a.funcionario_id, n + 1);
+          if (amanha && 1440 - j.fecha + amanha.entrada < INTERJORNADA) continue;
+          mover(x.a, departamento, Math.max(j.abre, j.fecha - (x.h.saida - x.h.entrada)), j.fecha, 'fim'); break;
+        }
+      }
+    }
+  }
+  return out;
 }
 export function validarComRegras(ctx: ContextoRegras): ResultadoValidacao {
   const cobertura = (ctx.cobertura || []).map(c => administrativo(c.departamento) && [0,6].includes(c.dia_semana) ? { ...c, minimo: 0 } : c);
@@ -71,6 +151,10 @@ export function validarComRegras(ctx: ContextoRegras): ResultadoValidacao {
     const d = ctx.funcionamento?.[String(dow)];
     if (d && (d.fechado || (d.abre && entrada < hhmmParaMin(d.abre)) || (d.fecha && saida > hhmmParaMin(d.fecha)))) erro('funcionamento', 'horário fora do funcionamento da loja.');
   }
+  for (const f of furosDeFuncionamento(ctx.alocacoes || [], ctx)) {
+    const [, m, d] = f.data.split('-');
+    violacoes.push({ nivel: 'erro', regra: f.ponta === 'abertura' ? 'abertura_descoberta' : 'fechamento_descoberto', data: f.data, departamento: f.departamento, mensagem: `${f.departamento}: ninguém ${f.ponta === 'abertura' ? 'na abertura' : 'no fechamento'} da loja (${f.hora}) em ${NOMES[diaSemana(dataParaNum(f.data))]} ${d}/${m}.` });
+  }
   // O motor classifica excesso semanal como alerta; para aprendiz é um limite obrigatório.
   for (const v of violacoes) if (v.regra === 'horas_semanais' && ctx.funcionarios.some(f => f.id === v.funcionario_id && f.aprendiz)) v.nivel = 'erro';
   return { ...comum, resumo: [...comum.resumo, ...aprendiz.resumo], violacoes, erros: violacoes.filter(v => v.nivel === 'erro').length, alertas: violacoes.filter(v => v.nivel === 'alerta').length };
@@ -79,10 +163,10 @@ export function gerarComRegras(ctx: ContextoRegras) {
   const comum = gerarEscala(comFolgasFixas(ctx, false));
   const apr = gerarEscala(comFolgasFixas(ctx, true));
   const originais = new Map((ctx.alocacoes || []).filter(a => a.travado).map(a => [`${a.funcionario_id}|${a.data}`, a]));
-  const alocacoes = [...comum.alocacoes, ...apr.alocacoes].map(a => {
+  const alocacoes = cobrirFuncionamento([...comum.alocacoes, ...apr.alocacoes].map(a => {
     const original = originais.get(`${a.funcionario_id}|${a.data}`);
     if (original) return original;
     return ajustarHorario({ ...a, travado: false }, ctx);
-  });
+  }), ctx);
   return { ...comum, alocacoes, avisos: [...comum.avisos, ...apr.avisos], validacao: validarComRegras({ ...ctx, alocacoes }) };
 }

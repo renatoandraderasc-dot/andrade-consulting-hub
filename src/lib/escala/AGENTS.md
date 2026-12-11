@@ -6,3 +6,4 @@
 
 - Learner generation respects configured shift breaks (manual allocation overrides only for manual origin), preserving 300 net minutes and opening-hour limits; never force the minimum break over a configured one.
 - Shift filters use actual working allocations and named/code categories through filtroTurno, not assumed clock thresholds; monthly rows remain complete and department coverage remains unfiltered.
+- Opening/closing coverage is enforced in regrasFuncionario.ts after generation (cobrirFuncionamento) and reported by furosDeFuncionamento: shifts that do not fit the day's opening hours slide inside them, and one already-working, unlocked, non-manual employee per department is moved to the opening or closing time, keeping duration, rest days and the 11h rest; the supplied engine never balances shifts across rest days, so this must stay outside it.
