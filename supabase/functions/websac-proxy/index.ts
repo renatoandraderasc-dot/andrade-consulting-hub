@@ -47,6 +47,13 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
   try {
+    // Only the Hub's own functions may query the store's ERP: this endpoint runs
+    // SQL on the client's database, so it is never open to browsers or outsiders.
+    const chaveServico = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    if (!chaveServico || req.headers.get("Authorization") !== `Bearer ${chaveServico}`) {
+      return json({ erro: "nao autorizado" }, 401);
+    }
+
     const body = await req.json();
     const { store_id, relatorio, params, sql } = body;
     if (!store_id) return json({ erro: "informe store_id" }, 400);

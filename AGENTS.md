@@ -40,3 +40,4 @@ PIC TV weather uses browser-authorized location with Open-Meteo and degrades ind
 - Mix: admin or sugestao_mix module+store (mix_pode_ver).
 - Jornada task edits: jornada_editar_tarefa_pessoal (creator/admin); names via jornada_nomes_usuarios (profiles RLS). Concluded executions keep their own perfil_id (perfilDaExecucao).
 - Receipt: WebSac or xml_origem='upload' (XML sent to Hub, no ERP writes); screens never select xml_nfe.
+- websac-proxy accepts only the service-role Authorization sent by other edge functions; it executes SQL on the client's ERP, so browsers reach WebSac reports exclusively through vr-proxy's store-access check. WebSac report SQL lives in the websac_relatorios table, one row per report name used by the screens.
