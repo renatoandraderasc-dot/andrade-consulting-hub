@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gerarComRegras, validarComRegras, ajustarHorario, cobrirFuncionamento, furosDeFuncionamento, type ContextoRegras } from './regrasFuncionario';
+import { gerarComRegras, validarComRegras, ajustarHorario, cobrirFuncionamento, furosDeFuncionamento, respeitarInterjornada, type ContextoRegras } from './regrasFuncionario';
 import { diaSemana, dataParaNum } from './escala-motor';
 const base = (): ContextoRegras => ({ ano:2026, mes:12, funcionarios:[{id:'adm',nome:'Administrativo',departamento:'ADMINISTRATIVO',turno_padrao_id:'t'},{id:'apr',nome:'Aprendiz',departamento:'CAIXA',turno_padrao_id:'t',aprendiz:true},{id:'cx',nome:'Caixa',departamento:'CAIXA',turno_padrao_id:'t'}],turnos:[{id:'t',codigo:'A',inicio:'07:00',fim:'16:24',intervalo_min:60}],funcionamento:{'0':{fecha:'15:30'}} });
 describe('regras de planejamento', () => {
@@ -78,6 +78,29 @@ describe('regras de planejamento', () => {
       const r=cobrirFuncionamento(base,ctx).filter(a=>a.data==='2026-12-21');
       expect(r.map(a=>a.inicio)).toEqual(['09:30','10:36']);
       expect(validarComRegras({...ctx,alocacoes:base}).violacoes.some(v=>v.regra==='abertura_descoberta'&&v.nivel==='erro')).toBe(true);
+    });
+  });
+  describe('dois turnos: abertura e fechamento', () => {
+    const doisTurnos = (): ContextoRegras => ({ ano:2026, mes:12,
+      funcionarios:[{id:'a1',nome:'Abre 1',departamento:'CAIXA',turno_padrao_id:'A'},{id:'a2',nome:'Abre 2',departamento:'CAIXA',turno_padrao_id:'A'},{id:'f1',nome:'Fecha 1',departamento:'CAIXA',turno_padrao_id:'F'},{id:'f2',nome:'Fecha 2',departamento:'CAIXA',turno_padrao_id:'F'},{id:'novo',nome:'Admitido dia 7',departamento:'CAIXA',turno_padrao_id:'F',admissao:'2026-12-07'}],
+      turnos:[{id:'A',codigo:'CAI-A',inicio:'07:00',fim:'16:24',intervalo_min:60,departamento:'CAIXA'},{id:'F',codigo:'CAI-F',inicio:'11:06',fim:'20:30',intervalo_min:60,departamento:'CAIXA'}],
+      funcionamento:{'0':{abre:'07:00',fecha:'13:00'},'1':{abre:'07:00',fecha:'20:30'},'2':{abre:'07:00',fecha:'20:30'},'3':{abre:'07:00',fecha:'20:30'},'4':{abre:'07:00',fecha:'20:30'},'5':{abre:'07:00',fecha:'20:30'},'6':{abre:'07:00',fecha:'20:30'}} });
+    it('quem fecha sábado às 20:30 só entra domingo às 07:30', () => {
+      const ctx=doisTurnos();
+      const r=respeitarInterjornada([{funcionario_id:'f1',data:'2026-12-05',status:'TRABALHO',turno_id:'F',inicio:'11:06',fim:'20:30',intervalo_min:60},{funcionario_id:'f1',data:'2026-12-06',status:'TRABALHO',turno_id:'F',inicio:'07:00',fim:'13:00',intervalo_min:60}],ctx);
+      expect([r[1].inicio,r[1].fim]).toEqual(['07:30','13:00']);
+    });
+    it('não atrasa a entrada de célula travada', () => {
+      const r=respeitarInterjornada([{funcionario_id:'f1',data:'2026-12-05',status:'TRABALHO',turno_id:'F',inicio:'11:06',fim:'20:30'},{funcionario_id:'f1',data:'2026-12-06',status:'TRABALHO',turno_id:'F',inicio:'07:00',fim:'13:00',travado:true}],doisTurnos());
+      expect(r[1].inicio).toBe('07:00');
+    });
+    it('mês gerado sem erro: 11h de descanso, domingo de folga do admitido e setor coberto', () => {
+      const r=gerarComRegras(doisTurnos());
+      expect(r.validacao.violacoes.filter(v=>v.nivel==='erro').map(v=>v.mensagem)).toEqual([]);
+      expect(furosDeFuncionamento(r.alocacoes,doisTurnos())).toEqual([]);
+      const domingos=r.alocacoes.filter(a=>a.funcionario_id==='novo'&&diaSemana(dataParaNum(a.data))===0);
+      expect(domingos.some(a=>a.status==='FOLGA')).toBe(true);
+      expect(r.alocacoes.every(a=>!a.travado)).toBe(true);
     });
   });
 });

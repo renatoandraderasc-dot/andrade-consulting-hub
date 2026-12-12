@@ -1,3 +1,7 @@
+# Escala Embu — 2 turnos
+- [x] Parametrizar Abertura/Fechamento, pico 24 e 31/12, 5x2 desde 14/12 e setores de uma pessoa; rascunho de dezembro regerado com 0 erros e nenhum setor sem abertura ou fechamento.
+- [ ] Aguardando respostas: horário da Fabiana (usando Abertura 07:00) e segunda folga dos setores de uma pessoa (usando sábado).
+
 # Produtos fora do mix
 - [x] Botão Fora do mix (linha e lote) na Gestão de Produtos e tela /produtos-fora-mix para devolver; marcar, recarregar e devolver conferidos no app com o produto 754, sem deixar registro.
 - [x] Escondido em Gestão, PIC sem giro, Produtos sem venda, Estoque Dinâmico, Capilaridade e resumo diário do WhatsApp (publicado); Comparativo por produtos não foi escolhido. Estoque Dinâmico, Capilaridade, PIC e resumo real não foram abertos com um produto marcado.

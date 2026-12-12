@@ -130,6 +130,31 @@ export function cobrirFuncionamento(alocacoes: Alocacao[], ctx: ContextoRegras):
   }
   return out;
 }
+/**
+ * Quem fechou a loja na véspera só entra depois das 11h de descanso (CLT art. 66):
+ * no domingo curto a entrada atrasa e a saída continua no fechamento.
+ * Não mexe em célula travada ou manual.
+ */
+export function respeitarInterjornada(alocacoes: Alocacao[], ctx: ContextoRegras): Alocacao[] {
+  const out = alocacoes.map(a => ({ ...a }));
+  const por = new Map(out.map(a => [`${a.funcionario_id}|${a.data}`, a]));
+  const hist = new Map((ctx.historico || []).map(a => [`${a.funcionario_id}|${a.data}`, a]));
+  for (const n of diasDoMes(ctx.ano, ctx.mes)) {
+    const data = numParaData(n), vespera = numParaData(n - 1), j = janelaDoDia(ctx, data);
+    for (const a of out) {
+      if (a.data !== data || a.travado || a.origem === 'manual') continue;
+      const h = horasDe(a, ctx), ontem = horasDe(por.get(`${a.funcionario_id}|${vespera}`) ?? hist.get(`${a.funcionario_id}|${vespera}`), ctx);
+      if (!h || !ontem) continue;
+      const minima = ontem.saida - 1440 + INTERJORNADA;
+      if (h.entrada >= minima) continue;
+      const saida = Math.min(j?.fecha ?? Infinity, minima + h.saida - h.entrada);
+      if (saida <= minima) continue;
+      a.inicio = hora(minima); a.fim = hora(saida % 1440);
+      if (a.intervalo_min != null) a.intervalo_min = Math.min(a.intervalo_min, saida - minima);
+    }
+  }
+  return out;
+}
 export function validarComRegras(ctx: ContextoRegras): ResultadoValidacao {
   const cobertura = (ctx.cobertura || []).map(c => administrativo(c.departamento) && [0,6].includes(c.dia_semana) ? { ...c, minimo: 0 } : c);
   const comum = validarEscala({ ...ctx, funcionarios: ctx.funcionarios.filter(f => !f.aprendiz), cobertura: [] });
@@ -160,13 +185,28 @@ export function validarComRegras(ctx: ContextoRegras): ResultadoValidacao {
   return { ...comum, resumo: [...comum.resumo, ...aprendiz.resumo], violacoes, erros: violacoes.filter(v => v.nivel === 'erro').length, alertas: violacoes.filter(v => v.nivel === 'alerta').length };
 }
 export function gerarComRegras(ctx: ContextoRegras) {
-  const comum = gerarEscala(comFolgasFixas(ctx, false));
+  // O motor fornecido não agenda o domingo de folga de quem é admitido no meio do mês
+  // (a vez dele cai antes da admissão). Fixa a folga no domingo apontado e gera de novo.
+  let base = comFolgasFixas(ctx, false), comum = gerarEscala(base);
+  for (let volta = 0; volta < 4; volta++) {
+    const alocs = [...(base.alocacoes || [])]; let mudou = false;
+    for (const v of comum.validacao.violacoes) {
+      if (v.regra !== 'domingo' || v.nivel !== 'erro' || !v.funcionario_id || !v.data) continue;
+      const i = alocs.findIndex(a => a.funcionario_id === v.funcionario_id && a.data === v.data);
+      if (i >= 0 && alocs[i].travado) continue;
+      const a: Alocacao = { funcionario_id: v.funcionario_id, data: v.data, status: 'FOLGA', travado: true, origem: 'auto' };
+      if (i < 0) alocs.push(a); else alocs[i] = a;
+      mudou = true;
+    }
+    if (!mudou) break;
+    base = { ...base, alocacoes: alocs }; comum = gerarEscala(base);
+  }
   const apr = gerarEscala(comFolgasFixas(ctx, true));
   const originais = new Map((ctx.alocacoes || []).filter(a => a.travado).map(a => [`${a.funcionario_id}|${a.data}`, a]));
-  const alocacoes = cobrirFuncionamento([...comum.alocacoes, ...apr.alocacoes].map(a => {
+  const alocacoes = cobrirFuncionamento(respeitarInterjornada([...comum.alocacoes, ...apr.alocacoes].map(a => {
     const original = originais.get(`${a.funcionario_id}|${a.data}`);
     if (original) return original;
     return ajustarHorario({ ...a, travado: false }, ctx);
-  }), ctx);
+  }), ctx), ctx);
   return { ...comum, alocacoes, avisos: [...comum.avisos, ...apr.avisos], validacao: validarComRegras({ ...ctx, alocacoes }) };
 }
