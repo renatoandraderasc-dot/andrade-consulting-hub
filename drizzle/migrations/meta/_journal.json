@@ -673,6 +673,13 @@
       "when": 1797018115021,
       "tag": "0095_escala_horario_funcionamento",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1797077511386,
+      "tag": "0096_escala_folgas_preferidas",
+      "breakpoints": true
     }
   ]
 }

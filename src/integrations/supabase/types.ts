@@ -2580,6 +2580,7 @@ export type Database = {
           desligamento: string | null
           domingo_quinzenal: boolean
           folga_preferida: number | null
+          folgas_preferidas: number[]
           id: string
           matricula: string | null
           nome: string
@@ -2601,6 +2602,7 @@ export type Database = {
           desligamento?: string | null
           domingo_quinzenal?: boolean
           folga_preferida?: number | null
+          folgas_preferidas?: number[]
           id?: string
           matricula?: string | null
           nome: string
@@ -2621,6 +2623,7 @@ export type Database = {
           desligamento?: string | null
           domingo_quinzenal?: boolean
           folga_preferida?: number | null
+          folgas_preferidas?: number[]
           id?: string
           matricula?: string | null
           nome?: string

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gerarComRegras, validarComRegras, ajustarHorario, cobrirFuncionamento, furosDeFuncionamento, respeitarInterjornada, type ContextoRegras } from './regrasFuncionario';
+import { gerarComRegras, validarComRegras, ajustarHorario, cobrirFuncionamento, furosDeFuncionamento, respeitarInterjornada, folgaPreferida, type ContextoRegras } from './regrasFuncionario';
 import { diaSemana, dataParaNum } from './escala-motor';
 const base = (): ContextoRegras => ({ ano:2026, mes:12, funcionarios:[{id:'adm',nome:'Administrativo',departamento:'ADMINISTRATIVO',turno_padrao_id:'t'},{id:'apr',nome:'Aprendiz',departamento:'CAIXA',turno_padrao_id:'t',aprendiz:true},{id:'cx',nome:'Caixa',departamento:'CAIXA',turno_padrao_id:'t'}],turnos:[{id:'t',codigo:'A',inicio:'07:00',fim:'16:24',intervalo_min:60}],funcionamento:{'0':{fecha:'15:30'}} });
 describe('regras de planejamento', () => {
@@ -101,6 +101,31 @@ describe('regras de planejamento', () => {
       const domingos=r.alocacoes.filter(a=>a.funcionario_id==='novo'&&diaSemana(dataParaNum(a.data))===0);
       expect(domingos.some(a=>a.status==='FOLGA')).toBe(true);
       expect(r.alocacoes.every(a=>!a.travado)).toBe(true);
+    });
+    it('turno cadastrado antes da abertura mantém a entrada às 06:00, sem erro de funcionamento', () => {
+      const ctx=doisTurnos(); ctx.turnos.push({id:'P',codigo:'Fab',inicio:'06:00',fim:'15:24',intervalo_min:60});
+      const semana=ajustarHorario({funcionario_id:'a1',data:'2026-12-14',status:'TRABALHO',turno_id:'P'},ctx);
+      const domingo=ajustarHorario({funcionario_id:'a1',data:'2026-12-13',status:'TRABALHO',turno_id:'P'},ctx);
+      expect([semana.inicio,semana.fim]).toEqual(['06:00','15:24']);
+      expect([domingo.inicio,domingo.fim]).toEqual(['06:00','13:00']);
+      expect(validarComRegras({...ctx,alocacoes:[semana,domingo]}).violacoes.filter(v=>v.regra==='funcionamento')).toEqual([]);
+      // entrada antes da abertura sem turno antecipado continua sendo erro
+      expect(validarComRegras({...ctx,alocacoes:[{funcionario_id:'a1',data:'2026-12-14',status:'TRABALHO',turno_id:'A',inicio:'06:00',fim:'15:24',travado:true}]}).violacoes.some(v=>v.regra==='funcionamento')).toBe(true);
+    });
+    it('folgas preferidas viram folga nos dias escolhidos, respeitando 6x1, 5x2 e dias de pico', () => {
+      const ctx=doisTurnos();
+      ctx.funcionarios=[...ctx.funcionarios,{id:'g',nome:'Gerente',departamento:'GERENTE',turno_padrao_id:'A',folgas_preferidas:[0,3]} as never];
+      ctx.marcos=[{vigencia_inicio:'1900-01-01',horas_semanais:44,folgas_semanais:1,rotulo:'6x1'},{vigencia_inicio:'2026-12-14',horas_semanais:42,folgas_semanais:2,rotulo:'5x2'}];
+      ctx.datas=[{data:'2026-12-23',nome:'Pico',tipo:'pico'}];
+      const g=ctx.funcionarios[ctx.funcionarios.length-1];
+      expect(folgaPreferida(g,'2026-12-06',ctx)).toBe(true);   // domingo, 6x1
+      expect(folgaPreferida(g,'2026-12-09',ctx)).toBe(false);  // quarta na 6x1: só a primeira escolhida
+      expect(folgaPreferida(g,'2026-12-16',ctx)).toBe(true);   // quarta na 5x2
+      expect(folgaPreferida(g,'2026-12-23',ctx)).toBe(false);  // dia de pico
+      const r=gerarComRegras(ctx).alocacoes.filter(a=>a.funcionario_id==='g');
+      expect(r.find(a=>a.data==='2026-12-16')?.status).toBe('FOLGA');
+      expect(r.find(a=>a.data==='2026-12-20')?.status).toBe('FOLGA');
+      expect(r.find(a=>a.data==='2026-12-23')?.status).toBe('TRABALHO');
     });
   });
 });

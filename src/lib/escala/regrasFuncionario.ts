@@ -1,8 +1,24 @@
 // Exceções de planejamento do cliente, sem modificar o motor fornecido.
-import { gerarEscala, validarEscala, diasDoMes, numParaData, dataParaNum, diaSemana, hhmmParaMin, type ContextoEscala, type Alocacao, type ResultadoValidacao, type Violacao } from './escala-motor';
+import { gerarEscala, validarEscala, marcoEfetivo, diasDoMes, numParaData, dataParaNum, diaSemana, hhmmParaMin, type ContextoEscala, type Alocacao, type ResultadoValidacao, type Violacao, type Turno, type Funcionario } from './escala-motor';
 export type Funcionamento = Record<string, { abre?: string | null; fecha?: string | null; fechado?: boolean }>;
 export type ContextoRegras = ContextoEscala & { funcionamento?: Funcionamento };
 export const administrativo = (dep: string) => dep.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase() === 'ADMINISTRATIVO';
+/**
+ * Folga preferida escolhida no cadastro: vira folga fixa do dia, até o número de folgas
+ * semanais do marco vigente (a primeira escolhida vale na 6x1) e nunca em dia de pico.
+ */
+export function folgaPreferida(f: Funcionario & { folgas_preferidas?: number[] | null }, data: string, ctx: ContextoRegras): boolean {
+  const prefs = f.folgas_preferidas || [];
+  if (!prefs.length || (ctx.datas || []).some(d => d.data === data && d.tipo === 'pico')) return false;
+  return prefs.slice(0, marcoEfetivo(data, ctx.marcos?.length ? ctx.marcos : undefined).folgas_semanais).includes(diaSemana(dataParaNum(data)));
+}
+/** Turno cadastrado para começar antes de a loja abrir em qualquer dia (ex.: padaria às 06:00): a entrada antecipada é mantida. */
+export function entradaAntecipada(t: Pick<Turno, 'inicio'> | undefined, ctx: ContextoRegras): number | null {
+  if (!t) return null;
+  const aberturas = Object.values(ctx.funcionamento || {}).filter(d => !d.fechado && d.abre).map(d => hhmmParaMin(d.abre!));
+  const ini = hhmmParaMin(t.inicio.slice(0,5));
+  return aberturas.length && ini < Math.min(...aberturas) ? ini : null;
+}
 const hora = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 function contextoAprendiz(ctx: ContextoRegras): ContextoEscala {
   return { ...ctx, funcionarios: ctx.funcionarios.filter(f => f.aprendiz).map(f => ({ ...f, carga_semanal_contratual: Math.min(f.carga_semanal_contratual || 30, 30) })), cobertura: [], config: { ...ctx.config, regime: '5x2' }, marcos: [{ vigencia_inicio: '1900-01-01', horas_semanais: 30, folgas_semanais: 1, rotulo: 'Aprendiz · 6x1 · 30h' }] };
@@ -12,7 +28,7 @@ function comFolgasFixas(ctx: ContextoRegras, aprendiz: boolean): ContextoEscala 
   const alocacoes = [...(base.alocacoes || [])];
   for (const f of base.funcionarios) for (const n of diasDoMes(ctx.ano, ctx.mes)) {
     const dow = diaSemana(n), data = numParaData(n);
-    if (!(aprendiz ? dow === 0 : administrativo(f.departamento) && (dow === 0 || dow === 6))) continue;
+    if (!(aprendiz ? dow === 0 : (administrativo(f.departamento) && (dow === 0 || dow === 6)) || folgaPreferida(f, data, ctx))) continue;
     if (f.ativo === false || (f.admissao && f.admissao > data) || (f.desligamento && f.desligamento < data)) continue;
     const i = alocacoes.findIndex(a => a.funcionario_id === f.id && a.data === data);
     const old = alocacoes[i];
@@ -39,8 +55,9 @@ export function ajustarHorario(a: Alocacao, ctx: ContextoRegras): Alocacao {
   // Turno que não cabe no dia (domingo curto) é deslocado para dentro do funcionamento,
   // em vez de só cortado: senão o setor abre vazio e alguém trabalha 2 horas.
   const duracao = saida - entrada;
-  if (d?.abre && entrada < hhmmParaMin(d.abre)) { entrada = hhmmParaMin(d.abre); saida = entrada + duracao; }
-  if (d?.fecha && saida > hhmmParaMin(d.fecha)) { saida = hhmmParaMin(d.fecha); if (d.abre) entrada = Math.max(hhmmParaMin(d.abre), saida - duracao); }
+  const cedo = entradaAntecipada(t, ctx), antecipado = cedo != null && entrada >= cedo;
+  if (d?.abre && entrada < hhmmParaMin(d.abre) && !antecipado) { entrada = hhmmParaMin(d.abre); saida = entrada + duracao; }
+  if (d?.fecha && saida > hhmmParaMin(d.fecha)) { saida = hhmmParaMin(d.fecha); if (d.abre) entrada = Math.max(antecipado ? Math.min(entrada, hhmmParaMin(d.abre)) : hhmmParaMin(d.abre), saida - duracao); }
   if (f?.aprendiz) {
     intervalo = Math.max(15, a.origem === 'manual' ? intervalo : (t?.intervalo_min ?? intervalo));
     const jornada = 300 + intervalo;
@@ -120,7 +137,7 @@ export function cobrirFuncionamento(alocacoes: Alocacao[], ctx: ContextoRegras):
       }
       if (!dia().some(x => x.h.saida >= j.fecha)) {
         const abrem = dia().filter(x => x.h.entrada <= j.abre);
-        for (const x of dia().filter(x => livre(x.a) && !(abrem.length === 1 && abrem[0].a === x.a)).sort((p, q) => q.h.saida - p.h.saida)) {
+        for (const x of dia().filter(x => livre(x.a) && x.h.entrada >= j.abre && !(abrem.length === 1 && abrem[0].a === x.a)).sort((p, q) => q.h.saida - p.h.saida)) {
           const amanha = vizinho(x.a.funcionario_id, n + 1);
           if (amanha && 1440 - j.fecha + amanha.entrada < INTERJORNADA) continue;
           mover(x.a, departamento, Math.max(j.abre, j.fecha - (x.h.saida - x.h.entrada)), j.fecha, 'fim'); break;
@@ -174,7 +191,8 @@ export function validarComRegras(ctx: ContextoRegras): ResultadoValidacao {
     const liquido = saida - entrada - (a.intervalo_min ?? t?.intervalo_min ?? 0);
     if (f.aprendiz && liquido !== 300) erro('aprendiz_cinco_horas', 'aprendiz deve trabalhar 5 horas por dia.');
     const d = ctx.funcionamento?.[String(dow)];
-    if (d && (d.fechado || (d.abre && entrada < hhmmParaMin(d.abre)) || (d.fecha && saida > hhmmParaMin(d.fecha)))) erro('funcionamento', 'horário fora do funcionamento da loja.');
+    const cedo = entradaAntecipada(t, ctx);
+    if (d && (d.fechado || (d.abre && entrada < hhmmParaMin(d.abre) && !(cedo != null && entrada >= cedo)) || (d.fecha && saida > hhmmParaMin(d.fecha)))) erro('funcionamento', 'horário fora do funcionamento da loja.');
   }
   for (const f of furosDeFuncionamento(ctx.alocacoes || [], ctx)) {
     const [, m, d] = f.data.split('-');

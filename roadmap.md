@@ -186,3 +186,8 @@
 - [x] Respeitar intervalo configurado dos aprendizes; 120 jornadas automáticas não travadas do rascunho de dezembro do Nascimento Embu corrigidas para 07:00–13:00 com 60 minutos.
 - [x] Filtro Abertura / Intermediário / Fechamento e turnos específicos, combinado com Departamento.
 - [x] 77 testes aprovados; almoço real 09:30–10:30, saída 13:00 e 5h líquidas conferidos. Três filtros, combinação com Departamento e persistência do turno após recarregar conferidos no navegador.
+
+# Escala — 2 turnos no Nascimento Embu
+- [x] Fabiana (Padaria) mantida às 06:00–15:24, antes da abertura; rascunho de dezembro regravado com 0 erros.
+- [x] Opção "Folgas preferidas" no cadastro do funcionário (um ou mais dias), aplicada na geração; setores de uma pessoa do Embu com domingo e sábado.
+- [ ] Conferir pela tela: salvar folgas preferidas de um funcionário e clicar em "Gerar escala" (a escala de dezembro foi gravada direto com as mesmas regras).
