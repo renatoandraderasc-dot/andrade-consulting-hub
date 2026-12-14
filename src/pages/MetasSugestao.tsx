@@ -117,7 +117,7 @@ const MetasSugestao = () => {
       const cresc = (c?.base ?? 0) > 0 ? meta / (c!.base) - 1 : 0;
       if (novasMargens[dep] === undefined) novasMargens[dep] = c?.margemEspelhoPct ?? 0;
       novosVolumes[dep] = Math.max(0, (c?.volumeEspelho ?? 0) * (1 + cresc));
-      if (novosMix[dep] === undefined) novosMix[dep] = Math.round(c?.mixEspelho ?? 0);
+      if (!novosMix[dep]) novosMix[dep] = Math.round(c?.mixEspelho ?? 0);
     }
     setMetas(novas);
     setMargens(novasMargens);
@@ -447,13 +447,19 @@ const MetasSugestao = () => {
                         <td className="p-1 text-right">{fmtBRL(h.ytdAnterior)}</td>
                         <td className="p-1 text-right">{fmtBRL(c?.espelho?.vendas ?? 0)}</td>
                         <td className="p-1 text-right">{fmtPct(c?.margemEspelhoPct ?? 0)}</td>
-                        <td className="p-1 text-right">{fmtNum(c?.volumeEspelho ?? 0)}</td>
-                        <td className="p-1 text-right">{fmtNum(c?.mixEspelho ?? 0)}</td>
+                        <td className="p-1 text-right">{fmtNum(c?.volumeEspelho ?? 0)}{c?.volumeOrigem === "recente" && "*"}</td>
+                        <td className="p-1 text-right">{fmtNum(c?.mixEspelho ?? 0)}{c?.mixOrigem === "recente" && "*"}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+              {[...deps.map((d) => analise[d]?.cres), ...analiseCategoria.map((c) => c.cres)]
+                .some((c) => c?.volumeOrigem === "recente" || c?.mixOrigem === "recente") && (
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  * Sem leitura em {MESES[mes]}/{ano - 1}: valor calculado pelos últimos meses fechados.
+                </p>
+              )}
             </div>
 
             <div className={`${card} overflow-x-auto`}>
@@ -473,8 +479,8 @@ const MetasSugestao = () => {
                       <td className="p-1 text-right">{fmtBRL(h.ytdAnterior)}</td>
                       <td className="p-1 text-right">{fmtBRL(cres.espelho?.vendas ?? 0)}</td>
                       <td className="p-1 text-right">{fmtPct(cres.margemEspelhoPct)}</td>
-                      <td className="p-1 text-right">{fmtNum(cres.volumeEspelho)}</td>
-                      <td className="p-1 text-right">{fmtNum(cres.mixEspelho)}</td>
+                      <td className="p-1 text-right">{fmtNum(cres.volumeEspelho)}{cres.volumeOrigem === "recente" && "*"}</td>
+                      <td className="p-1 text-right">{fmtNum(cres.mixEspelho)}{cres.mixOrigem === "recente" && "*"}</td>
                     </tr>
                   ))}
                 </tbody>

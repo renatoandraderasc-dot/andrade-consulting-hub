@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { chamarRelatorio, avisoRelatorio, pick, num, lucroDaLinha } from "@/lib/vrReport";
 import {
-  DiaVenda, MesSerie, serieMensal, ontemSP, ym,
+  DiaVenda, MesSerie, serieMensal, ontemSP, ym, dataDoMix, mesesParaMix,
 } from "@/lib/metasSugestao";
 import { mercadologicoNivel1 } from "@/lib/mercadologico";
 
@@ -48,7 +48,7 @@ export interface SugestaoMetasData {
   rangeB: { inicio: string; fim: string };
 }
 
-async function carregar(storeId: string, anoAlvo: number): Promise<SugestaoMetasData> {
+export async function carregarSugestaoMetas(storeId: string, alvo: { ano: number; mes: number }): Promise<SugestaoMetasData> {
   const ontem = ontemSP();
   const anoCorrente = Number(ontem.slice(0, 4));
   const anoAnterior = anoCorrente - 1;
@@ -85,6 +85,34 @@ async function carregar(storeId: string, anoAlvo: number): Promise<SugestaoMetas
   };
   const add = (dep: string, d: DiaVenda) => somar(acc, dep, d);
 
+  // Mix (positivacao) — relatorio opcional. Ha lojas que devolvem uma linha por
+  // dia e lojas que devolvem so o consolidado do periodo, sem data.
+  const linhasMix: { linha: any; date: string }[] = [];
+  const mesesConsolidados = new Set<string>();
+  let consolidadoLongo = false;
+  const coletarMix = (r: { dados?: any[] } | null, periodo: { inicio: string; fim: string }) => {
+    for (const linha of r?.dados ?? []) {
+      const comData = String(pick(linha, "data", "dia") ?? "").slice(0, 10);
+      const date = dataDoMix(comData, periodo);
+      if (!date) { consolidadoLongo = true; continue; }
+      if (date !== comData) mesesConsolidados.add(date.slice(0, 7));
+      linhasMix.push({ linha, date });
+    }
+  };
+  coletarMix(mA, rangeA);
+  coletarMix(mB, rangeB);
+  if (consolidadoLongo) {
+    // Consolidado do ano nao e o mix de nenhum mes: consulta so os meses que a
+    // sugestao usa, um por vez (pontes lentas nao aguentam consultas paralelas).
+    for (const periodo of mesesParaMix(alvo, ontem.slice(0, 7))) {
+      if (mesesConsolidados.has(periodo.inicio.slice(0, 7))) continue;
+      const r = await chamarRelatorio(storeId, "mix_positivacao_periodo", periodo).catch(() => null);
+      coletarMix(r, periodo);
+    }
+  }
+  // Sem positivacao, vale o mix das proprias linhas de venda (mesma regra do PIC).
+  const temPositivacao = linhasMix.some(({ linha }) => num(pick(linha, "mix", "produtos", "itens")) > 0);
+
   for (const linha of [...rA.dados, ...rB.dados]) {
     const date = String(pick(linha, "data", "dia") ?? "").slice(0, 10);
     if (!date) continue;
@@ -94,7 +122,7 @@ async function carregar(storeId: string, anoAlvo: number): Promise<SugestaoMetas
       vendas,
       lucro: lucroDaLinha(linha, vendas),
       volume: num(pick(linha, "volume", "qtde", "quantidade")),
-      mix: 0,
+      mix: temPositivacao ? 0 : num(pick(linha, "mix")),
     };
     const secao = mercadologicoNivel1(linha);
     const categoria = secao || OUTROS;
@@ -104,10 +132,7 @@ async function carregar(storeId: string, anoAlvo: number): Promise<SugestaoMetas
     somar(accCat, categoria.toUpperCase(), item);
   }
 
-  // Mix (positivacao) — relatorio opcional; quando ausente o mix fica zerado.
-  for (const linha of [...(mA?.dados ?? []), ...(mB?.dados ?? [])]) {
-    const date = String(pick(linha, "data", "dia") ?? "").slice(0, 10);
-    if (!date) continue;
+  for (const { linha, date } of linhasMix) {
     const item: DiaVenda = {
       date, vendas: 0, lucro: 0, volume: 0,
       mix: num(pick(linha, "mix", "produtos", "itens")),
@@ -161,7 +186,7 @@ async function carregar(storeId: string, anoAlvo: number): Promise<SugestaoMetas
 export function useSugestaoMetas(storeId: string, mesAlvo: { ano: number; mes: number }) {
   return useQuery({
     queryKey: ["sugestao-metas", storeId, ym(mesAlvo.ano, mesAlvo.mes)],
-    queryFn: () => carregar(storeId, mesAlvo.ano),
+    queryFn: () => carregarSugestaoMetas(storeId, { ano: mesAlvo.ano, mes: mesAlvo.mes }),
     enabled: !!storeId,
     staleTime: 5 * 60_000,
     retry: false,

@@ -28,9 +28,16 @@ export interface Crescimentos {
   temEspelho: boolean;
   base: number;          // base sazonal usada nos cenarios
   margemEspelhoPct: number;
+  /** Volume do mes espelho ou, sem essa leitura, estimado pelos ultimos meses fechados. */
   volumeEspelho: number;
+  /** Mix do mes espelho ou, sem essa leitura, a media dos ultimos meses fechados. */
   mixEspelho: number;
+  volumeOrigem: OrigemBase;
+  mixOrigem: OrigemBase;
 }
+
+/** De onde veio a base de volume/mix: mes espelho, meses recentes ou nenhuma leitura. */
+export type OrigemBase = "espelho" | "recente" | "sem_dados";
 
 export interface Cenarios {
   conservador: number;
@@ -153,6 +160,7 @@ export function calcularCrescimentos(
   alvo: { ano: number; mes: number },
   ytdAtual: number,
   ytdAnterior: number,
+  mesCorrente: string = hojeSP().slice(0, 7),
 ): Crescimentos {
   const serie = serieMensal(dias);
   const gAno = ytdAnterior > 0 ? ytdAtual / ytdAnterior - 1 : 0;
@@ -183,6 +191,31 @@ export function calcularCrescimentos(
       : 0;
   }
 
+  // Volume e mix: mes espelho; sem essa leitura, ultimos meses fechados.
+  const fechados = mesesFechadosRecentes(serie, alvo, mesCorrente);
+
+  let volumeEspelho = espelho?.volume ?? 0;
+  let volumeOrigem: OrigemBase = volumeEspelho > 0 ? "espelho" : "sem_dados";
+  if (volumeEspelho <= 0) {
+    // quantidade por real vendido nos meses recentes, aplicada sobre a base de vendas
+    const comVolume = fechados.filter((m) => m.volume > 0 && m.vendas > 0).slice(-3);
+    const vendasRec = comVolume.reduce((a, m) => a + m.vendas, 0);
+    if (vendasRec > 0 && base > 0) {
+      volumeEspelho = (comVolume.reduce((a, m) => a + m.volume, 0) / vendasRec) * base;
+      volumeOrigem = "recente";
+    }
+  }
+
+  let mixEspelho = espelho?.mix ?? 0;
+  let mixOrigem: OrigemBase = mixEspelho > 0 ? "espelho" : "sem_dados";
+  if (mixEspelho <= 0) {
+    const comMix = fechados.filter((m) => m.mix > 0).slice(-3);
+    if (comMix.length) {
+      mixEspelho = comMix.reduce((a, m) => a + m.mix, 0) / comMix.length;
+      mixOrigem = "recente";
+    }
+  }
+
   return {
     gAno,
     gRecente,
@@ -190,9 +223,61 @@ export function calcularCrescimentos(
     temEspelho,
     base,
     margemEspelhoPct: espelho && espelho.vendas > 0 ? (espelho.lucro / espelho.vendas) * 100 : 0,
-    volumeEspelho: espelho?.volume ?? 0,
-    mixEspelho: espelho?.mix ?? 0,
+    volumeEspelho,
+    mixEspelho,
+    volumeOrigem,
+    mixOrigem,
   };
+}
+
+const JANELA_RECENTE = 6;
+
+/** Primeiro mes ainda nao fechado para o alvo: o proprio alvo ou o mes corrente. */
+const limiteFechado = (alvo: { ano: number; mes: number }, mesCorrente: string) => {
+  const a = ym(alvo.ano, alvo.mes);
+  return a < mesCorrente ? a : mesCorrente;
+};
+
+const somarMeses = (chave: string, n: number) => {
+  const d = new Date(Date.UTC(Number(chave.slice(0, 4)), Number(chave.slice(5, 7)) - 1 + n, 1));
+  return ym(d.getUTCFullYear(), d.getUTCMonth() + 1);
+};
+
+/** Meses fechados antes do alvo, dentro da janela recente, do mais antigo ao mais novo. */
+function mesesFechadosRecentes(
+  serie: MesSerie[], alvo: { ano: number; mes: number }, mesCorrente: string,
+): MesSerie[] {
+  const limite = limiteFechado(alvo, mesCorrente);
+  const desde = somarMeses(limite, -JANELA_RECENTE);
+  return serie.filter((s) => s.ym < limite && s.ym >= desde);
+}
+
+// ------------------------------------------------------------
+// Mix (positivacao)
+// ------------------------------------------------------------
+
+/**
+ * Data a que uma linha de mix pertence. Algumas lojas devolvem o mix ja
+ * consolidado do periodo, sem dia: essa linha so vale quando o periodo
+ * consultado e um unico mes (fica no primeiro dia dele). Consolidado de
+ * varios meses devolve null, pois nao e o mix de nenhum mes.
+ */
+export function dataDoMix(dataLinha: unknown, periodo: { inicio: string; fim: string }): string | null {
+  const d = String(dataLinha ?? "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  return periodo.inicio.slice(0, 7) === periodo.fim.slice(0, 7) ? periodo.inicio.slice(0, 10) : null;
+}
+
+/** Meses a consultar um a um quando a loja so devolve mix consolidado: espelho + 3 ultimos fechados. */
+export function mesesParaMix(
+  alvo: { ano: number; mes: number }, mesCorrente: string = hojeSP().slice(0, 7),
+): { inicio: string; fim: string }[] {
+  const limite = limiteFechado(alvo, mesCorrente);
+  const chaves = [ym(alvo.ano - 1, alvo.mes), somarMeses(limite, -3), somarMeses(limite, -2), somarMeses(limite, -1)];
+  return [...new Set(chaves)].filter((c) => c < mesCorrente).map((c) => {
+    const ultimo = diasNoMes(Number(c.slice(0, 4)), Number(c.slice(5, 7)));
+    return { inicio: `${c}-01`, fim: `${c}-${String(ultimo).padStart(2, "0")}` };
+  });
 }
 
 /** Arredonda sempre para baixo em multiplos de R$ 1.000. */
