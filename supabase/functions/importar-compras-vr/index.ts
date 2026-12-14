@@ -7,7 +7,7 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
-import { CONSULTA_TRANSFERENCIAS, descontarComprasPorDepartamento, lerSaidas } from "../_shared/transferencias.ts";
+import { CONSULTA_TRANSFERENCIAS, descontarComprasPorDepartamento, lerSaidas, temCampoCompra } from "../_shared/transferencias.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -105,7 +105,9 @@ Deno.serve(async (req) => {
         cfg,
         timeoutMs: 110000,
       });
-      if (produto.ok && Array.isArray(produto.dados) && produto.dados.length) {
+      // Algumas pontes respondem a este nome com um relatório só de vendas (sem
+      // coluna de compra); aceitar isso gravaria compra zero no histórico.
+      if (produto.ok && Array.isArray(produto.dados) && produto.dados.length && temCampoCompra(produto.dados)) {
         return produto.dados as Record<string, string>[];
       }
 

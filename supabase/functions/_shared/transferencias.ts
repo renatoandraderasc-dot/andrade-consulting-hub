@@ -23,6 +23,12 @@ const semZeros = (v: unknown) => { const s = String(v ?? "").trim(); return s.re
 const CAMPOS_COMPRA = ["total_compra", "compra", "compras"];
 const CAMPOS_CODIGO = ["codigo", "cod", "cod_produto", "id_produto", "codigo_reduzido"];
 
+/** true quando alguma linha traz coluna de compra; relatório só de vendas não serve de fonte de compras. */
+export function temCampoCompra(linhas: unknown[]): boolean {
+  return linhas.some(l => !!l && typeof l === "object" &&
+    Object.entries(l as LinhaTransf).some(([k, v]) => CAMPOS_COMPRA.includes(k.toLowerCase()) && v !== null && v !== undefined));
+}
+
 export interface SaidaTransferencia {
   codigo: string; departamento: string; qtd: number; valor: number; data: string;
   descricao: string; ean: string; grupo: string; destino: string;

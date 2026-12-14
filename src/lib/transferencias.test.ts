@@ -41,3 +41,14 @@ describe("transferências de saída entre lojas", () => {
     expect(l).toMatchObject({ tipo_entrada: "TRANSFERÊNCIA DE SAÍDA", fornecedor: "Transferência para Popular 2", qtd_compra: -100, valor_compra: -400, custo_unit: 4, data_entrada: "2026-11-10" });
   });
 });
+
+describe("fonte de compras do histórico", () => {
+  it("recusa relatório só de vendas e aceita o que traz coluna de compra", async () => {
+    const { temCampoCompra } = await import("../../supabase/functions/_shared/transferencias");
+    expect(temCampoCompra([{ departamento: "ACOUGUE", vendas: 100, custo: 70, volume: 5 }])).toBe(false);
+    expect(temCampoCompra([{ departamento: "ACOUGUE", total_venda: 100, total_compra: 0 }])).toBe(true);
+    expect(temCampoCompra([{ departamento: "ACOUGUE", Compra: "12,50" }])).toBe(true);
+    expect(temCampoCompra([{ departamento: "ACOUGUE", total_compra: null }])).toBe(false);
+    expect(temCampoCompra([])).toBe(false);
+  });
+});
