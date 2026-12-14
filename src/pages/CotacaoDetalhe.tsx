@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Copy, Link2, Lock, LockOpen, MessageCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
+import ParametrosCompraForm from "@/components/cotacao/ParametrosCompraForm";
+import { ConfiguracaoTela } from "@/components/ConfiguracaoTela";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -95,6 +97,7 @@ export default function CotacaoDetalhe() {
   return (
     <ClientLayout storeName={loja || undefined}>
       <div className="w-full mx-auto space-y-4 p-3 sm:p-4 md:p-6">
+        {cotacao && <ConfiguracaoTela titulo="Parametrização de compra da loja"><ParametrosCompraForm storeId={cotacao.store_id} userId={user?.id} prefixo="cfg" /></ConfiguracaoTela>}
         <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate("/cotacoes")}><ArrowLeft className="w-4 h-4 mr-2" />Cotações</Button>
 
         {dados.isPending ? <Card className="p-6 text-sm text-muted-foreground">Carregando cotação…</Card>

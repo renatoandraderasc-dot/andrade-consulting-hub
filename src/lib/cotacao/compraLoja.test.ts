@@ -84,3 +84,36 @@ describe("tendência de venda", () => {
     expect(tendenciaVendas(dias).size).toBe(0);
   });
 });
+
+import { montarLinhasCompra, resumirCompras } from "./compraLoja";
+
+describe("consulta na hora da cotação da loja", () => {
+  const compras = [
+    { codigo: "0010", descricao: "ARROZ 5KG", ean: "789", departamento: "MERCEARIA", data_entrada: "2026-12-01T03:00:00.000Z", qtd_compra: 100, valor_compra: 2000, custo_unit: 20, fornecedor: "A", qtd_por_embalagem: 10, estoque_atual: 80 },
+    { codigo: "10", data_entrada: "2026-12-08", qtd_compra: 30, valor_compra: 630, custo_unit: 21, fornecedor: "B" },
+    { codigo: "10", data_entrada: "2026-12-08", qtd_compra: 20, valor_compra: 420, custo_unit: 21, fornecedor: "B" },
+  ];
+  it("a última compra é a entrada mais recente do período, somando as notas do mesmo dia", () => {
+    const c = resumirCompras(compras).get("10")!;
+    expect(c).toMatchObject({ qtdCompra: 150, valorCompra: 3050, ultimaCompra: "2026-12-08", ultimaCompraQtd: 50, ultimoCusto: 21, fornecedor: "B", caixa: 10, descricao: "ARROZ 5KG" });
+  });
+  it("saídas por transferência saem das compras do período, sem ficar negativas", () => {
+    expect(resumirCompras(compras, [{ codigo: "10", qtd: 50 }]).get("10")!.qtdCompra).toBe(100);
+    expect(resumirCompras(compras, [{ codigo: "10", qtd: 999 }]).get("10")!.qtdCompra).toBe(0);
+  });
+  it("junta produtos com compra e com venda; venda por dia divide pelos dias lidos", () => {
+    const dias = new Map<string, unknown[]>([
+      ["2026-12-08", [{ codigo: "10", quantidade: 6, valor: 150 }, { codigo: "77", descricao: "SABAO", quantidade: 4, valor: 20, departamento: "LIMPEZA" }]],
+      ["2026-12-09", [{ codigo: "10", quantidade: 4, valor: 100 }]],
+    ]);
+    const linhas = montarLinhasCompra(resumirCompras(compras), dias, new Map([["10", 70]]), new Map([["10", 140]]));
+    const arroz = linhas.find((l) => l.codigo === "10")!;
+    expect(arroz).toMatchObject({ qtdVenda: 10, valorVenda: 250, vendaDia: 5, estoqueSistema: 70, estoqueDinamico: 140 });
+    const sabao = linhas.find((l) => l.codigo === "77")!;
+    expect(sabao).toMatchObject({ descricao: "SABAO", departamento: "LIMPEZA", vendaDia: 2, qtdCompra: 0, ultimaCompra: "", estoqueSistema: null, estoqueDinamico: null });
+  });
+  it("sem a consulta de estoque, usa o estoque informado nas entradas", () => {
+    const l = montarLinhasCompra(resumirCompras(compras), new Map(), null, new Map())[0];
+    expect(l.estoqueSistema).toBe(80);
+  });
+});

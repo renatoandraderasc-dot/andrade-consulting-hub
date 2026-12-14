@@ -1,52 +1,82 @@
-// Leituras da loja para a Cotação da loja. Vendas vêm dos dias já salvos no Hub;
-// o estoque dinâmico usa a mesma base da Gestão de Produtos (carregarBaseEstoque).
-import { chamarRelatorio } from "@/lib/vrReport";
-import { lerDiasSalvos, ontemIso } from "@/lib/hubDiario";
-import { carregarBaseEstoque } from "@/lib/estoqueBase";
-import { chaveCodigo, lerParametros, type ParametrosCompra } from "@/lib/cotacao/sugestao";
-import { lerEmbalagem, tendenciaVendas, vendaPorDia } from "@/lib/cotacao/compraLoja";
+// Leituras da loja para a Cotação da loja. Tudo é consultado na hora no sistema da
+// loja (forcar): nenhuma leitura guardada no Hub entra na tela.
+import { chamarRelatorio, avisoRelatorio } from "@/lib/vrReport";
+import { ontemIso, diasEntre } from "@/lib/hubDiario";
+import { lerTransferencias } from "@/lib/transferencias";
+import { mapearEstoque } from "@/lib/estoqueAtual";
+import { estoquePorEntrada } from "@/lib/estoqueVendas";
+import { montarLinhasCompra, resumirCompras, type LinhaCompra } from "@/lib/cotacao/compraLoja";
 
-export interface DadosLoja {
-  /** Venda média por dia (28 dias até ontem), por código sem zeros à esquerda. */
-  vendaDia: Map<string, number>;
-  tendencia: Map<string, number>;
-  /** Quantos dos 28 dias estavam salvos; a média usa só esses. */
+export const MAX_DIAS_CONSULTA = 120;
+
+export interface ConsultaLoja {
+  linhas: LinhaCompra[];
+  inicio: string; fim: string;
+  /** Dias do período usados na venda por dia (até ontem). */
   diasVenda: number;
-  /** Estoque dinâmico só dos produtos em que ele foi calculado (compra − vendas). */
-  dinamico: Map<string, number>;
+  consultadoEm: string;
+  avisos: string[];
 }
 
-export async function carregarDadosLoja(storeId: string): Promise<DadosLoja> {
+const dataBR = (iso: string) => iso.split("-").reverse().join("/");
+
+/**
+ * Consulta compras, vendas e estoque no sistema da loja, um dia por vez (pontes lentas
+ * caem com consultas longas ou paralelas). Qualquer dia que falhe interrompe a consulta:
+ * um resultado parcial pareceria completo.
+ */
+export async function consultarLojaAoVivo(
+  storeId: string, inicio: string, fim: string, passo: (pct: number, status: string) => void = () => {},
+): Promise<ConsultaLoja> {
   const d1 = ontemIso();
-  const dias: string[] = [];
-  for (let i = 27; i >= 0; i--) { const d = new Date(`${d1}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - i); dias.push(d.toISOString().slice(0, 10)); }
-  const lidos = await lerDiasSalvos(storeId, "ranking_produtos", dias);
-  const { porCodigo, dias: diasVenda } = vendaPorDia(lidos);
-  const base = await carregarBaseEstoque(storeId).catch(() => null);
-  const dinamico = new Map<string, number>();
-  for (const cod of base?.calculados ?? []) { const v = base?.estoque.get(`c:${cod}`); if (v !== undefined) dinamico.set(cod, v); }
-  return { vendaDia: porCodigo, tendencia: tendenciaVendas(lidos), diasVenda, dinamico };
-}
+  if (inicio > d1) throw new Error("Escolha um intervalo que comece até ontem: a venda por dia usa dias fechados.");
+  const diasCompra = inicio === fim ? [inicio] : diasEntre(inicio, fim);
+  // As vendas vão até ontem mesmo que o intervalo termine antes: o estoque dinâmico precisa delas.
+  const diasTodos = inicio === d1 ? [d1] : diasEntre(inicio, d1);
+  if (diasTodos.length > MAX_DIAS_CONSULTA) throw new Error(`Escolha um intervalo que comece há no máximo ${MAX_DIAS_CONSULTA} dias; a consulta é feita na loja, um dia por vez.`);
+  const total = diasCompra.length + diasTodos.length + 2;
+  let feitos = 0;
+  const avanca = (status: string) => passo(Math.min(97, Math.round((feitos++ / total) * 100)), status);
+  const falha = (r: { indisponivel: boolean; offline: boolean; erro: string | null; aviso?: string }, oque: string) => {
+    const m = avisoRelatorio(r) || r.aviso;
+    if (m) throw new Error(`${oque}: ${m}`);
+  };
 
-export interface ParametrosLidos { parametros: Map<string, ParametrosCompra>; embalagem: Map<string, number>; aviso: string }
-
-/** Parâmetros de compra do ERP (última compra, vendas, estoque), 150 produtos por consulta, uma por vez. */
-export async function buscarParametrosCompra(storeId: string, codigos: string[], onProgresso?: (feitos: number, total: number) => void): Promise<ParametrosLidos> {
-  const parametros = new Map<string, ParametrosCompra>();
-  const embalagem = new Map<string, number>();
-  const lista = [...new Set(codigos.map(chaveCodigo).filter(Boolean))];
-  for (let i = 0; i < lista.length; i += 150) {
-    onProgresso?.(i, lista.length);
-    const r = await chamarRelatorio(storeId, "compra_parametros", { produtos: lista.slice(i, i + 150).join(",") }, { forcar: true });
-    if (r.indisponivel) return { parametros, embalagem, aviso: "A ponte desta loja ainda não tem a consulta de parâmetros de compra; última compra e venda por semana ficam vazias." };
-    if (r.offline || r.erro) return { parametros, embalagem, aviso: `Não foi possível buscar a última compra no sistema da loja${r.erro ? `: ${r.erro}` : " (loja sem conexão)"}.` };
-    for (const l of r.dados as Record<string, unknown>[]) {
-      const p = lerParametros(l);
-      if (!p.codigo) continue;
-      parametros.set(p.codigo, p);
-      const emb = lerEmbalagem(l);
-      if (emb) embalagem.set(p.codigo, emb);
-    }
+  const compras: unknown[] = [];
+  for (const dia of diasCompra) {
+    avanca(`Entradas de notas (compras) de ${dataBR(dia)}…`);
+    const r = await chamarRelatorio(storeId, "analise_compras", { inicio: dia, fim: dia }, { forcar: true });
+    falha(r, `Compras de ${dataBR(dia)}`);
+    compras.push(...r.dados);
   }
-  return { parametros, embalagem, aviso: "" };
+
+  avanca("Transferências de saída entre lojas…");
+  const transf = await lerTransferencias(storeId, inicio, fim, { forcar: true });
+
+  const vendas = new Map<string, unknown[]>();
+  for (const dia of diasTodos) {
+    avanca(`Vendas por produto de ${dataBR(dia)}…`);
+    const r = await chamarRelatorio(storeId, "ranking_produtos", { inicio: dia, fim: dia, limite: 200000 }, { forcar: true });
+    falha(r, `Vendas de ${dataBR(dia)}`);
+    vendas.set(dia, r.dados);
+  }
+
+  avanca("Estoque atual no sistema da loja…");
+  const avisos: string[] = [];
+  const est = await chamarRelatorio(storeId, "estoque_atual", {}, { forcar: true }).catch(() => null);
+  const estoque = est && !avisoRelatorio(est) && !est.aviso ? mapearEstoque(est.dados) : null;
+  if (!estoque?.size) avisos.push("O sistema da loja não respondeu à consulta de estoque atual; o estoque do sistema aparece só nos produtos com compra no período.");
+  if (!transf.disponivel) avisos.push("Transferências entre lojas ainda não descontadas: o sistema desta loja não tem a consulta de saídas.");
+
+  passo(98, "Calculando estoque dinâmico e sugestões…");
+  const resumo = resumirCompras(compras, transf.saidas.map((t) => ({ codigo: t.codigo, qtd: t.qtd, valor: t.valor })));
+  const dinamico = await estoquePorEntrada(
+    [...resumo.values()].map((c) => ({ codigo: c.codigo, data: c.ultimaCompra, qtd: c.qtdCompra })), d1,
+    async (dias) => new Map(dias.filter((d) => vendas.has(d)).map((d) => [d, vendas.get(d) as Record<string, unknown>[]])),
+  );
+  const noPeriodo = new Map([...vendas].filter(([d]) => d <= fim));
+  return {
+    linhas: montarLinhasCompra(resumo, noPeriodo, estoque?.size ? estoque : null, dinamico),
+    inicio, fim, diasVenda: noPeriodo.size, consultadoEm: new Date().toISOString(), avisos,
+  };
 }

@@ -191,3 +191,9 @@
 - [x] Fabiana (Padaria) mantida às 06:00–15:24, antes da abertura; rascunho de dezembro regravado com 0 erros.
 - [x] Opção "Folgas preferidas" no cadastro do funcionário (um ou mais dias), aplicada na geração; setores de uma pessoa do Embu com domingo e sábado.
 - [ ] Conferir pela tela: salvar folgas preferidas de um funcionário e clicar em "Gerar escala" (a escala de dezembro foi gravada direto com as mesmas regras).
+
+# Cotação da loja — consulta na hora e novo layout
+- [x] Consulta só na loja, na hora (sem leituras salvas), com compras vindas das entradas de notas.
+- [x] Layout do Estoque Dinâmico, seleção de produtos (página / todos) e aba Parametrização.
+- [x] Ícone de configuração em todas as telas, abrindo um popup; a Cotação já coloca nele a parametrização de compra.
+- [ ] Definir com o Renato quais configurações cada uma das outras telas deve ter no popup (hoje abrem vazias).

@@ -16,6 +16,8 @@ import { dataBR, dataHoraBR, hojeSaoPaulo } from "@/lib/cotacao/util";
 import FornecedoresTab from "@/components/cotacao/FornecedoresTab";
 import NovaCotacaoDialog from "@/components/cotacao/NovaCotacaoDialog";
 import CotacaoLojaTab from "@/components/cotacao/CotacaoLojaTab";
+import ParametrosCompraForm from "@/components/cotacao/ParametrosCompraForm";
+import { ConfiguracaoTela } from "@/components/ConfiguracaoTela";
 import type { ItemNovo } from "@/lib/cotacao/tipos";
 
 type CotacaoLista = Cotacao & { cotacao_itens: { count: number }[]; cotacao_convites: { id: string; respondido_em: string | null }[] };
@@ -90,6 +92,7 @@ export default function Cotacoes() {
             <TabsTrigger value="cotacoes">Cotações{cotacoes.data ? ` (${cotacoes.data.length})` : ""}</TabsTrigger>
             <TabsTrigger value="fornecedores">Fornecedores{fornecedores.data ? ` (${fornecedores.data.length})` : ""}</TabsTrigger>
             <TabsTrigger value="loja">Cotação da loja</TabsTrigger>
+            <TabsTrigger value="parametrizacao">Parametrização</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -97,7 +100,14 @@ export default function Cotacoes() {
           <Card className="p-4 text-sm text-muted-foreground" role="alert">Não foi possível carregar a cotação desta loja. Tente atualizar.</Card>
         )}
 
-        {aba === "loja" ? (
+        <ConfiguracaoTela titulo="Parametrização de compra da loja"><ParametrosCompraForm storeId={storeId} userId={user?.id} prefixo="cfg" /></ConfiguracaoTela>
+
+        {aba === "parametrizacao" ? (
+          <Card className="space-y-3 p-4">
+            <h2 className="text-sm font-semibold">Parametrização de compra da loja</h2>
+            <ParametrosCompraForm storeId={storeId} userId={user?.id} prefixo="aba" />
+          </Card>
+        ) : aba === "loja" ? (
           storeId ? <CotacaoLojaTab key={storeId} storeId={storeId} criadoPor={criadoPor} userId={user?.id} onCriarCotacao={(itens) => { setItensLoja(itens); setNova(true); }} /> : null
         ) : aba === "fornecedores" ? (
           <FornecedoresTab storeId={storeId} fornecedores={fornecedores.data ?? []} carregando={fornecedores.isPending} queryKey={chaveFornecedores} />
