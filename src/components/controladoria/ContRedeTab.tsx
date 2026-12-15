@@ -151,6 +151,7 @@ export const ContRedeTab = ({ storeId }: Props) => {
   const [atualizando, setAtualizando] = useState(false);
   const [basePct, setBasePct] = useState<BasePct>("faturamento");
   const [emMil, setEmMil] = useState(true);
+  const [mostrarPct, setMostrarPct] = useState(true);
   const [rebuscarFechados, setRebuscarFechados] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [detailFilter, setDetailFilter] = useState<{ tipo: string; subtipo?: string } | null>(null);
@@ -534,73 +535,85 @@ export const ContRedeTab = ({ storeId }: Props) => {
     doc.save(`${tituloExport.replace(/\s+/g, "-")}.pdf`);
   };
 
-  const fmtValor = emMil ? fmtMil : fmtExato;
-  const largMes = emMil ? 118 : 168;
-  const colunas = `minmax(240px,1.4fr) repeat(${mesesVisiveis.length}, minmax(${largMes}px,1fr)) minmax(${largMes + 20}px,1.1fr)`;
+  // Tela compacta: "R$" mostra reais inteiros (centavos ficam na dica e nas exportações).
+  const fmtValor = emMil ? fmtMil : fmtCompacto;
+  const nMeses = mesesVisiveis.length;
+  const contaPct = nMeses > 8 ? 21 : 26;
+  const colunas = `${contaPct}% repeat(${nMeses}, minmax(0,1fr)) minmax(0,1.25fr)`;
+  // A fonte acompanha a largura disponível para que todos os meses caibam sem rolagem lateral.
+  const larguraEm = emMil ? 4.8 : 6.7;
+  const fonte = `clamp(8px, ${(((100 - contaPct) / (nMeses + 1.25)) / larguraEm).toFixed(3)}cqw, 12.5px)`;
 
   const pctStr = (v: number, base: number) =>
-    base !== 0 ? `${((v / Math.abs(base)) * 100).toFixed(1)}%` : "—";
+    base !== 0
+      ? `${((v / Math.abs(base)) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+      : "—";
 
-  // Valor e participação lado a lado; a base é escolhida no seletor
+  // Valor em cima e participação embaixo; a base é escolhida no seletor
   // (Faturamento, Arrecadação ou Lucro Líquido) e vale para todas as linhas.
-  const celula = (v: number, base: number, destaque: string, total = false) => (
-    <div className={`flex items-baseline justify-end gap-1.5 tabular-nums whitespace-nowrap ${total ? "bg-muted/40 rounded px-1 py-0.5 font-semibold" : ""} ${v < 0 ? "text-destructive" : "text-foreground"} ${destaque}`}>
-      <span className="text-[13px]">{fmtValor(v)}</span>
-      <span className="text-[10px] text-muted-foreground font-normal w-[42px] text-right">{v ? pctStr(v, base) : ""}</span>
+  const celula = (v: number, base: number, total = false) => (
+    <div
+      title={v ? `${fmtCurrency(v)} · ${pctStr(v, base)}` : undefined}
+      className={`min-w-0 overflow-hidden whitespace-nowrap border-l border-border/50 px-[0.35em] py-[0.15em] text-right tabular-nums leading-[1.1] ${total ? "bg-muted/50 font-semibold" : ""} ${v < 0 ? "text-destructive" : ""}`}
+    >
+      <div>{fmtValor(v)}</div>
+      {mostrarPct && (
+        <div className="text-[0.8em] font-normal text-muted-foreground">{v ? pctStr(v, base) : "\u00a0"}</div>
+      )}
     </div>
   );
 
-  const celulas = (id: string, destaque: string) => (
+  const celulas = (id: string) => (
     <>
       {mesesVisiveis.map(m => {
         const mapaMes = drePorMes.porMes.get(m);
-        return <div key={m}>{celula(mapaMes?.get(id) || 0, baseDoMapa(mapaMes, basePct), destaque)}</div>;
+        return <div key={m} className="contents">{celula(mapaMes?.get(id) || 0, baseDoMapa(mapaMes, basePct))}</div>;
       })}
-      {celula(drePorMes.total.get(id) || 0, baseDoMapa(drePorMes.total, basePct), destaque, true)}
+      {celula(drePorMes.total.get(id) || 0, baseDoMapa(drePorMes.total, basePct), true)}
     </>
   );
 
+  const gruposIds = useMemo(() => structure.filter(n => n.isGroup).map(n => n.id), [structure]);
+  const tudoAberto = gruposIds.length > 0 && gruposIds.every(id => expanded.has(id));
+
   const renderNode = (node: DRENode) => {
     const isExpanded = expanded.has(node.id);
-    const isClickable = !!node.tipo || !!node.calcPctOf;
-    const isActive = detailFilter?.tipo === node.tipo && !detailFilter?.subtipo;
+    const isActive = !!node.tipo && detailFilter?.tipo === node.tipo && !detailFilter?.subtipo;
     const isSection = (node.isGroup || !!node.calcPctOf) && isSectionHeader(node.name);
-    const hover = "group-hover:font-bold group-hover:text-orange-600 dark:group-hover:text-orange-400";
 
     return (
       <div key={node.id}>
         <div
           style={{ gridTemplateColumns: colunas }}
-          className={`group grid gap-x-3 items-center px-4 border-b border-border text-xs odd:bg-muted/10 transition-all duration-200 hover:bg-orange-50 dark:hover:bg-orange-950/20
-            ${node.isResult ? "bg-accent/20 font-bold text-foreground py-3" : ""}
-            ${isSection ? "bg-secondary/10 font-semibold py-2.5" : "py-2"}
-            ${isClickable ? "cursor-pointer" : ""}
-            ${isActive ? "bg-primary/10 border-l-2 border-l-primary" : ""}
+          className={`grid items-stretch border-b border-border/60 transition-colors hover:bg-secondary/10
+            ${node.isResult ? "bg-primary/10 font-bold" : isSection ? "bg-muted/30 font-semibold" : ""}
+            ${node.isGroup ? "cursor-pointer" : ""}
+            ${isActive ? "shadow-[inset_2px_0_0_hsl(var(--primary))]" : ""}
           `}
           onClick={() => node.isGroup ? handleRowClick(node) : null}
         >
-          <div className="flex items-center gap-2 sticky left-0 bg-card/95">
+          <div className="flex min-w-0 items-center gap-1 px-2 py-[0.15em]" title={node.name}>
             {node.isGroup
-              ? (isExpanded ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" /> : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />)
-              : <span className="w-4 shrink-0" />}
-            <span className={`text-sm text-foreground/90 ${hover}`}>{node.name}</span>
+              ? (isExpanded ? <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" /> : <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />)
+              : <span className="w-3 shrink-0" />}
+            <span className="truncate text-[11px] leading-tight">{node.name}</span>
           </div>
-          {celulas(node.id, hover)}
+          {celulas(node.id)}
         </div>
 
         {node.isGroup && isExpanded && node.children?.map(child => {
-          const isChildActive = detailFilter?.tipo === child.tipo && detailFilter?.subtipo === child.subtipo;
+          const isChildActive = !!detailFilter && detailFilter.tipo === child.tipo && detailFilter?.subtipo === child.subtipo;
           return (
             <div
               key={child.id}
               style={{ gridTemplateColumns: colunas }}
-              className={`group grid gap-x-3 items-center px-4 py-2 border-b border-border/40 bg-muted/5 text-xs cursor-pointer transition-all duration-200
-                ${isChildActive ? "bg-primary/10 border-l-2 border-l-primary" : "hover:bg-orange-50 dark:hover:bg-orange-950/20"}
+              className={`grid items-stretch border-b border-border/30 cursor-pointer text-foreground/80 transition-colors hover:bg-secondary/10
+                ${isChildActive ? "bg-primary/5 shadow-[inset_2px_0_0_hsl(var(--primary))]" : ""}
               `}
               onClick={() => child.tipo && child.subtipo && handleChildClick(child.tipo, child.subtipo)}
             >
-              <div className={`pl-8 text-foreground/75 sticky left-0 bg-card/95 ${hover}`}>{child.name}</div>
-              {celulas(child.id, hover)}
+              <div className="flex min-w-0 items-center py-[0.15em] pl-7 pr-2" title={child.name}><span className="truncate text-[11px] leading-tight">{child.name}</span></div>
+              {celulas(child.id)}
             </div>
           );
         })}
@@ -608,164 +621,152 @@ export const ContRedeTab = ({ storeId }: Props) => {
     );
   };
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg sm:text-xl font-bold text-foreground">Cont Rede</h2>
-        <p className="text-sm text-muted-foreground">
-          DRE do ano, mês a mês — lançamentos classificados pelo tipo de pagamento · percentual de cada mês em relação ao faturamento do mês (subcontas em relação ao próprio grupo)
-        </p>
-      </div>
+  const segmento = (ativo: boolean) =>
+    `h-7 px-2.5 text-xs font-medium transition-colors first:rounded-l-md last:rounded-r-md ${
+      ativo ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted"
+    }`;
 
-      {/* Filters */}
-      <Card className="bg-card border-border">
-        <CardContent className="p-4 flex flex-wrap gap-3 items-center">
+  return (
+    <div className="space-y-3">
+      {/* Barra de controles */}
+      <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground mr-1">Cont Rede</h2>
           <Select value={String(ano)} onValueChange={v => setAno(Number(v))}>
-            <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-7 w-[78px] text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               {anos.map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </SelectContent>
           </Select>
 
-          <Button onClick={atualizar} disabled={atualizando || !storeId}>
-            {atualizando ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-            {atualizando ? "Atualizando..." : "Atualizar"}
-          </Button>
-          <span className="text-xs text-muted-foreground">Dados salvos no banco · Atualizar busca no sistema só os meses selecionados (edições manuais são preservadas)</span>
-
-          <Button variant="outline" size="sm" onClick={exportarExcel} className="gap-2">
-            <Download className="h-4 w-4" /> Excel
-          </Button>
-          <Button variant="outline" size="sm" onClick={exportarPdf} className="gap-2">
-            <FileText className="h-4 w-4" /> PDF
-          </Button>
-
-          {/* Filtro de meses exibidos na DRE */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="text-xs text-muted-foreground mr-1">Meses:</span>
-            {mesesAno.map(m => {
-              const ativo = !mesesOff.has(m);
-              return (
-                <button
-                  key={m}
-                  onClick={() => toggleMes(m)}
-                  title={ativo ? `Ocultar ${MESES_CURTOS[m - 1]}` : `Mostrar ${MESES_CURTOS[m - 1]}`}
-                  className={`h-7 min-w-[40px] rounded-md border px-1.5 text-xs font-medium transition-colors ${
-                    ativo
-                      ? "bg-primary/10 border-primary/40 text-primary"
-                      : "bg-muted/30 border-transparent text-muted-foreground hover:bg-muted/60"
-                  }`}
-                >
-                  {MESES_CURTOS[m - 1]}
-                </button>
-              );
-            })}
-            <button
-              onClick={() => setMesesOff(new Set())}
-              className="h-7 px-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
-            >
-              Todos
-            </button>
+          <div className="inline-flex rounded-md border border-border divide-x divide-border">
+            <button className={segmento(modo === "comercial")} onClick={() => setModo("comercial")}>Comercial</button>
+            <button className={segmento(modo === "financeiro")} onClick={() => setModo("financeiro")}>Financeiro</button>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-secondary/20 p-1">
-            <span className="text-xs text-muted-foreground px-1">Participação:</span>
+          <div className="inline-flex rounded-md border border-border divide-x divide-border" title="Base do percentual">
             {BASES.map(b => (
-              <Button key={b.key} size="sm" title={b.dica}
-                variant={basePct === b.key ? "default" : "ghost"}
-                onClick={() => setBasePct(b.key)}>{b.label}</Button>
+              <button key={b.key} title={b.dica} className={segmento(basePct === b.key)} onClick={() => setBasePct(b.key)}>
+                {b.curto}
+              </button>
             ))}
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-secondary/20 p-1">
-            <Button size="sm" variant={emMil ? "default" : "ghost"} onClick={() => setEmMil(true)}>R$ mil</Button>
-            <Button size="sm" variant={!emMil ? "default" : "ghost"} onClick={() => setEmMil(false)}>R$ exato</Button>
+          <div className="inline-flex rounded-md border border-border divide-x divide-border">
+            <button className={segmento(emMil)} onClick={() => setEmMil(true)}>R$ mil</button>
+            <button className={segmento(!emMil)} onClick={() => setEmMil(false)} title="Valores em reais (centavos na dica e nas exportações)">R$</button>
           </div>
 
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-            <input type="checkbox" checked={rebuscarFechados} onChange={e => setRebuscarFechados(e.target.checked)} />
-            Rebuscar meses fechados
+          <label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer">
+            <input type="checkbox" checked={mostrarPct} onChange={e => setMostrarPct(e.target.checked)} />
+            Mostrar %
           </label>
 
-          <div className="flex gap-1 ml-auto rounded-lg bg-secondary/20 p-1">
-            <Button
-              size="sm"
-              variant={modo === "comercial" ? "default" : "ghost"}
-              onClick={() => setModo("comercial")}
+          <div className="ml-auto flex items-center gap-1.5">
+            <label
+              className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer"
+              title="Meses fechados já salvos não são consultados de novo, a menos que esta opção esteja marcada"
             >
-              Comercial
+              <input type="checkbox" checked={rebuscarFechados} onChange={e => setRebuscarFechados(e.target.checked)} />
+              Rebuscar fechados
+            </label>
+            <Button
+              size="sm" className="h-7 px-2.5 text-xs" onClick={atualizar} disabled={atualizando || !storeId}
+              title="Busca no sistema da loja só os meses selecionados; edições manuais são preservadas"
+            >
+              {atualizando ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
+              {atualizando ? "Atualizando..." : "Atualizar"}
             </Button>
-            <Button
-              size="sm"
-              variant={modo === "financeiro" ? "default" : "ghost"}
-              onClick={() => setModo("financeiro")}
-            >
-              Financeiro
+            <Button variant="outline" size="sm" className="h-7 px-2 text-xs gap-1" onClick={exportarExcel}>
+              <Download className="h-3.5 w-3.5" /> Excel
+            </Button>
+            <Button variant="outline" size="sm" className="h-7 px-2 text-xs gap-1" onClick={exportarPdf}>
+              <FileText className="h-3.5 w-3.5" /> PDF
             </Button>
           </div>
+        </div>
 
-        </CardContent>
-      </Card>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[11px] text-muted-foreground mr-1">Meses</span>
+          {mesesAno.map(m => {
+            const ativo = !mesesOff.has(m);
+            return (
+              <button
+                key={m}
+                onClick={() => toggleMes(m)}
+                aria-pressed={ativo}
+                title={ativo ? `Ocultar ${MESES_CURTOS[m - 1]}` : `Mostrar ${MESES_CURTOS[m - 1]}`}
+                className={`h-6 rounded border px-1.5 text-[11px] font-medium transition-colors ${
+                  ativo
+                    ? "bg-primary/10 border-primary/40 text-primary"
+                    : "bg-muted/30 border-transparent text-muted-foreground hover:bg-muted/60"
+                }`}
+              >
+                {MESES_CURTOS[m - 1]}
+              </button>
+            );
+          })}
+          <button
+            onClick={() => setMesesOff(new Set())}
+            className="h-6 px-1.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+          >
+            Todos
+          </button>
+          <button
+            onClick={() => setExpanded(tudoAberto ? new Set() : new Set(gruposIds))}
+            className="h-6 px-1.5 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+          >
+            {tudoAberto ? "Recolher contas" : "Expandir contas"}
+          </button>
+          <span className="ml-auto text-[11px] text-muted-foreground">
+            {loading
+              ? "Carregando dados..."
+              : lendoVendas ?? (modo === "comercial" && vendaErro
+                ? `Vendas do sistema indisponíveis — ${vendaErro}; usando lançamentos.`
+                : "Dados salvos no banco · clique em uma conta para ver os lançamentos")}
+          </span>
+        </div>
+      </div>
 
-      {modo === "comercial" && (
-        <p className="text-xs text-muted-foreground">
-          {lendoVendas ?? (vendaErro
-            ? `Vendas do sistema indisponíveis — ${vendaErro}; usando lançamentos.`
-            : "Faturamento e CMV de cada mês salvos no banco (valores em R$).")}
+      {duplicadosIds.size > 0 && (
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-1.5 text-xs text-muted-foreground">
+          <span className="font-semibold text-foreground">{duplicadosIds.size} lançamento(s) duplicado(s)</span>
+          {" "}— mesmo beneficiário e valor: só 1 é somado. Total ignorado: {fmtCurrency(valorDuplicado)}.
         </p>
       )}
 
-      {duplicadosIds.size > 0 && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
-          <p className="font-semibold text-foreground">
-            {duplicadosIds.size} lançamento(s) duplicado(s) identificado(s)
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Mesmo beneficiário e mesmo valor: apenas 1 é somado no DRE. Total ignorado:{" "}
-            {fmtCurrency(valorDuplicado)}.
-          </p>
-        </div>
-      )}
-
-      {loading && <p className="text-muted-foreground text-sm">Carregando dados...</p>}
-
       {!loading && lancamentos.length === 0 && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-4 text-sm">
-          <p className="font-semibold text-foreground">Nenhum lançamento em {ano}</p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Clique em Atualizar para buscar os lançamentos no sistema da loja.
-          </p>
-        </div>
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-1.5 text-xs text-muted-foreground">
+          <span className="font-semibold text-foreground">Nenhum lançamento em {ano}.</span>
+          {" "}Clique em Atualizar para buscar os lançamentos no sistema da loja.
+        </p>
       )}
 
-      {/* DRE Table */}
-      <Card className="bg-card border-border overflow-hidden">
-        <CardHeader className="pb-0">
-          <CardTitle className="text-base font-semibold">
-            {modo === "comercial" ? "DRE Comercial" : "DRE Financeiro"} — {ano}
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {modo === "comercial"
-              ? "Resultado apurado pelo CMV. Entrada de NF para revenda e Pagamento de Fornecedores aparecem como linhas informativas."
-              : "Resultado apurado pelo Pagamento de Fornecedores. Entrada de NF para revenda aparece como linha informativa."}
-            {" "}Clique em uma linha para ver os lançamentos do ano.
-          </p>
-        </CardHeader>
-        <CardContent className="p-0 mt-4 overflow-auto max-h-[70vh]">
-          <div className="min-w-max w-full">
-            <div
-              style={{ gridTemplateColumns: colunas }}
-              className="grid gap-x-3 items-center px-4 py-3 bg-secondary/30 backdrop-blur border-b border-border text-xs font-semibold text-muted-foreground uppercase tracking-wide sticky top-0 z-20"
-            >
-              <div className="sticky left-0 bg-secondary/30 backdrop-blur">Conta</div>
-              {mesesVisiveis.map(m => <div key={m} className="text-right">{MESES_CURTOS[m - 1]}</div>)}
-              <div className="text-right">Total</div>
+      {/* DRE */}
+      <div className="rounded-lg border border-border bg-card overflow-hidden">
+        <div className="max-h-[78vh] overflow-y-auto overflow-x-auto md:overflow-x-hidden">
+          <div className="w-full min-w-[640px]" style={{ containerType: "inline-size" }}>
+            <div style={{ fontSize: fonte }}>
+              <div
+                style={{ gridTemplateColumns: colunas }}
+                className="grid items-stretch sticky top-0 z-20 bg-primary text-primary-foreground font-semibold uppercase tracking-wide"
+              >
+                <div className="px-2 py-1 text-[10px]">
+                  {modo === "comercial" ? "DRE Comercial" : "DRE Financeiro"} {ano}
+                  <span className="normal-case font-normal opacity-80"> · {emMil ? "R$ mil" : "R$"}</span>
+                </div>
+                {mesesVisiveis.map(m => (
+                  <div key={m} className="border-l border-primary-foreground/20 px-[0.35em] py-1 text-right text-[0.9em]">
+                    {MESES_CURTOS[m - 1]}
+                  </div>
+                ))}
+                <div className="border-l border-primary-foreground/20 px-[0.35em] py-1 text-right text-[0.9em]">Total</div>
+              </div>
+              {structure.map(renderNode)}
             </div>
-            {structure.map(renderNode)}
           </div>
-        </CardContent>
-
-      </Card>
+        </div>
+      </div>
 
       {/* Detail Panel */}
       {detailFilter && (
