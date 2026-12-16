@@ -74,7 +74,8 @@ Deno.serve(async (req) => {
     if (!canal || !secret) return json({ error: "Credenciais da Z-API Omni não configuradas" }, 500);
     const enviarTexto = async (phone: string, message: string) => {
       await validarGrupo(canal, secret, /@g\.us$/i.test(phone.trim()) ? phone.trim().replace(/@g\.us$/i, "-group") : phone.trim());
-      const r = await fetch(`https://api.omni.z-api.io/v1/channels/${canal}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` }, body: JSON.stringify({ recipient: { identifier: /@g\.us$/i.test(phone.trim()) ? phone.trim().replace(/@g\.us$/i, "-group") : phone.endsWith("-group") ? phone.trim() : phone.replace(/\D/g, "") }, content: { type: "TEXT", body: { message } } }) });
+      // Sem resposta do WhatsApp não dá para saber se a mensagem saiu: quem chama não pode tentar de novo sozinho.
+      const r = await fetch(`https://api.omni.z-api.io/v1/channels/${canal}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` }, body: JSON.stringify({ recipient: { identifier: /@g\.us$/i.test(phone.trim()) ? phone.trim().replace(/@g\.us$/i, "-group") : phone.endsWith("-group") ? phone.trim() : phone.replace(/\D/g, "") }, content: { type: "TEXT", body: { message } } }) }).catch((e) => { throw Object.assign(new Error(`Sem confirmação do WhatsApp: ${(e as Error).message}`), { incerto: true }); });
       if (!r.ok) throw new Error(`[${r.status}] ${(await r.text()).slice(0, 300)}`);
     };
     const registrar = async (chave: string, tipo: string, contato: string, mensagem: string, teste: boolean) => {
@@ -346,9 +347,10 @@ Deno.serve(async (req) => {
     const registra = !contato_id || !!p.data.reenviar;
     const chaveDe = (id: string) => `diario:${dia}:${id}`;
     const gravar = async (id: string, campos: Record<string, unknown>) => {
-      if (!registra) return;
-      const { error } = await envios().update({ ...campos, atualizado_em: new Date().toISOString() }).eq("chave", chaveDe(id));
+      if (!registra) return true;
+      const { data, error } = await envios().update({ ...campos, atualizado_em: new Date().toISOString() }).eq("chave", chaveDe(id)).select("id");
       if (error) console.error("registro do envio", id, error);
+      return !error && !!data?.length;
     };
     // Reserva o contato antes de consultar a loja, para duas rodadas não enviarem a mesma mensagem.
     const reservar = async (c: { id: string; store_id: string | null }) => {
@@ -382,15 +384,22 @@ Deno.serve(async (req) => {
       }
       const msg = [`📊 *Resumo de ${dataBR(dia)} — ${await lojaNome(c.store_id!)}*`, ...ITENS.filter((i) => c.status_itens.includes(i)).map((i) => b[i])].join("\n\n");
       if (p.data.previa && contato_id) return json({ ok: true, dia, enviados: 0, previa: msg });
-      await gravar(c.id, { status: "enviando", mensagem: msg });
+      // Só envia depois de registrar que está enviando; sem esse registro uma rodada seguinte mandaria de novo.
+      if (!(await gravar(c.id, { status: "enviando", mensagem: msg }))) {
+        motivo = "Não foi possível registrar o envio; nada foi enviado.";
+        resultados.push({ contato_id: c.id, status: "nao_enviado", motivo });
+        continue;
+      }
       try {
         await enviarTexto(c.telefone, msg); n++;
         await gravar(c.id, { status: "enviado", erro: null });
         resultados.push({ contato_id: c.id, status: "enviado", motivo: "" });
       } catch (e) {
         motivo = `Falha no WhatsApp: ${(e as Error).message}`;
-        await gravar(c.id, { status: "erro", erro: String((e as Error).message) });
-        resultados.push({ contato_id: c.id, status: "erro", motivo });
+        // Envio sem confirmação fica como "enviando" (só uma pessoa decide reenviar); recusa confirmada vira erro.
+        const incerto = !!(e as { incerto?: boolean }).incerto;
+        await gravar(c.id, { status: incerto ? "enviando" : "erro", erro: String((e as Error).message) });
+        resultados.push({ contato_id: c.id, status: incerto ? "enviando" : "erro", motivo });
       }
       await sleep(2000 + Math.random() * 2000);
     }

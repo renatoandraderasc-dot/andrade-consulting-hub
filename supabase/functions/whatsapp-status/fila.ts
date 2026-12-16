@@ -15,7 +15,7 @@ export function deveTentar(l: LinhaEnvio, modo: ModoEnvio, agoraMs: number): boo
     if (idade < EM_ANDAMENTO_MS) return false;
     // Parou no meio do envio: a mensagem pode ter saído, então só uma pessoa decide reenviar.
     if (l.status === "enviando") return modo !== "auto";
-    return modo !== "auto" || l.tentativas < MAX_TENTATIVAS_AUTO;
+    return modo !== "auto" || (l.tentativas < MAX_TENTATIVAS_AUTO && idade >= ESPERA_NOVA_TENTATIVA_MS);
   }
   if (modo !== "auto") return true;
   return l.tentativas < MAX_TENTATIVAS_AUTO && idade >= ESPERA_NOVA_TENTATIVA_MS;

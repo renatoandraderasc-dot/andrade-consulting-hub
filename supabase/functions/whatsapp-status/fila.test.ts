@@ -17,7 +17,9 @@ Deno.test("o agendador tenta de novo após 25 minutos, no máximo 3 vezes", () =
 });
 Deno.test("tentativa em andamento não é duplicada; parada no meio do envio só volta por pedido", () => {
   assertEquals(deveTentar(l("consultando", 1, 2), "pendentes", agora), false);
-  assertEquals(deveTentar(l("consultando", 1, 15), "auto", agora), true);
+  assertEquals(deveTentar(l("consultando", 1, 15), "auto", agora), false);
+  assertEquals(deveTentar(l("consultando", 1, 30), "auto", agora), true);
+  assertEquals(deveTentar(l("consultando", 1, 15), "pendentes", agora), true);
   assertEquals(deveTentar(l("enviando", 1, 15), "auto", agora), false);
   assertEquals(deveTentar(l("enviando", 1, 15), "pendentes", agora), true);
 });
