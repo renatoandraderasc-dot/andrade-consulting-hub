@@ -18,6 +18,8 @@ import { RELATORIOS_WHATSAPP, catalogoPrints } from "@/lib/whatsappRelatorios";
 import { capturarTela, CONFIG_PRINT_PADRAO, type ConfigPrint } from "@/lib/capturarTela";
 import ConfigPrintsTab from "@/components/whatsapp/ConfigPrintsTab";
 import StatusDiarioTab from "@/components/whatsapp/StatusDiarioTab";
+import AcompanhamentoStatusTab from "@/components/whatsapp/AcompanhamentoStatusTab";
+import { useSearchParams } from "react-router-dom";
 import { montarHistorico, resumoEnviado, type EnvioHist, type StatusHist } from "@/lib/whatsappHistorico";
 
 type Contato = { id: string; nome: string; telefone: string; grupo: string | null; ativo: boolean; store_id: string | null; relatorios: string[] };
@@ -55,6 +57,8 @@ const AdminWhatsapp = () => {
   const [comPrints, setComPrints] = useState(true);
   const [progresso, setProgresso] = useState("");
   const [catalogo, setCatalogo] = useState(RELATORIOS_WHATSAPP);
+  const [params, setParams] = useSearchParams();
+  const aba = params.get("aba") || "nova";
   useEffect(() => { supabase.from("whatsapp_print_config").select("*").then(({ data }) => setCatalogo(catalogoPrints(data))); }, []);
   useEffect(() => { carregarLojasPermitidas(user?.id, !!isGlobalAdmin).then(setLojas); }, [user?.id, isGlobalAdmin]);
   // Fora o administrador geral, a tela só abre para quem tem o módulo liberado explicitamente.
@@ -210,7 +214,8 @@ const AdminWhatsapp = () => {
     processar(camp.id);
   };
 
-  const cor = (s: string) => (s === "enviado" || s === "concluida" ? "default" : s === "erro" ? "destructive" : "secondary");
+  const cor = (s: string) => (s === "enviado" || s === "concluida" ? "default" : s === "erro" || s === "nao_enviado" ? "destructive" : "secondary");
+  const rotulo = (s: string) => ({ nao_enviado: "não enviado", consultando: "em andamento", enviando: "em andamento" } as Record<string, string>)[s] || s;
 
   if (liberado === false) return (
     <ClientLayout>
@@ -225,11 +230,12 @@ const AdminWhatsapp = () => {
           <h1 className="font-display text-3xl font-bold">Mensagens automáticas</h1>
           <p className="text-muted-foreground">Envio pelo WhatsApp (Z-API), com intervalo entre contatos para proteger o número.</p>
         </div>
-        <Tabs defaultValue="nova">
+        <Tabs value={aba} onValueChange={(v) => setParams((p) => { const n = new URLSearchParams(p); if (v === "nova") n.delete("aba"); else n.set("aba", v); return n; }, { replace: true })}>
           <TabsList>
             <TabsTrigger value="nova">Nova mensagem</TabsTrigger>
             <TabsTrigger value="contatos">Contatos ({contatos.length})</TabsTrigger>
             <TabsTrigger value="status">Status diário</TabsTrigger>
+            <TabsTrigger value="acompanhamento">Acompanhamento</TabsTrigger>
             <TabsTrigger value="historico">Histórico</TabsTrigger>
             {isGlobalAdmin && <TabsTrigger value="prints">Configurar prints</TabsTrigger>}
           </TabsList>
@@ -333,6 +339,8 @@ const AdminWhatsapp = () => {
 
           <TabsContent value="status"><StatusDiarioTab lojas={lojas} /></TabsContent>
 
+          <TabsContent value="acompanhamento"><AcompanhamentoStatusTab lojas={lojas} /></TabsContent>
+
           {isGlobalAdmin && <TabsContent value="prints"><ConfigPrintsTab lojas={lojas} /></TabsContent>}
 
           <TabsContent value="historico" className="grid gap-4 lg:grid-cols-2">
@@ -348,7 +356,7 @@ const AdminWhatsapp = () => {
                     <div className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate font-medium">{h.clientes.join(", ") || "Cliente não informado"}</span>
                       <span className="shrink-0 text-xs text-muted-foreground">{new Date(h.data).toLocaleString("pt-BR")}</span>
-                      <Badge variant={cor(h.status)}>{h.status}</Badge>
+                      <Badge variant={cor(h.status)}>{rotulo(h.status)}</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {h.titulo}{h.origem === "automatico" ? " (automático)" : ""} · Para: {h.contatos.join(", ") || "contato removido"}
@@ -377,7 +385,7 @@ const AdminWhatsapp = () => {
                     <dt className="text-muted-foreground">Tipo</dt><dd>{detalhe.origem === "automatico" ? "Automático" : "Mensagem enviada pela tela"}</dd>
                     <dt className="text-muted-foreground">Situação</dt>
                     <dd>
-                      {detalhe.status}
+                      {rotulo(detalhe.status)}
                       {detalhe.campanhaId && ` · ${detalhe.enviados} enviado(s), ${detalhe.falhas} com falha, ${detalhe.pendentes} pendente(s)`}
                     </dd>
                     {detalhe.prints.length > 0 && <><dt className="text-muted-foreground">Prints</dt><dd>{detalhe.prints.join(", ")}</dd></>}

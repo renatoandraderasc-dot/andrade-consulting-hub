@@ -6361,37 +6361,57 @@ export type Database = {
       }
       whatsapp_status_envios: {
         Row: {
+          atualizado_em: string
           chave: string
           contato_id: string | null
           created_at: string
+          dia: string | null
           erro: string | null
           id: string
           mensagem: string | null
           status: string
+          store_id: string | null
+          tentativas: number
           tipo: string
         }
         ComputedFields: never
         Insert: {
+          atualizado_em?: string
           chave: string
           contato_id?: string | null
           created_at?: string
+          dia?: string | null
           erro?: string | null
           id?: string
           mensagem?: string | null
           status?: string
+          store_id?: string | null
+          tentativas?: number
           tipo: string
         }
         Update: {
+          atualizado_em?: string
           chave?: string
           contato_id?: string | null
           created_at?: string
+          dia?: string | null
           erro?: string | null
           id?: string
           mensagem?: string | null
           status?: string
+          store_id?: string | null
+          tentativas?: number
           tipo?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_status_envios_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {

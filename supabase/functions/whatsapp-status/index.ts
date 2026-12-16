@@ -6,6 +6,7 @@ import { consultarComCache } from "../_shared/cacheRelatorio.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
 import { canonDept, dataDe, realizadoPic, statusPic, textoPic, type MetaDia } from "./pic.ts";
+import { deveTentar, lojasPendentes, type LinhaEnvio, type ModoEnvio } from "./fila.ts";
 import { brl, codigosForaMix, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendaDoDia, vendidosDoDia } from "./resumo.ts";
 
 const Body = z.object({
@@ -16,6 +17,8 @@ const Body = z.object({
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   previa: z.boolean().optional(), // com contato_id: devolve o texto sem enviar
   itens: z.array(z.string()).max(20).optional(), // só na prévia: itens no lugar dos marcados no contato
+  reenviar: z.enum(["pendentes", "todos"]).optional(), // pedido pela tela de acompanhamento: envia de verdade e registra
+  prazo_s: z.number().int().min(20).max(125).optional(), // tempo que a fila ainda tem para esta loja
 });
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -53,12 +56,18 @@ Deno.serve(async (req) => {
         const { data: ok } = p.data.store_id ? await restrito.rpc("whatsapp_pode_gerir", { _store_id: p.data.store_id }) : { data: false };
         if (!ok) return json({ error: "Loja não liberada para você" }, 403);
       } else {
-        if (!p.data.contato_id) return json({ error: "Informe o contato" }, 403);
-        const { data: meu } = await restrito.from("whatsapp_contatos").select("id").eq("id", p.data.contato_id).maybeSingle();
-        if (!meu) return json({ error: "Contato de loja não liberada para você" }, 403);
+        if (p.data.contato_id) {
+          const { data: meu } = await restrito.from("whatsapp_contatos").select("id").eq("id", p.data.contato_id).maybeSingle();
+          if (!meu) return json({ error: "Contato de loja não liberada para você" }, 403);
+        } else {
+          // Sem contato, só o envio pedido para uma loja liberada.
+          const { data: ok } = p.data.store_id && p.data.reenviar ? await restrito.rpc("whatsapp_pode_gerir", { _store_id: p.data.store_id }) : { data: false };
+          if (!ok) return json({ error: "Informe o contato ou uma loja liberada para você" }, 403);
+        }
       }
     }
     const { modo, recebimento_id, contato_id } = p.data;
+    if (p.data.previa && !contato_id) return json({ error: "A prévia precisa de um contato" }, 400);
 
     const canal = Deno.env.get("ZAPI_INSTANCE_ID")?.trim();
     const secret = (Deno.env.get("ZAPI_OMNI_SECRET") || Deno.env.get("STRIPE_LIVE_API_KEY"))?.trim();
@@ -157,7 +166,7 @@ Deno.serve(async (req) => {
     // Resumo diário: nada vem de leitura salva. Cada número é consultado na loja na hora (uma consulta por vez,
     // dentro do prazo); a resposta fica guardada no Hub só como registro, e o que falhar é dito na mensagem.
     type Leitura = { fim: string; ls: Record<string, unknown>[]; erro: string };
-    const prazo = Date.now() + (contato_id ? 130_000 : 300_000); // teste na tela precisa responder antes do limite do navegador
+    const prazo = Date.now() + Math.min(125, p.data.prazo_s ?? 125) * 1000; // cada chamada precisa responder antes do limite de quem chamou
     const cfgs = new Map<string, Awaited<ReturnType<typeof carregarConfigLoja>>>();
     const config = async (store: string) => {
       if (!cfgs.has(store)) cfgs.set(store, await carregarConfigLoja(url, service, store).catch(() => null));
@@ -309,26 +318,83 @@ Deno.serve(async (req) => {
       textos.set(store, b);
       return b;
     };
-    // Envio geral: uma chamada por loja, cada uma com o seu prazo, para as consultas na hora caberem.
-    // Lojas diferentes rodam juntas; dentro de cada loja as consultas continuam uma por vez.
+    const modoEnvio: ModoEnvio = p.data.reenviar ?? "auto";
+    const envios = () => db.from("whatsapp_status_envios");
+    // Agendador: responde na hora e segue em segundo plano, uma loja por vez (uma chamada por loja, cada uma com
+    // o seu prazo). O que não couber nesta rodada fica para a próxima; nada depende de quem chamou continuar esperando.
     if (!restrito && !contato_id && !p.data.store_id) {
-      const lojas = [...new Set(alvo.map((c) => c.store_id as string))];
-      const rs = await Promise.allSettled(lojas.map((s) => fetch(`${url}/functions/v1/whatsapp-status`, { method: "POST", headers: { Authorization: `Bearer ${service}`, "Content-Type": "application/json" }, body: JSON.stringify({ modo: "diario", store_id: s, data: dia }) }).then((r) => r.json())));
-      const falhas = rs.filter((r) => r.status === "rejected" || r.value?.error).length;
-      return json({ ok: true, dia, lojas: lojas.length, falhas, enviados: rs.reduce((t, r) => t + (r.status === "fulfilled" ? Number(r.value?.enviados) || 0 : 0), 0) });
+      const { data: doDia, error } = await envios().select("contato_id,status,tentativas,atualizado_em").eq("tipo", "diario").eq("dia", dia);
+      if (error) return json({ error: error.message }, 500);
+      const lojas = lojasPendentes(alvo.map((c) => ({ id: c.id, store_id: c.store_id })), (doDia || []) as LinhaEnvio[], modoEnvio, Date.now());
+      const fimRodada = Date.now() + 135_000;
+      const rodar = async () => {
+        for (const s of lojas) {
+          const resta = fimRodada - Date.now();
+          if (resta < 60_000) break; // o restante entra na próxima rodada
+          const prazo_s = Math.min(125, Math.floor(resta / 1000) - 8);
+          try {
+            const r = await fetch(`${url}/functions/v1/whatsapp-status`, { method: "POST", headers: { Authorization: `Bearer ${service}`, "Content-Type": "application/json" }, body: JSON.stringify({ modo: "diario", store_id: s, data: dia, prazo_s, ...(p.data.reenviar ? { reenviar: p.data.reenviar } : {}) }), signal: AbortSignal.timeout(resta - 3000) });
+            await r.text();
+          } catch (e) { console.error("fila", s, e); }
+        }
+      };
+      const fundo = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+      if (fundo?.waitUntil) fundo.waitUntil(rodar()); else await rodar();
+      return json({ ok: true, dia, lojas: lojas.length, em_fila: true });
     }
-    let n = 0; let motivo = contato_id && !alvo.length ? "Contato inativo, sem loja ou sem itens marcados." : "";
-    for (const c of alvo) {
-      const b = await blocos(c.store_id!);
-      if (b.__sem_venda) { motivo = `Sem venda de ${dataBR(dia)} na consulta à loja (${b.__sem_venda}); o resumo não é enviado sem venda.`; continue; } // sem venda registrada no dia anterior: não envia
+    // Envio de uma loja ou de um contato. Só o teste da aba Status diário (contato sem `reenviar`) não é registrado.
+    const registra = !contato_id || !!p.data.reenviar;
+    const chaveDe = (id: string) => `diario:${dia}:${id}`;
+    const gravar = async (id: string, campos: Record<string, unknown>) => {
+      if (!registra) return;
+      const { error } = await envios().update({ ...campos, atualizado_em: new Date().toISOString() }).eq("chave", chaveDe(id));
+      if (error) console.error("registro do envio", id, error);
+    };
+    // Reserva o contato antes de consultar a loja, para duas rodadas não enviarem a mesma mensagem.
+    const reservar = async (c: { id: string; store_id: string | null }) => {
+      const base = { status: "consultando", erro: null, atualizado_em: new Date().toISOString() };
+      const { error } = await envios().insert({ chave: chaveDe(c.id), tipo: "diario", contato_id: c.id, store_id: c.store_id, dia, tentativas: 1, ...base });
+      if (!error) return true;
+      const { data: atual } = await envios().select("status,tentativas,atualizado_em").eq("chave", chaveDe(c.id)).maybeSingle();
+      if (!atual || !deveTentar(atual as LinhaEnvio, modoEnvio, Date.now())) return false;
+      const { data: meu } = await envios().update({ ...base, tentativas: atual.tentativas + 1 }).eq("chave", chaveDe(c.id)).eq("status", atual.status).eq("tentativas", atual.tentativas).select("id");
+      return !!meu?.length;
+    };
+    const fila: typeof alvo = [];
+    if (p.data.previa || !registra) fila.push(...alvo);
+    else for (const c of alvo) if (await reservar(c)) fila.push(c);
+    let n = 0; let motivo = contato_id && !alvo.length ? "Contato inativo, sem loja ou sem itens marcados." : !fila.length && alvo.length ? "Já enviado ou em andamento." : "";
+    const resultados: { contato_id: string; status: string; motivo: string }[] = [];
+    for (const c of fila) {
+      let b: Record<string, string>;
+      try { b = await blocos(c.store_id!); } catch (e) {
+        console.error("resumo", c.store_id, e);
+        motivo = `Não foi possível montar o resumo: ${(e as Error).message}`;
+        await gravar(c.id, { status: "nao_enviado", erro: motivo });
+        resultados.push({ contato_id: c.id, status: "nao_enviado", motivo });
+        continue;
+      }
+      if (b.__sem_venda) { // sem venda registrada no dia anterior: não envia
+        motivo = `Sem venda de ${dataBR(dia)} na consulta à loja (${b.__sem_venda}); o resumo não é enviado sem venda.`;
+        if (!p.data.previa) await gravar(c.id, { status: "nao_enviado", erro: motivo });
+        resultados.push({ contato_id: c.id, status: "nao_enviado", motivo });
+        continue;
+      }
       const msg = [`📊 *Resumo de ${dataBR(dia)} — ${await lojaNome(c.store_id!)}*`, ...ITENS.filter((i) => c.status_itens.includes(i)).map((i) => b[i])].join("\n\n");
       if (p.data.previa && contato_id) return json({ ok: true, dia, enviados: 0, previa: msg });
-      const chave = `diario:${dia}:${c.id}`;
-      if (!(await registrar(chave, "diario", c.id, msg, !!contato_id))) continue;
-      try { await enviarTexto(c.telefone, msg); n++; } catch (e) { motivo = `Falha no WhatsApp: ${(e as Error).message}`; await db.from("whatsapp_status_envios").update({ status: "erro", erro: String((e as Error).message) }).eq("chave", chave); }
+      await gravar(c.id, { status: "enviando", mensagem: msg });
+      try {
+        await enviarTexto(c.telefone, msg); n++;
+        await gravar(c.id, { status: "enviado", erro: null });
+        resultados.push({ contato_id: c.id, status: "enviado", motivo: "" });
+      } catch (e) {
+        motivo = `Falha no WhatsApp: ${(e as Error).message}`;
+        await gravar(c.id, { status: "erro", erro: String((e as Error).message) });
+        resultados.push({ contato_id: c.id, status: "erro", motivo });
+      }
       await sleep(2000 + Math.random() * 2000);
     }
-    return json({ ok: true, dia, enviados: n, motivo });
+    return json({ ok: true, dia, enviados: n, motivo, resultados });
   } catch (e) {
     console.error(e);
     return json({ error: String((e as Error).message) }, 500);
