@@ -10,6 +10,7 @@ const erp = new Map<string, { precovenda: number; oferta?: [string, string] }>()
 let fila: { produto: string; usuario: number; preco: number }[] = [];
 let ponteFora = false;
 let envios = 0;
+let alteracoes = 0;
 
 /** Alguem abre a Administracao de Preco em Lote com esse usuario e efetiva: aplica e esvazia a fila dele. */
 function efetivar(usuario: number) {
@@ -29,6 +30,16 @@ const consultar: Consultar = async ({ relatorio, params = {} }) => {
         na_fila: fila.some((l) => l.produto === c && l.usuario === usuario),
         fila_outros: fila.some((l) => l.produto === c && l.usuario !== usuario),
       })) };
+    }
+    if (relatorio === "overpricing_preco_aplicar") {
+      // Modo automatico: altera o preco de venda na hora, so se ainda for o esperado.
+      return { ok: true, dados: String(params.itens).split(",").map((t) => {
+        const [c, preco, esperado] = t.split(":");
+        const p = erp.get(c);
+        const gravado = !!p && Math.abs(p.precovenda - Number(esperado)) < 0.005;
+        if (gravado) { p!.precovenda = Number(preco); alteracoes++; }
+        return { codigo: Number(c), gravado, precovenda: p?.precovenda ?? null };
+      }) };
     }
     if (relatorio === "overpricing_lote_retirar") {
       return { ok: true, dados: String(params.itens).split(",").map((t) => {
@@ -94,7 +105,7 @@ const camp = () => tabelas.overpricing_campanhas[0];
 const eventos = (tipo: string) => tabelas.overpricing_eventos.filter((e) => e.tipo === tipo).length;
 
 beforeEach(() => {
-  erp.clear(); fila = []; ponteFora = false; envios = 0;
+  erp.clear(); fila = []; ponteFora = false; envios = 0; alteracoes = 0;
   erp.set("10", { precovenda: 6.99 });
   erp.set("20", { precovenda: 39.9 });
   erp.set("30", { precovenda: 19.99, oferta: ["2026-12-22", "2026-12-26"] });
@@ -169,7 +180,7 @@ describe("motor do Overpricing - ciclo completo pelo lote do VR", () => {
     tabelas.overpricing_config[0].gravacao_habilitada = false;
     await rodar("2026-12-20T09:10:00Z", "2026-12-20T12:10:00Z");
     expect(envios).toBe(0);
-    expect(camp().ultimo_erro).toMatch(/desabilitado/);
+    expect(camp().ultimo_erro).toMatch(/desabilitada/);
     tabelas.overpricing_config[0].gravacao_habilitada = true;
     tabelas.overpricing_config[0].vr_usuario_lote = null;
     await rodar("2026-12-20T13:10:00Z", "2026-12-20T14:10:00Z");
@@ -203,5 +214,61 @@ describe("motor do Overpricing - ciclo completo pelo lote do VR", () => {
     expect(st("20")).toBe("conflito");
     expect(st("10")).toBe("ativo");
     expect(erp.get("20")!.precovenda).toBe(39.9);
+  });
+});
+
+describe("motor do Overpricing - modo automatico (o Hub altera o preco direto no VR)", () => {
+  beforeEach(() => { tabelas.overpricing_config[0].modo_aplicacao = "direto"; });
+
+  it("troca o preco no inicio e devolve no fim sozinho, sem passar pela fila do lote", async () => {
+    const preco: Record<string, number> = {};
+    await rodar("2026-12-18T15:10:00Z", "2027-01-02T15:10:00Z", (dia, hora) => {
+      if (hora === 5 || hora === 7) preco[`${dia} ${hora}h`] = erp.get("10")!.precovenda;
+    });
+    expect(preco["2026-12-20 5h"]).toBe(6.99);
+    expect(preco["2026-12-20 7h"]).toBe(7.99);   // mudou as 6h, ninguem efetivou nada
+    expect(preco["2026-12-31 7h"]).toBe(7.99);
+    expect(preco["2027-01-01 5h"]).toBe(7.99);
+    expect(preco["2027-01-01 7h"]).toBe(6.99);   // voltou as 6h do dia seguinte ao termino
+    expect(erp.get("20")!.precovenda).toBe(39.9);
+    expect(st("10")).toBe("encerrado");
+    expect(st("20")).toBe("encerrado");
+    expect(st("30")).toBe("conflito");           // em oferta no periodo
+    expect(st("50")).toBe("conflito");           // esta no lote de alguem da loja
+    expect(erp.get("50")!.precovenda).toBe(12.99);
+    expect(fila).toEqual([{ produto: "50", usuario: LOJA, preco: 11.99 }]);
+    expect(envios).toBe(0);
+    expect(alteracoes).toBe(4);                  // 2 produtos x (inicio + retorno), sem repetir
+    expect(camp().status).toBe("executada_parcialmente");
+    expect(camp().ultimo_erro).toBeNull();
+  });
+
+  it("preco alterado no VR durante a campanha nao e sobrescrito no retorno", async () => {
+    await rodar("2026-12-20T09:10:00Z", "2026-12-24T15:10:00Z");
+    expect(st("10")).toBe("ativo");
+    erp.get("10")!.precovenda = 8.49;
+    await rodar("2026-12-24T16:10:00Z", "2027-01-02T15:10:00Z");
+    expect(erp.get("10")!.precovenda).toBe(8.49);
+    expect(st("10")).toBe("conflito");
+    expect(st("20")).toBe("encerrado");
+  });
+
+  it("cancelamento devolve o preco na hora", async () => {
+    await rodar("2026-12-20T09:10:00Z", "2026-12-22T15:10:00Z");
+    expect(erp.get("10")!.precovenda).toBe(7.99);
+    camp().cancelado_em = "2026-12-22T15:30:00Z";
+    await rodar("2026-12-22T16:10:00Z", "2026-12-22T16:10:00Z");
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+    expect(erp.get("20")!.precovenda).toBe(39.9);
+    expect(st("10")).toBe("encerrado");
+    expect(camp().status).toBe("cancelada");
+  });
+
+  it("gravacao desligada: nao altera nenhum preco", async () => {
+    tabelas.overpricing_config[0].gravacao_habilitada = false;
+    await rodar("2026-12-20T09:10:00Z", "2026-12-20T12:10:00Z");
+    expect(alteracoes).toBe(0);
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+    expect(camp().ultimo_erro).toMatch(/desabilitada/);
   });
 });

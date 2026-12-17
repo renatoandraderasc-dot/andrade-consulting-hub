@@ -123,10 +123,19 @@ Deno.serve(async (req) => {
       }
       if (gravacao && !usuarioVr) return json({ erro: "escolha o usuario do VR que recebe o lote antes de habilitar o envio" });
       const etiqueta = c.etiqueta_eletronica === undefined ? atual.etiqueta_eletronica : Boolean(c.etiqueta_eletronica);
-      const linha = { store_id: storeId, etiqueta_eletronica: etiqueta, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, produtos_protegidos: protegidos, updated_at: new Date().toISOString(), updated_by: userId };
+      let modo = atual.modo_aplicacao;
+      if (c.modo_aplicacao !== undefined && c.modo_aplicacao !== atual.modo_aplicacao) {
+        if (!admin) return json({ erro: "somente o administrador troca a forma de aplicar o preco no ERP" }, 403);
+        if (c.modo_aplicacao !== "lote" && c.modo_aplicacao !== "direto") return json({ erro: "forma de aplicar o preco invalida" });
+        // Trocar no meio de uma campanha deixaria produtos na fila do lote sem ninguem acompanhar, ou o contrario.
+        const { data: abertas } = await service.from("overpricing_campanhas").select("id").eq("store_id", storeId).in("status", STATUS_EM_ANDAMENTO).limit(1);
+        if (abertas?.length) return json({ erro: "ha campanha em andamento nesta loja; encerre ou cancele antes de trocar a forma de aplicar o preco" });
+        modo = c.modo_aplicacao;
+      }
+      const linha = { store_id: storeId, modo_aplicacao: modo, etiqueta_eletronica: etiqueta, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, produtos_protegidos: protegidos, updated_at: new Date().toISOString(), updated_by: userId };
       const { error } = await service.from("overpricing_config").upsert(linha, { onConflict: "store_id" });
       if (error) return json({ erro: error.message });
-      await auditar(storeId, null, "config_alterada", "configuracoes do Overpricing alteradas", { gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, protegidos: protegidos.length, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, etiqueta_eletronica: etiqueta });
+      await auditar(storeId, null, "config_alterada", "configuracoes do Overpricing alteradas", { gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, protegidos: protegidos.length, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, etiqueta_eletronica: etiqueta, modo_aplicacao: modo });
       return json({ ok: true });
     }
 
@@ -234,7 +243,7 @@ Deno.serve(async (req) => {
       const { hoje } = agoraBrasilia();
       if (camp.data_fim < hoje) return json({ erro: "a campanha ja terminou; ajuste as datas antes de aprovar" });
       const cfg = await carregarConfig(service, camp.store_id);
-      if (!cfg.vr_usuario_lote) return json({ erro: "falta escolher o usuario do VR que recebe o lote desta loja (Configuracoes)" });
+      if (!cfg.vr_usuario_lote) return json({ erro: "falta escolher o usuario do VR do Overpricing desta loja (Configuracoes)" });
       if (!cfg.gravacao_habilitada) return json({ erro: "o envio de lote ao ERP ainda nao foi habilitado para esta loja (Configuracoes). Faca antes o teste com 1 produto" });
       const { data: conexao } = await service.from("store_vr_config").select("sistema, codigo_loja, api_url").eq("store_id", camp.store_id).maybeSingle();
       if (!conexao?.api_url || String(conexao.sistema ?? "VR").toUpperCase() !== "VR") return json({ erro: "o Overpricing so grava preco em lojas com VR Master conectado" });
