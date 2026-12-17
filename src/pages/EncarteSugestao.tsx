@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import ClientLayout from "@/components/ClientLayout";
@@ -192,21 +192,20 @@ const EncarteSugestao = () => {
       });
   }, [storeId]);
 
-  // datas a partir do calendário escolhido
-  // ao abrir um encarte salvo, o calendário dele é aplicado sem trocar as datas e o modelo gravados
-  const manterDatas = useRef(false);
-  useEffect(() => {
-    if (manterDatas.current) { manterDatas.current = false; return; }
-    const op = opcoesLoja.find((o) => o.id === calendarioId);
+  // Datas e modelo só mudam quando a pessoa escolhe o encarte na lista: abrir um encarte salvo
+  // ou recarregar o calendário da loja nunca troca as datas e o modelo que estão na tela.
+  const escolherCalendario = (id: string) => {
+    setCalendarioId(id);
+    const op = opcoesLoja.find((o) => o.id === id);
     if (op) { setDataInicio(op.inicio); setDataFim(op.fim); return; }
-    const cal = calendarios.find((c) => c.id === calendarioId);
+    const cal = calendarios.find((c) => c.id === id);
     if (!cal) return;
     const ini = diaDoMes(cal.dia_inicio), fim = diaDoMes(cal.dia_fim);
     const periodo = ajustarDomingo(ini, fim, fechaDomingo);
     setDataInicio(periodo?.inicio ?? ini);
     setDataFim(periodo?.fim ?? fim);
     if (cal.modelo_id) setModeloId(cal.modelo_id);
-  }, [calendarioId, calendarios, opcoesLoja, fechaDomingo]);
+  };
 
   const trocarLoja = (id: string) => {
     setStoreId(id);
@@ -238,7 +237,7 @@ const EncarteSugestao = () => {
     setProgramadaEm(g.promocao_programada_em ?? null);
     setGeradoAutoEm(g.gerado_automatico ? g.criado_em : null);
     const calSalvo = campanhaDoPeriodo(opcoesLoja, g.data_inicio)?.id ?? g.calendario_id ?? "";
-    if (calSalvo !== calendarioId) { manterDatas.current = true; setCalendarioId(calSalvo); }
+    setCalendarioId(calSalvo);
     if (g.modelo_id) setModeloId(g.modelo_id);
     if (g.data_inicio) setDataInicio(g.data_inicio);
     if (g.data_fim) setDataFim(g.data_fim);
@@ -510,7 +509,7 @@ const EncarteSugestao = () => {
               calendarios={calendariosTela}
               notaCalendario={notaCalendario}
               calendarioId={calendarioId}
-              onCalendarioChange={setCalendarioId}
+              onCalendarioChange={escolherCalendario}
               modelos={modelos}
               modeloId={modeloId}
               onModeloChange={setModeloId}

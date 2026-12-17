@@ -177,7 +177,9 @@ Deno.serve(async (req) => {
       const { data } = await service.from("calendario_promocional").select("id, nome, agv_pct, destaque")
         .eq("id", campanhaId).eq("store_id", store_id).maybeSingle();
       campanha = (data as Row | null) ?? null;
-    } else if (/^\d{4}-\d{2}-\d{2}$/.test(String(data_inicio ?? ""))) {
+    }
+    // sem campanha valida desta loja, vale a que cobre a data de inicio
+    if (!campanha && /^\d{4}-\d{2}-\d{2}$/.test(String(data_inicio ?? ""))) {
       const { data } = await service.from("calendario_promocional").select("id, nome, agv_pct, destaque")
         .eq("store_id", store_id).lte("data_inicio", data_inicio).gte("data_fim", data_inicio).neq("nome", "")
         .order("data_inicio", { ascending: false }).limit(1);
