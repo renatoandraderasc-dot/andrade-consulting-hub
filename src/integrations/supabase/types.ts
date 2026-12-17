@@ -4155,6 +4155,296 @@ export type Database = {
           },
         ]
       }
+      overpricing_campanhas: {
+        Row: {
+          aprovado_em: string | null
+          aprovado_nome: string | null
+          aprovado_por: string | null
+          cancelado_em: string | null
+          cancelado_por: string | null
+          created_at: string
+          data_fim: string
+          data_inicio: string
+          descricao: string | null
+          executando_ate: string | null
+          falhas_seguidas: number
+          id: string
+          nome: string
+          regra_retorno: string
+          responsavel: string | null
+          responsavel_nome: string | null
+          status: string
+          store_id: string
+          tipo_reajuste: string
+          ultima_execucao: string | null
+          ultimo_erro: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          aprovado_em?: string | null
+          aprovado_nome?: string | null
+          aprovado_por?: string | null
+          cancelado_em?: string | null
+          cancelado_por?: string | null
+          created_at?: string
+          data_fim: string
+          data_inicio: string
+          descricao?: string | null
+          executando_ate?: string | null
+          falhas_seguidas?: number
+          id?: string
+          nome: string
+          regra_retorno?: string
+          responsavel?: string | null
+          responsavel_nome?: string | null
+          status?: string
+          store_id: string
+          tipo_reajuste?: string
+          ultima_execucao?: string | null
+          ultimo_erro?: string | null
+          updated_at?: string
+        }
+        Update: {
+          aprovado_em?: string | null
+          aprovado_nome?: string | null
+          aprovado_por?: string | null
+          cancelado_em?: string | null
+          cancelado_por?: string | null
+          created_at?: string
+          data_fim?: string
+          data_inicio?: string
+          descricao?: string | null
+          executando_ate?: string | null
+          falhas_seguidas?: number
+          id?: string
+          nome?: string
+          regra_retorno?: string
+          responsavel?: string | null
+          responsavel_nome?: string | null
+          status?: string
+          store_id?: string
+          tipo_reajuste?: string
+          ultima_execucao?: string | null
+          ultimo_erro?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "overpricing_campanhas_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      overpricing_config: {
+        Row: {
+          gravacao_habilitada: boolean
+          hora_programacao: number
+          limite_reajuste_pct: number
+          margem_maxima_pct: number | null
+          margem_minima_pct: number | null
+          produtos_protegidos: string[]
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+          vr_usuario_lote: number | null
+          vr_usuario_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          gravacao_habilitada?: boolean
+          hora_programacao?: number
+          limite_reajuste_pct?: number
+          margem_maxima_pct?: number | null
+          margem_minima_pct?: number | null
+          produtos_protegidos?: string[]
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+          vr_usuario_lote?: number | null
+          vr_usuario_nome?: string | null
+        }
+        Update: {
+          gravacao_habilitada?: boolean
+          hora_programacao?: number
+          limite_reajuste_pct?: number
+          margem_maxima_pct?: number | null
+          margem_minima_pct?: number | null
+          produtos_protegidos?: string[]
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          vr_usuario_lote?: number | null
+          vr_usuario_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "overpricing_config_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: true
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      overpricing_eventos: {
+        Row: {
+          campanha_id: string | null
+          campanha_nome: string | null
+          codigo: string | null
+          created_at: string
+          detalhe: NonNullable<Json>
+          id: number
+          mensagem: string | null
+          store_id: string
+          tipo: string
+          usuario: string | null
+          usuario_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          campanha_id?: string | null
+          campanha_nome?: string | null
+          codigo?: string | null
+          created_at?: string
+          detalhe?: NonNullable<Json>
+          id?: number
+          mensagem?: string | null
+          store_id: string
+          tipo: string
+          usuario?: string | null
+          usuario_nome?: string | null
+        }
+        Update: {
+          campanha_id?: string | null
+          campanha_nome?: string | null
+          codigo?: string | null
+          created_at?: string
+          detalhe?: NonNullable<Json>
+          id?: number
+          mensagem?: string | null
+          store_id?: string
+          tipo?: string
+          usuario?: string | null
+          usuario_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "overpricing_eventos_campanha_id_fkey"
+            columns: ["campanha_id"]
+            isOneToOne: false
+            referencedRelation: "overpricing_campanhas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "overpricing_eventos_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      overpricing_itens: {
+        Row: {
+          campanha_id: string
+          codigo: string
+          conferido_em: string | null
+          confirmado_em: string | null
+          custo: number | null
+          descricao: string | null
+          ean: string | null
+          encerrado_em: string | null
+          id: string
+          m1: string | null
+          m2: string | null
+          m3: string | null
+          observacao: string | null
+          preco_erp_antes: number | null
+          preco_erp_ultimo: number | null
+          preco_original: number
+          preco_programado: number
+          preco_retorno_aplicado: number | null
+          preco_retorno_definido: number | null
+          programado_em: string | null
+          retorno_programado_em: string | null
+          status: string
+          store_id: string
+          tentativas: number
+        }
+        ComputedFields: never
+        Insert: {
+          campanha_id: string
+          codigo: string
+          conferido_em?: string | null
+          confirmado_em?: string | null
+          custo?: number | null
+          descricao?: string | null
+          ean?: string | null
+          encerrado_em?: string | null
+          id?: string
+          m1?: string | null
+          m2?: string | null
+          m3?: string | null
+          observacao?: string | null
+          preco_erp_antes?: number | null
+          preco_erp_ultimo?: number | null
+          preco_original: number
+          preco_programado: number
+          preco_retorno_aplicado?: number | null
+          preco_retorno_definido?: number | null
+          programado_em?: string | null
+          retorno_programado_em?: string | null
+          status?: string
+          store_id: string
+          tentativas?: number
+        }
+        Update: {
+          campanha_id?: string
+          codigo?: string
+          conferido_em?: string | null
+          confirmado_em?: string | null
+          custo?: number | null
+          descricao?: string | null
+          ean?: string | null
+          encerrado_em?: string | null
+          id?: string
+          m1?: string | null
+          m2?: string | null
+          m3?: string | null
+          observacao?: string | null
+          preco_erp_antes?: number | null
+          preco_erp_ultimo?: number | null
+          preco_original?: number
+          preco_programado?: number
+          preco_retorno_aplicado?: number | null
+          preco_retorno_definido?: number | null
+          programado_em?: string | null
+          retorno_programado_em?: string | null
+          status?: string
+          store_id?: string
+          tentativas?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "overpricing_itens_campanha_id_fkey"
+            columns: ["campanha_id"]
+            isOneToOne: false
+            referencedRelation: "overpricing_campanhas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "overpricing_itens_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       painel_mensal: {
         Row: {
           ano: number

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, Download, Info, RefreshCw, Search } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { AlertTriangle, ArrowDown, ArrowUp, Download, Info, RefreshCw, Search, TrendingUp } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import ClientLayout from "@/components/ClientLayout";
@@ -10,6 +11,7 @@ import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
+import { CHAVE_IMPORTACAO, type PacoteImportacao } from "@/lib/overpricing";
 import {
   CENARIOS, PRIORIDADES, TODOS, agruparPorFamilia, alternarSelecao, filtrarItens, filtrosIniciais,
   ganhoPorMercadologico, linhasExportacao, normalizarItens, ordenarPadrao, ordenarPor, periodosPadrao, resumir,
@@ -60,6 +62,7 @@ type Entrada =
 
 export default function OportunidadeFestas() {
   const { user, isGlobalAdmin } = useAuth();
+  const navigate = useNavigate();
   const { permiteDept, restrito } = useDepartamentosPermitidos();
   const padrao = useMemo(() => periodosPadrao(anoBrasilia()), []);
 
@@ -191,6 +194,23 @@ export default function OportunidadeFestas() {
 
   const nomeLoja = lojas.find((l) => l.id === storeId)?.name ?? "";
   const periodoMudou = !!consultado && JSON.stringify(consultado.periodo) !== JSON.stringify(periodo);
+
+  // Leva os selecionados, com o preco do cenario escolhido, para a Nova Programacao do Overpricing.
+  const programar = () => {
+    const escolhidos = ordenarPadrao(itens.filter((i) => selecionados.has(i.uid)), cenario)
+      .filter((i) => i.precoAtual !== null && i.precoAtual > 0 && (i.cenarios[cenario].preco ?? 0) > 0);
+    if (!escolhidos.length) return;
+    const pacote: PacoteImportacao = {
+      storeId, origem: `Oportunidade de Festas, cenário ${cenario}%`,
+      itens: escolhidos.map((i) => ({
+        codigo: i.codigo, ean: i.ean, descricao: i.descricao, m1: i.m1, m2: i.m2, m3: i.m3, custo: i.custo,
+        precoAtual: i.precoAtual as number, precoProgramado: i.cenarios[cenario].preco as number, precoRetorno: null, emOferta: i.emOferta,
+      })),
+    };
+    sessionStorage.setItem(CHAVE_IMPORTACAO, JSON.stringify(pacote));
+    saveSelectedStore(storeId);
+    navigate("/precificacao/overpricing");
+  };
 
   const exportar = () => {
     const escolhidos = ordenarPadrao(itens.filter((i) => selecionados.has(i.uid)), cenario);
@@ -406,9 +426,14 @@ export default function OportunidadeFestas() {
                 <p className="text-sm text-muted-foreground">
                   {filtrados.length.toLocaleString("pt-BR")} de {itens.length.toLocaleString("pt-BR")} itens · {selecionados.size.toLocaleString("pt-BR")} selecionados
                 </p>
-                <Button variant="outline" size="sm" onClick={exportar} disabled={selecionados.size === 0}>
-                  <Download className="mr-2 h-4 w-4" /> Exportar selecionados (.xlsx)
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={exportar} disabled={selecionados.size === 0}>
+                    <Download className="mr-2 h-4 w-4" /> Exportar selecionados (.xlsx)
+                  </Button>
+                  <Button size="sm" onClick={programar} disabled={selecionados.size === 0}>
+                    <TrendingUp className="mr-2 h-4 w-4" /> Programar no Overpricing
+                  </Button>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
