@@ -31,12 +31,14 @@ export interface ConfigOverpricing {
   margem_maxima_pct: number | null; hora_programacao: number; produtos_protegidos: string[];
   /** codigo e nome do usuario do VR cuja fila de Administracao de Preco em Lote recebe os produtos */
   vr_usuario_lote: number | null; vr_usuario_nome: string | null;
+  /** a loja inteira tem etiqueta eletronica de gondola */
+  etiqueta_eletronica: boolean;
 }
 /** Usuario do VR devolvido pela consulta da loja, com quantos produtos ele tem hoje na fila do lote. */
 export interface UsuarioVr { codigo: number; nome: string; nome_completo: string; na_fila: number }
 export const CONFIG_PADRAO: ConfigOverpricing = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null, margem_maxima_pct: null, hora_programacao: 6, produtos_protegidos: [],
-  vr_usuario_lote: null, vr_usuario_nome: null,
+  vr_usuario_lote: null, vr_usuario_nome: null, etiqueta_eletronica: false,
 };
 
 /** Produto na montagem da campanha (antes de salvar). */
@@ -79,7 +81,7 @@ export const TIPOS_REAJUSTE: { valor: TipoReajuste; rotulo: string }[] = [
   { valor: "valor_fixo", rotulo: "Acréscimo em reais" },
   { valor: "margem", rotulo: "Margem desejada" },
   { valor: "manual", rotulo: "Preço manual por produto" },
-  { valor: "sugestao", rotulo: "Sugestão da Oportunidade de Festas" },
+  { valor: "sugestao", rotulo: "Sugestão de outra tela (Festas ou Fim de semana)" },
 ];
 export const REGRAS_RETORNO: { valor: RegraRetorno; rotulo: string; ajuda: string }[] = [
   { valor: "original", rotulo: "Voltar ao preço original", ajuda: "Volta ao preço lido no ERP quando o lote foi enviado. Se alguém mudar o preço durante a campanha, o produto fica em conflito e nada é sobrescrito." },
@@ -209,6 +211,19 @@ export function diasDoMes(ano: number, mes: number): string[] {
 }
 export const valeNoDia = (c: { data_inicio: string; data_fim: string }, dia: string) => c.data_inicio <= dia && dia <= c.data_fim;
 
-/** Passagem de produtos da Oportunidade de Festas para a Nova Programacao (mesma aba do navegador). */
+/** Passagem de produtos de outra tela (Oportunidade de Festas, Margens > Fim de semana) para a Nova Programacao, na mesma aba do navegador. */
 export const CHAVE_IMPORTACAO = "overpricing_importar";
-export interface PacoteImportacao { storeId: string; origem: string; itens: ItemRascunho[] }
+export interface PacoteImportacao {
+  storeId: string; origem: string; itens: ItemRascunho[];
+  /** sugestoes para o formulario da campanha; o usuario pode trocar */
+  nome?: string; inicio?: string; fim?: string;
+}
+
+/** Sabado e domingo do proximo fim de semana. No sabado, e o de hoje; no domingo, o da semana seguinte. */
+export function proximoFimDeSemana(hoje: string): { inicio: string; fim: string } {
+  const d = new Date(`${hoje}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7));
+  const inicio = d.toISOString().slice(0, 10);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return { inicio, fim: d.toISOString().slice(0, 10) };
+}

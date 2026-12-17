@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Search } from "lucide-react";
+import { Download, RefreshCw, Search, TrendingUp } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { salvarWorkbook } from "@/lib/exportBranding";
+import { CHAVE_IMPORTACAO, proximoFimDeSemana, type PacoteImportacao } from "@/lib/overpricing";
+import { saveSelectedStore } from "@/lib/selectedStore";
 import {
   DIAS_OPCOES, NIVEIS, PARAMETROS_PADRAO, STATUS_FDS, calcularFds, estaSelecionada, exportarFds, filtrarFds,
   normalizarFds, resumirFds, type FiltrosFds, type Nivel, type ParametrosFds,
@@ -27,6 +30,7 @@ const numero = (v: string) => { const n = Number(v.replace(",", ".")); return Nu
 
 export default function FimDeSemanaTab({ storeId, nomeLoja, ativa }: { storeId: string; nomeLoja: string; ativa: boolean }) {
   const { permiteDept } = useDepartamentosPermitidos();
+  const navigate = useNavigate();
   const [dias, setDias] = useState<number>(90);
   const extras = useMemo(() => ({ dias }), [dias]);
   const rel = useRelatorioMargem(storeId, "margem_fim_de_semana", extras, ativa);
@@ -54,6 +58,23 @@ export default function FimDeSemanaTab({ storeId, nomeLoja, ativa }: { storeId: 
   const todosMarcados = filtrados.length > 0 && filtrados.every((l) => estaSelecionada(l, manuais));
   const marcarTodos = (v: boolean) => setManuais((m) => { const n = new Map(m); for (const l of filtrados) n.set(l.uid, v); return n; });
   const setPontos = (nivel: Nivel, v: string) => setParametros((p) => ({ ...p, pontos: { ...p.pontos, [nivel]: numero(v) } }));
+
+  // Leva os selecionados, com o preco de fim de semana calculado aqui, para a Nova Programacao do Overpricing.
+  const programaveis = useMemo(() => selecionadas.filter((l) => /^\d{1,9}$/.test(l.codigo) && l.precoAtual !== null && l.precoAtual > 0 && l.precoFds !== null && l.precoFds > l.precoAtual), [selecionadas]);
+  const programar = () => {
+    if (!programaveis.length) return;
+    const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    const pacote: PacoteImportacao = {
+      storeId, nome: "Fim de semana", origem: `Margens › Fim de semana (${dias} dias)`, ...proximoFimDeSemana(hoje),
+      itens: programaveis.map((l) => ({
+        codigo: l.codigo, ean: l.ean, descricao: l.descricao, m1: l.departamento, m2: "", m3: "", custo: l.custo,
+        precoAtual: l.precoAtual as number, precoProgramado: l.precoFds as number, precoRetorno: null, emOferta: l.emOferta,
+      })),
+    };
+    sessionStorage.setItem(CHAVE_IMPORTACAO, JSON.stringify(pacote));
+    saveSelectedStore(storeId);
+    navigate("/precificacao/overpricing");
+  };
 
   const exportar = () => {
     if (!selecionadas.length) return;
@@ -128,9 +149,14 @@ export default function FimDeSemanaTab({ storeId, nomeLoja, ativa }: { storeId: 
               <p className="text-sm text-muted-foreground">
                 {filtrados.length.toLocaleString("pt-BR")} de {linhas.length.toLocaleString("pt-BR")} itens · {selecionadas.length.toLocaleString("pt-BR")} selecionados
               </p>
-              <Button variant="outline" size="sm" onClick={exportar} disabled={selecionadas.length === 0}>
-                <Download className="mr-2 h-4 w-4" /> Exportar lista do fim de semana
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={exportar} disabled={selecionadas.length === 0}>
+                  <Download className="mr-2 h-4 w-4" /> Exportar lista do fim de semana
+                </Button>
+                <Button size="sm" onClick={programar} disabled={programaveis.length === 0} title="Só vão os selecionados com preço de fim de semana maior que o atual">
+                  <TrendingUp className="mr-2 h-4 w-4" /> Programar no Overpricing ({programaveis.length.toLocaleString("pt-BR")})
+                </Button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
