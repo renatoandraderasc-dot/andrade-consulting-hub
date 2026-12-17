@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agruparPorFamilia, alternarSelecao, filtrarItens, filtrosIniciais, ganhoPorMercadologico,
-  linhasExportacao, normalizarItens, ordenarPadrao, periodosPadrao, resumir,
+  linhasExportacao, normalizarItens, ordenarPadrao, periodosPadrao, resumir, selecionadosNoFiltro,
 } from "./oportunidadeFestas";
 
 const linha = (o: Record<string, unknown>) => ({
@@ -63,6 +63,15 @@ describe("Oportunidade de Festas", () => {
     expect([...sel].sort()).toEqual([itens[0].uid, itens[1].uid].sort());
     expect(alternarSelecao(sel, itens[1], itens, false).size).toBe(0);
     expect(alternarSelecao(new Set(), itens[2], itens, true).size).toBe(1);
+  });
+
+  it("envia só o que está marcado no mercadológico deixado no filtro", () => {
+    const todos = new Set(itens.map((i) => i.uid));
+    expect(selecionadosNoFiltro(itens, todos, filtrosIniciais).map((i) => i.codigo)).toEqual(["10", "11", "12"]);
+    // Com MERCEARIA na tela, as bebidas marcadas antes não vão.
+    expect(selecionadosNoFiltro(itens, todos, { ...filtrosIniciais, m1: "MERCEARIA" }).map((i) => i.codigo)).toEqual(["12"]);
+    // Sem marcar, nada vai.
+    expect(selecionadosNoFiltro(itens, new Set(), filtrosIniciais)).toEqual([]);
   });
 
   it("soma o ganho por mercadológico 1 e exporta o preço do cenário", () => {

@@ -14,7 +14,7 @@ import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
 import { CHAVE_IMPORTACAO, type PacoteImportacao } from "@/lib/overpricing";
 import {
   CENARIOS, PRIORIDADES, TODOS, agruparPorFamilia, alternarSelecao, filtrarItens, filtrosIniciais,
-  ganhoPorMercadologico, linhasExportacao, normalizarItens, ordenarPadrao, ordenarPor, periodosPadrao, resumir,
+  ganhoPorMercadologico, linhasExportacao, normalizarItens, ordenarPadrao, ordenarPor, periodosPadrao, resumir, selecionadosNoFiltro,
   type Cenario, type ColunaOrdem, type FiltrosFesta, type ItemFesta,
 } from "@/lib/oportunidadeFestas";
 import { Card } from "@/components/ui/card";
@@ -150,6 +150,8 @@ export default function OportunidadeFestas() {
   }, [itens, filtros.m1, filtros.m2]);
 
   const filtrados = useMemo(() => filtrarItens(itens, filtros), [itens, filtros]);
+  // Só conta como selecionado o que está marcado no mercadológico deixado no filtro.
+  const paraEnvio = useMemo(() => selecionadosNoFiltro(itens, selecionados, filtros), [itens, selecionados, filtros.m1, filtros.m2, filtros.m3]);
   const resumo = useMemo(() => resumir(filtrados, cenario), [filtrados, cenario]);
   const grafico = useMemo(() => ganhoPorMercadologico(filtrados, cenario), [filtrados, cenario]);
   const ordenados = useMemo(
@@ -197,7 +199,7 @@ export default function OportunidadeFestas() {
 
   // Leva os selecionados, com o preco do cenario escolhido, para a Nova Programacao do Overpricing.
   const programar = () => {
-    const escolhidos = ordenarPadrao(itens.filter((i) => selecionados.has(i.uid)), cenario)
+    const escolhidos = ordenarPadrao(paraEnvio, cenario)
       .filter((i) => i.precoAtual !== null && i.precoAtual > 0 && (i.cenarios[cenario].preco ?? 0) > 0);
     if (!escolhidos.length) return;
     const pacote: PacoteImportacao = {
@@ -213,7 +215,7 @@ export default function OportunidadeFestas() {
   };
 
   const exportar = () => {
-    const escolhidos = ordenarPadrao(itens.filter((i) => selecionados.has(i.uid)), cenario);
+    const escolhidos = ordenarPadrao(paraEnvio, cenario);
     if (!escolhidos.length) return;
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(linhasExportacao(escolhidos, cenario));
@@ -424,14 +426,14 @@ export default function OportunidadeFestas() {
             <Card className="p-0">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                 <p className="text-sm text-muted-foreground">
-                  {filtrados.length.toLocaleString("pt-BR")} de {itens.length.toLocaleString("pt-BR")} itens · {selecionados.size.toLocaleString("pt-BR")} selecionados
+                  {filtrados.length.toLocaleString("pt-BR")} de {itens.length.toLocaleString("pt-BR")} itens · {paraEnvio.length.toLocaleString("pt-BR")} selecionados
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={exportar} disabled={selecionados.size === 0}>
+                  <Button variant="outline" size="sm" onClick={exportar} disabled={paraEnvio.length === 0}>
                     <Download className="mr-2 h-4 w-4" /> Exportar selecionados (.xlsx)
                   </Button>
-                  <Button size="sm" onClick={programar} disabled={selecionados.size === 0}>
-                    <TrendingUp className="mr-2 h-4 w-4" /> Programar no Overpricing
+                  <Button size="sm" onClick={programar} disabled={paraEnvio.length === 0}>
+                    <TrendingUp className="mr-2 h-4 w-4" /> Programar no Overpricing ({paraEnvio.length.toLocaleString("pt-BR")})
                   </Button>
                 </div>
               </div>

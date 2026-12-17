@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PARAMETROS_PADRAO, calcularFds, estaSelecionada, normalizarFds, normalizarMargemVenda,
-  precoTerminacao9, resumirFds, resumirMargemVenda,
+  precoTerminacao9, resumirFds, resumirMargemVenda, selecionadasParaEnvio,
 } from "@/lib/margens";
 
 const item = (extra: Record<string, unknown> = {}) => normalizarFds([{
@@ -47,6 +47,19 @@ describe("fim de semana", () => {
     expect(estaSelecionada(avaliar, new Map())).toBe(false);
     expect(estaSelecionada(entra, new Map([[entra.uid, false]]))).toBe(false);
     expect(estaSelecionada(avaliar, new Map([[avaliar.uid, true]]))).toBe(true);
+  });
+
+  it("envia só o que está marcado nos departamentos deixados no filtro", () => {
+    const bebida = calcularFds(item({ codigo: "1", departamento: "BEBIDAS" }), PARAMETROS_PADRAO);
+    const limpeza = calcularFds(item({ codigo: "2", departamento: "LIMPEZA" }), PARAMETROS_PADRAO);
+    const linhas = [bebida, limpeza];
+    // Sem departamento escolhido valem todos os marcados.
+    expect(selecionadasParaEnvio(linhas, new Map(), []).map((l) => l.codigo)).toEqual(["1", "2"]);
+    // Tirar LIMPEZA do filtro tira os produtos dela do envio, mesmo marcados.
+    expect(selecionadasParaEnvio(linhas, new Map(), ["BEBIDAS"]).map((l) => l.codigo)).toEqual(["1"]);
+    expect(selecionadasParaEnvio(linhas, new Map([[limpeza.uid, true]]), ["BEBIDAS"]).map((l) => l.codigo)).toEqual(["1"]);
+    // Desmarcado à mão não vai, mesmo com o departamento na tela.
+    expect(selecionadasParaEnvio(linhas, new Map([[bebida.uid, false]]), ["BEBIDAS"])).toEqual([]);
   });
 
   it("estima o ganho de um fim de semana", () => {

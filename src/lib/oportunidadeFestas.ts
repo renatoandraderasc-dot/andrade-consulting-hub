@@ -257,6 +257,16 @@ export function alternarSelecao(selecionados: Set<string>, item: ItemFesta, todo
   return novo;
 }
 
+/**
+ * O que vai para o envio e a exportação: só o que está marcado e pertence ao
+ * mercadológico deixado no filtro. Trocar o departamento da tela tira do envio
+ * os produtos marcados nos outros.
+ */
+export function selecionadosNoFiltro(itens: ItemFesta[], selecionados: Set<string>, f: Pick<FiltrosFesta, "m1" | "m2" | "m3">): ItemFesta[] {
+  return itens.filter((i) => selecionados.has(i.uid)
+    && (f.m1 === TODOS || i.m1 === f.m1) && (f.m2 === TODOS || i.m2 === f.m2) && (f.m3 === TODOS || i.m3 === f.m3));
+}
+
 export function linhasExportacao(itens: ItemFesta[], cenario: Cenario) {
   return itens.map((i) => ({
     "Código": i.codigo,

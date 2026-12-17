@@ -7,7 +7,7 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { CHAVE_IMPORTACAO, proximoFimDeSemana, type PacoteImportacao } from "@/lib/overpricing";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import {
-  DIAS_OPCOES, NIVEIS, PARAMETROS_PADRAO, STATUS_FDS, calcularFds, estaSelecionada, exportarFds, filtrarFds,
+  DIAS_OPCOES, NIVEIS, PARAMETROS_PADRAO, STATUS_FDS, calcularFds, estaSelecionada, selecionadasParaEnvio, exportarFds, filtrarFds,
   normalizarFds, resumirFds, type FiltrosFds, type Nivel, type ParametrosFds,
 } from "@/lib/margens";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,8 @@ export default function FimDeSemanaTab({ storeId, nomeLoja, ativa }: { storeId: 
   const linhas = useMemo(() => (itens ?? []).map((i) => calcularFds(i, parametros)), [itens, parametros]);
   const departamentos = useMemo(() => [...new Set(linhas.map((i) => i.departamento))].sort((a, b) => a.localeCompare(b, "pt-BR")), [linhas]);
   const filtrados = useMemo(() => filtrarFds(linhas, filtros), [linhas, filtros]);
-  const selecionadas = useMemo(() => linhas.filter((l) => estaSelecionada(l, manuais)), [linhas, manuais]);
+  // Só conta como selecionado o que está marcado nos departamentos deixados no filtro.
+  const selecionadas = useMemo(() => selecionadasParaEnvio(linhas, manuais, filtros.departamentos), [linhas, manuais, filtros.departamentos]);
   const resumo = useMemo(() => resumirFds(selecionadas, dias), [selecionadas, dias]);
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const visiveis = filtrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);

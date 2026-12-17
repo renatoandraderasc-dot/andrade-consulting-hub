@@ -198,6 +198,15 @@ export function estaSelecionada(linha: LinhaFds, manuais: Map<string, boolean>):
   return manuais.get(linha.uid) ?? linha.status === "Entra";
 }
 
+/**
+ * O que vai para o envio e a exportação: só o que está marcado e pertence aos
+ * departamentos deixados no filtro. Tirar um departamento da tela tira os
+ * produtos dele do envio; sem departamento escolhido, valem todos.
+ */
+export function selecionadasParaEnvio(linhas: LinhaFds[], manuais: Map<string, boolean>, departamentos: string[]): LinhaFds[] {
+  return linhas.filter((l) => (departamentos.length === 0 || departamentos.includes(l.departamento)) && estaSelecionada(l, manuais));
+}
+
 export interface FiltrosFds { busca: string; departamentos: string[]; niveis: string[]; status: string[] }
 
 export function filtrarFds(linhas: LinhaFds[], f: FiltrosFds): LinhaFds[] {
