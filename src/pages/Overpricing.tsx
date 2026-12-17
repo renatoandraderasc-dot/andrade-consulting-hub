@@ -99,7 +99,7 @@ export default function Overpricing() {
   // Calendario, historico e configuracoes
   const [mes, setMes] = useState(() => hojeBrasilia().slice(0, 7));
   const [filtroEvento, setFiltroEvento] = useState("");
-  const [cfgForm, setCfgForm] = useState<{ limite: string; min: string; max: string; hora: string; protegidos: string; gravacao: boolean; usuario: string; usuarioNome: string }>({ limite: "15", min: "", max: "", hora: "6", protegidos: "", gravacao: false, usuario: "", usuarioNome: "" });
+  const [cfgForm, setCfgForm] = useState<{ limite: string; min: string; max: string; hora: string; protegidos: string; gravacao: boolean; usuario: string; usuarioNome: string; etiqueta: boolean }>({ limite: "15", min: "", max: "", hora: "6", protegidos: "", gravacao: false, usuario: "", usuarioNome: "", etiqueta: false });
   const [usuariosVr, setUsuariosVr] = useState<UsuarioVr[] | null>(null);
   const [buscandoUsuarios, setBuscandoUsuarios] = useState(false);
 
@@ -132,14 +132,14 @@ export default function Overpricing() {
       margem_maxima_pct: cfg.data.margem_maxima_pct === null ? null : Number(cfg.data.margem_maxima_pct),
       hora_programacao: Number(cfg.data.hora_programacao), produtos_protegidos: (cfg.data.produtos_protegidos ?? []).map(String),
       vr_usuario_lote: cfg.data.vr_usuario_lote === null || cfg.data.vr_usuario_lote === undefined ? null : Number(cfg.data.vr_usuario_lote),
-      vr_usuario_nome: cfg.data.vr_usuario_nome ?? null,
+      vr_usuario_nome: cfg.data.vr_usuario_nome ?? null, etiqueta_eletronica: cfg.data.etiqueta_eletronica === true,
     } : CONFIG_PADRAO;
     setConfig(conf);
     setCfgForm({
       limite: String(conf.limite_reajuste_pct), min: conf.margem_minima_pct === null ? "" : String(conf.margem_minima_pct),
       max: conf.margem_maxima_pct === null ? "" : String(conf.margem_maxima_pct), hora: String(conf.hora_programacao),
       protegidos: conf.produtos_protegidos.join(", "), gravacao: conf.gravacao_habilitada,
-      usuario: conf.vr_usuario_lote === null ? "" : String(conf.vr_usuario_lote), usuarioNome: conf.vr_usuario_nome ?? "",
+      usuario: conf.vr_usuario_lote === null ? "" : String(conf.vr_usuario_lote), usuarioNome: conf.vr_usuario_nome ?? "", etiqueta: conf.etiqueta_eletronica,
     });
     setUsuariosVr(null);
 
@@ -171,13 +171,18 @@ export default function Overpricing() {
     try { pacote = JSON.parse(sessionStorage.getItem(CHAVE_IMPORTACAO) ?? "null"); } catch { pacote = null; }
     if (!pacote || pacote.storeId !== storeId || !Array.isArray(pacote.itens) || !pacote.itens.length) return;
     sessionStorage.removeItem(CHAVE_IMPORTACAO);
-    setForm({ ...formularioVazio(), nome: "Oportunidades Festas", tipo: "sugestao", valor: "" });
+    const base = formularioVazio();
+    setForm({
+      ...base, nome: pacote.nome ?? "Oportunidades Festas", tipo: "sugestao", valor: "", terminante: "nenhum",
+      inicio: pacote.inicio && pacote.inicio >= hojeBrasilia() ? pacote.inicio : base.inicio,
+      fim: pacote.fim && pacote.fim >= (pacote.inicio ?? "") && pacote.fim >= hojeBrasilia() ? pacote.fim : base.fim,
+    });
     setRascunho(pacote.itens);
     setOrigem(pacote.origem);
     setRecusados([]);
     setPagina(1);
     setAba("nova");
-    toast.success(`${pacote.itens.length} produto(s) trazidos da Oportunidade de Festas.`);
+    toast.success(`${pacote.itens.length} produto(s) trazidos de ${pacote.origem}.`);
   }, [storeId]);
 
   const chamar = async (body: Record<string, unknown>) => {
@@ -393,7 +398,7 @@ export default function Overpricing() {
       config: {
         limite_reajuste_pct: numeroBr(cfgForm.limite), margem_minima_pct: cfgForm.min.trim() ? numeroBr(cfgForm.min) : null,
         margem_maxima_pct: cfgForm.max.trim() ? numeroBr(cfgForm.max) : null, hora_programacao: Number(cfgForm.hora),
-        produtos_protegidos: lerCodigos(cfgForm.protegidos), gravacao_habilitada: cfgForm.gravacao,
+        produtos_protegidos: lerCodigos(cfgForm.protegidos), gravacao_habilitada: cfgForm.gravacao, etiqueta_eletronica: cfgForm.etiqueta,
         ...(isGlobalAdmin ? { vr_usuario_lote: /^\d{1,9}$/.test(cfgForm.usuario.trim()) && Number(cfgForm.usuario) > 0 ? Number(cfgForm.usuario) : null, vr_usuario_nome: cfgForm.usuarioNome } : {}),
       },
     });
@@ -518,7 +523,8 @@ export default function Overpricing() {
                   <span>
                     O Hub envia os preços para a Administração de Preço em Lote do VR{config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} às {config.hora_programacao}h do dia de início e às {config.hora_programacao}h do dia seguinte ao término. O preço só muda quando alguém efetiva o lote no VR Master; o Hub confere a cada hora e avisa aqui se o lote ficar parado.
                     Faturamento, margem realizada e ganho incremental entram na Análise de Resultados, na próxima etapa. Para escolher produtos, use a{" "}
-                    <Link to="/precificacao/festas" className="font-medium text-primary underline-offset-2 hover:underline">Oportunidade de Festas</Link>.
+                    <Link to="/precificacao/festas" className="font-medium text-primary underline-offset-2 hover:underline">Oportunidade de Festas</Link> ou{" "}
+                    <Link to="/precificacao/margens" className="font-medium text-primary underline-offset-2 hover:underline">Margens › Fim de semana</Link>.
                   </span>
                 </Card>
               </>
@@ -617,12 +623,18 @@ export default function Overpricing() {
                   O Hub envia o lote ao VR em {dataBr(form.inicio)} às {config.hora_programacao}h e o lote de retorno em {dataBr(somarDias(form.fim, 1))} às {config.hora_programacao}h. Em cada um, o preço muda quando o lote for efetivado na Administração de Preço em Lote do VR.
                 </p>
               ) : <p className="text-xs text-destructive">O início não pode ser antes de hoje e o término não pode ser antes do início.</p>}
+              <p className={`text-xs ${config.etiqueta_eletronica ? "text-muted-foreground" : "text-amber-600"}`}>
+                {config.etiqueta_eletronica
+                  ? "Loja com etiqueta eletrônica: o preço na gôndola acompanha o VR quando o lote é efetivado."
+                  : "Esta loja não está marcada com etiqueta eletrônica: as etiquetas de papel precisam ser trocadas quando o lote for efetivado, no início e no retorno. Use o Excel da campanha como lista de troca."}
+              </p>
             </Card>
 
             <Card className="space-y-3 p-4">
               <h2 className="text-sm font-semibold">Produtos</h2>
               <div className="flex flex-wrap items-end gap-2">
                 <Button variant="outline" asChild><Link to="/precificacao/festas">Escolher na Oportunidade de Festas</Link></Button>
+                <Button variant="outline" asChild><Link to="/precificacao/margens">Escolher em Margens › Fim de semana</Link></Button>
                 <input ref={arquivoRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => importarArquivo(e.target.files?.[0])} />
                 <Button variant="outline" disabled={buscando || !storeId} onClick={() => arquivoRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Importar Excel ou CSV</Button>
                 <div className="flex min-w-[260px] flex-1 items-end gap-2">
@@ -798,6 +810,13 @@ export default function Overpricing() {
                 <Label className="text-xs text-muted-foreground">Produtos protegidos (códigos que nunca entram em campanha)</Label>
                 <Textarea value={cfgForm.protegidos} onChange={(e) => setCfgForm({ ...cfgForm, protegidos: e.target.value })} rows={3} placeholder="1234, 5678" disabled={!podeGerir} />
               </div>
+              <div className="flex items-start gap-3 rounded-md border border-border p-3">
+                <Switch checked={cfgForm.etiqueta} onCheckedChange={(v) => setCfgForm({ ...cfgForm, etiqueta: v })} disabled={!podeGerir} aria-label="Loja com etiqueta eletrônica" />
+                <div className="text-sm">
+                  <p className="font-medium">Loja inteira com etiqueta eletrônica</p>
+                  <p className="text-muted-foreground">Ligado, o Hub trata todos os produtos da loja como de etiqueta eletrônica: a gôndola acompanha o preço do VR e não há troca de etiqueta de papel. Desligado, a campanha avisa que as etiquetas precisam ser trocadas no início e no retorno.</p>
+                </div>
+              </div>
               <div className="space-y-3 rounded-md border border-border p-3">
                 <div>
                   <p className="text-sm font-medium">Usuário do VR que recebe o lote do Overpricing</p>
@@ -881,7 +900,7 @@ export default function Overpricing() {
                 {aberta.status === "aguardando_aprovacao" && podeGerir && (
                   <Button size="sm" disabled={agindo} onClick={() => setConfirmar({
                     acao: "aprovar", campanha: aberta, titulo: "Aprovar e programar a campanha?",
-                    texto: `O Hub vai enviar os preços para a Administração de Preço em Lote do VR${config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} em ${dataBr(aberta.data_inicio)} às ${config.hora_programacao}h e o lote de retorno em ${dataBr(somarDias(aberta.data_fim, 1))}. O preço muda quando o lote for efetivado no VR.`,
+                    texto: `O Hub vai enviar os preços para a Administração de Preço em Lote do VR${config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} em ${dataBr(aberta.data_inicio)} às ${config.hora_programacao}h e o lote de retorno em ${dataBr(somarDias(aberta.data_fim, 1))}. O preço muda quando o lote for efetivado no VR.${config.etiqueta_eletronica ? "" : " Esta loja não tem etiqueta eletrônica: as etiquetas de papel precisam ser trocadas no início e no retorno."}`,
                   })}>Aprovar</Button>
                 )}
                 {aberta.status === "aguardando_aprovacao" && podeGerir && <Button variant="outline" size="sm" disabled={agindo} onClick={() => agir("devolver", aberta)}>Devolver para ajuste</Button>}

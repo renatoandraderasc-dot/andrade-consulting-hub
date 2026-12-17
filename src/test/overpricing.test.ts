@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarTerminante, avisoItem, calcularPreco, CONFIG_PADRAO, lerCodigos, lerPlanilha, numeroBr, simular, type ItemRascunho } from "@/lib/overpricing";
+import { aplicarTerminante, avisoItem, calcularPreco, CONFIG_PADRAO, lerCodigos, lerPlanilha, numeroBr, proximoFimDeSemana, simular, type ItemRascunho } from "@/lib/overpricing";
 import {
   decidir, janelaAplicar, janelaRetorno, lerGravados, lerPrecos, montarGravacao, periodosCruzam, recusaItem, somarDias, statusCampanha,
   type CampanhaMotor, type ConfigMotor, type ItemMotor, type PrecoErp,
@@ -40,6 +40,12 @@ describe("simulacao", () => {
       .toEqual([{ codigo: "10", preco: 7.99, retorno: null }, { codigo: "20", preco: 12.5, retorno: null }]);
     expect(lerCodigos("10, 20;30\n10 x")).toEqual(["10", "20", "30"]);
     expect(numeroBr("R$ 1.234,50")).toBe(1234.5);
+  });
+  it("proximo fim de semana: no sabado e hoje, no domingo e o da semana seguinte", () => {
+    expect(proximoFimDeSemana("2026-12-17")).toEqual({ inicio: "2026-12-19", fim: "2026-12-20" }); // quinta
+    expect(proximoFimDeSemana("2026-12-19")).toEqual({ inicio: "2026-12-19", fim: "2026-12-20" }); // sabado
+    expect(proximoFimDeSemana("2026-12-20")).toEqual({ inicio: "2026-12-26", fim: "2026-12-27" }); // domingo
+    expect(proximoFimDeSemana("2026-12-28")).toEqual({ inicio: "2027-01-02", fim: "2027-01-03" }); // vira o ano
   });
   it("aviso da tela e recusa do servidor concordam", () => {
     const casos: ItemRascunho[] = [

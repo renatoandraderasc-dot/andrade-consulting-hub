@@ -122,10 +122,11 @@ Deno.serve(async (req) => {
         usuarioVrNome = usuarioVr === null ? null : texto(c.vr_usuario_nome, 80) || null;
       }
       if (gravacao && !usuarioVr) return json({ erro: "escolha o usuario do VR que recebe o lote antes de habilitar o envio" });
-      const linha = { store_id: storeId, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, produtos_protegidos: protegidos, updated_at: new Date().toISOString(), updated_by: userId };
+      const etiqueta = c.etiqueta_eletronica === undefined ? atual.etiqueta_eletronica : Boolean(c.etiqueta_eletronica);
+      const linha = { store_id: storeId, etiqueta_eletronica: etiqueta, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, produtos_protegidos: protegidos, updated_at: new Date().toISOString(), updated_by: userId };
       const { error } = await service.from("overpricing_config").upsert(linha, { onConflict: "store_id" });
       if (error) return json({ erro: error.message });
-      await auditar(storeId, null, "config_alterada", "configuracoes do Overpricing alteradas", { gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, protegidos: protegidos.length, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome });
+      await auditar(storeId, null, "config_alterada", "configuracoes do Overpricing alteradas", { gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, protegidos: protegidos.length, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, etiqueta_eletronica: etiqueta });
       return json({ ok: true });
     }
 

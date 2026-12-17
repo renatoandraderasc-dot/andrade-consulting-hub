@@ -201,7 +201,7 @@ export default function OportunidadeFestas() {
       .filter((i) => i.precoAtual !== null && i.precoAtual > 0 && (i.cenarios[cenario].preco ?? 0) > 0);
     if (!escolhidos.length) return;
     const pacote: PacoteImportacao = {
-      storeId, origem: `Oportunidade de Festas, cenário ${cenario}%`,
+      storeId, nome: "Oportunidades Festas", origem: `Oportunidade de Festas, cenário ${cenario}%`,
       itens: escolhidos.map((i) => ({
         codigo: i.codigo, ean: i.ean, descricao: i.descricao, m1: i.m1, m2: i.m2, m3: i.m3, custo: i.custo,
         precoAtual: i.precoAtual as number, precoProgramado: i.cenarios[cenario].preco as number, precoRetorno: null, emOferta: i.emOferta,

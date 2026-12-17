@@ -28,7 +28,7 @@ export interface ResultadoMotor { ok: boolean; status?: StatusCampanha; gravados
 export const CONFIG_PADRAO = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null as number | null,
   margem_maxima_pct: null as number | null, hora_programacao: 6, produtos_protegidos: [] as string[],
-  vr_usuario_lote: null as number | null, vr_usuario_nome: null as string | null,
+  vr_usuario_lote: null as number | null, vr_usuario_nome: null as string | null, etiqueta_eletronica: false,
 };
 
 export async function carregarConfig(service: any, storeId: string) {
@@ -42,6 +42,7 @@ export async function carregarConfig(service: any, storeId: string) {
     hora_programacao: Number(data?.hora_programacao ?? CONFIG_PADRAO.hora_programacao),
     vr_usuario_lote: data?.vr_usuario_lote == null ? null : Number(data.vr_usuario_lote),
     vr_usuario_nome: data?.vr_usuario_nome == null ? null : String(data.vr_usuario_nome),
+    etiqueta_eletronica: data?.etiqueta_eletronica === true,
   };
 }
 
