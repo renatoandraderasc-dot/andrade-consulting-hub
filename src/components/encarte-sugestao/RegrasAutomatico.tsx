@@ -333,13 +333,15 @@ export const AgendaCard = ({ storeId, podeEditar }: Props) => {
     queryKey: chave,
     enabled: !!storeId,
     queryFn: async () => {
-      const [agenda, modelos, calendarios] = await Promise.all([
+      const [agenda, modelos, calendarios, cfg] = await Promise.all([
         supabase.from("encarte_agenda_loja").select("*").eq("store_id", storeId).order("dia_semana_inicio"),
         supabase.from("encarte_modelo").select("id, nome").order("nome"),
         supabase.from("encarte_calendario").select("id, nome").order("ordem"),
+        supabase.from("encarte_config_loja").select("gerar_automatico").eq("store_id", storeId).maybeSingle(),
       ]);
       if (agenda.error) throw agenda.error;
       return {
+        ligada: cfg.data?.gerar_automatico === true,
         agenda: (agenda.data ?? []) as unknown as Agenda[],
         modelos: modelos.data ?? [], calendarios: calendarios.data ?? [],
       };
@@ -387,6 +389,12 @@ export const AgendaCard = ({ storeId, podeEditar }: Props) => {
       </div>
       {dados.isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
       {dados.isError && <p className="text-sm text-destructive">Não foi possível carregar a agenda.</p>}
+      {dados.isSuccess && !dados.data.ligada && (
+        <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+          A geração automática está desligada nesta loja: as linhas abaixo ficam guardadas, mas nada é gerado.
+          Quem liga é o administrador ou supervisor, em "Gerar o rascunho sozinho pela agenda", nas regras da loja acima.
+        </p>
+      )}
       {dados.isSuccess && !dados.data.agenda.length && (
         <p className="text-sm text-muted-foreground">Nenhuma linha na agenda. Sem linhas, nada é gerado sozinho.</p>
       )}

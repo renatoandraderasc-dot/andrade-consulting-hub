@@ -1,3 +1,11 @@
+# Encarte automático (kit de 17/12/2026)
+- [x] Banco, módulos do kit sem alteração, histórico (528 linhas) e regras do Duminduim (116 linhas dos encartes de dezembro) instalados.
+- [x] Sugestão com histórico de promoções, preço último praticado e clube, não repetir rígido, regras de produto, capa por giro e categorias obrigatórias; encarte de sexta a domingo do Duminduim conferido (sem sal, polvilho, fígado, acém e suíno; com sabão em pó, molho de tomate e leite condensado; nada dos encartes de 18 a 24/12).
+- [x] Telas: Regras (opções novas, regras de produto, categorias obrigatórias, agenda, importar promoções) e Montagem (resposta à promoção, clube, abrir encarte salvo, completar vazias, remover e sugerir outro, bloqueados com "Usar mesmo assim"); conferidas no navegador com o Duminduim.
+- [x] Agenda automática de hora em hora das 09h às 13h; só gera rascunho.
+- [ ] Aguardando o Renato: cadastrar as linhas da agenda do Duminduim (Regras > Agenda automática) e copiar as consultas do kit para a ponte da loja (vendas_promo_dia, ofertas_periodo, analise_compras). Sem analise_compras salvo por 28 dias, todo item sai com "estoque dinâmico não conferido".
+- [ ] Não feito: produto digitado pelo código na Montagem ainda não é conferido contra regras de produto e repetição; botão "Adicionar posição" segue o que já existia (linha nova no fim da face). A agenda ainda não rodou uma vez de verdade.
+
 # Escala Embu — 2 turnos
 - [x] Parametrizar Abertura/Fechamento, pico 24 e 31/12, 5x2 desde 14/12 e setores de uma pessoa; rascunho de dezembro regerado com 0 erros e nenhum setor sem abertura ou fechamento.
 - [ ] Aguardando respostas: horário da Fabiana (usando Abertura 07:00) e segunda folga dos setores de uma pessoa (usando sábado).

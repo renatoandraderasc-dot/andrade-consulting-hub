@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import ClientLayout from "@/components/ClientLayout";
@@ -156,7 +156,10 @@ const EncarteSugestao = () => {
   }, [storeId]);
 
   // datas a partir do calendário escolhido
+  // ao abrir um encarte salvo, o calendário dele é aplicado sem trocar as datas e o modelo gravados
+  const manterDatas = useRef(false);
   useEffect(() => {
+    if (manterDatas.current) { manterDatas.current = false; return; }
     const cal = calendarios.find((c) => c.id === calendarioId);
     if (!cal) return;
     setDataInicio(diaDoMes(cal.dia_inicio));
@@ -192,6 +195,8 @@ const EncarteSugestao = () => {
     setStatus(g.status ?? "rascunho");
     setProgramadaEm(g.promocao_programada_em ?? null);
     setGeradoAutoEm(g.gerado_automatico ? g.criado_em : null);
+    const calSalvo = g.calendario_id ?? "";
+    if (calSalvo !== calendarioId) { manterDatas.current = true; setCalendarioId(calSalvo); }
     if (g.modelo_id) setModeloId(g.modelo_id);
     if (g.data_inicio) setDataInicio(g.data_inicio);
     if (g.data_fim) setDataFim(g.data_fim);
@@ -206,6 +211,10 @@ const EncarteSugestao = () => {
     if (!vazias.length) { toast.info("Não há posição vazia para completar."); return; }
     const familia = (i: ItemEncarte) => String((i.motivo as Record<string, unknown> | null)?.familia ?? "");
     setLoading(true); setAviso(null);
+    // posição já preenchida: a categoria da linha é a do produto; a categoria fixa vem do modelo
+    const { data: slotsModelo } = await supabase.from("encarte_modelo_slot")
+      .select("face, posicao, categoria").eq("modelo_id", modeloId);
+    const categoriaFixa = new Map((slotsModelo ?? []).map((s) => [`${s.face}|${s.posicao}`, s.categoria as string | null]));
     const { data, error } = await supabase.functions.invoke("sugerir-encarte", {
       body: {
         store_id: storeId, calendario_id: calendarioId || null, modelo_id: modeloId,
@@ -213,7 +222,7 @@ const EncarteSugestao = () => {
         completar: {
           slots: vazias.map((i) => ({
             face: i.face, posicao: i.posicao, departamento: i.departamento, tipo_faixa: i.tipo_faixa,
-            categoria: i.codigo ? null : i.categoria,
+            categoria: i.codigo ? (categoriaFixa.get(chave(i)) ?? null) : i.categoria,
           })),
           manter: itens.filter((i) => i.codigo && !pedidas.has(chave(i)))
             .map((i) => ({ face: i.face, codigo: i.codigo, descricao: i.descricao, familia: familia(i) })),

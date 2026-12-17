@@ -442,9 +442,11 @@ Deno.serve(async (req) => {
           .eq("store_id", store_id).gte("data_fim", desdeRep).lte("data_inicio", ateRep)
           .order("id").range(de, ate)),
       ]);
-      // Rascunhos do MESMO periodo sao versoes anteriores deste encarte, nao outro encarte.
-      const outros = doHub.filter((h) => txt(h.codigo) && txt(h.status) !== "cancelado" && txt(h.encarte_id) !== encarteAtual &&
-        !(txt(h.status) === "rascunho" && dataIso(h.data_inicio) === inicioEncarte && dataIso(h.data_fim) === fimEncarte));
+      // Rascunhos do MESMO periodo sao versoes anteriores deste encarte, nao outro encarte. O encarte
+      // aberto na tela so e ignorado quando e deste mesmo periodo: com outras datas ele e outro encarte.
+      const mesmoPeriodo = (h: Row) => dataIso(h.data_inicio) === inicioEncarte && dataIso(h.data_fim) === fimEncarte;
+      const outros = doHub.filter((h) => txt(h.codigo) && txt(h.status) !== "cancelado" &&
+        !(mesmoPeriodo(h) && (txt(h.status) === "rascunho" || txt(h.encarte_id) === encarteAtual)));
       const itensRep = [...outros, ...importadosRep].map((h) => ({
         codigo: txt(h.codigo), descricao: txt(h.descricao), data_inicio: dataIso(h.data_inicio), data_fim: dataIso(h.data_fim),
       } as ItemDeEncarte));

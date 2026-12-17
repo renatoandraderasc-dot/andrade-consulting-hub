@@ -134,6 +134,7 @@ const RegrasTab = ({ storeId, isAdmin, podeEditar, isGlobalAdmin }: Props) => {
       toast.success("Regras salvas. Gere uma nova sugestão para aplicar.");
       qc.invalidateQueries({ queryKey: ["encarte-regras-loja", storeId] });
       qc.invalidateQueries({ queryKey: ["encarte-usa-clube", storeId] });
+      qc.invalidateQueries({ queryKey: ["encarte-agenda", storeId] });
     },
     onError: (e: Error) => toast.error(`Não foi possível salvar: ${e.message}`),
   });
