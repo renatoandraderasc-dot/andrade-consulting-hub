@@ -177,6 +177,7 @@ const ModeloTab = ({ modelos, modeloId, onModeloChange, onModelosChanged, calend
           margem_minima_pct: r.margem_minima_pct, desconto_max_pct: r.desconto_max_pct,
           janela_giro_dias: r.janela_giro_dias, peso_giro: r.peso_giro,
           peso_margem: r.peso_margem, peso_concorrente: r.peso_concorrente, peso_estoque: r.peso_estoque,
+          peso_promo: r.peso_promo,
         })
         .eq("id", r.id);
       if (error) { toast.error(error.message); setSalvando(false); return; }
@@ -414,6 +415,7 @@ const ModeloTab = ({ modelos, modeloId, onModeloChange, onModelosChanged, calend
                 <th className="py-2 pr-2">Peso margem</th>
                 <th className="py-2 pr-2">Peso concorrente</th>
                 <th className="py-2 pr-2">Peso estoque</th>
+                <th className="py-2 pr-2">Peso resposta à promoção</th>
               </tr>
             </thead>
             <tbody>
@@ -432,6 +434,7 @@ const ModeloTab = ({ modelos, modeloId, onModeloChange, onModelosChanged, calend
                     <td className="py-1.5 pr-2">{campo("peso_margem")}</td>
                     <td className="py-1.5 pr-2">{campo("peso_concorrente")}</td>
                     <td className="py-1.5 pr-2">{campo("peso_estoque")}</td>
+                    <td className="py-1.5 pr-2">{campo("peso_promo")}</td>
                   </tr>
                 );
               })}

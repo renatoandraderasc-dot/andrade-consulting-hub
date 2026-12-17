@@ -745,6 +745,14 @@ Deno.serve(async (req) => {
         // "nao conferido" em vez de aprovar o produto com venda a menos.
         const salvos = new Set(diasSalvos);
         const ontem = ontemBrasilia();
+        // A day saved with no product was confirmed as "no sales" (shop closed): it counts as covered.
+        const semVenda = await paginar((de, ate) => service.from("relatorio_cache").select("fim, params")
+          .eq("store_id", store_id).eq("relatorio", "ranking_produtos").eq("linhas", 0)
+          .gt("fim", desdeEstoque).lte("fim", ontem).order("id").range(de, ate));
+        for (const r of semVenda) {
+          const pr = (r.params ?? {}) as Row;
+          if (dataIso(pr.inicio) === dataIso(pr.fim) && dataIso(pr.fim) === txt(r.fim)) salvos.add(txt(r.fim));
+        }
         let completo = !!primeiroDia && primeiroDia <= desdeEstoque;
         for (let d = somaDia(desdeEstoque, 1); completo && d <= ontem; d = somaDia(d, 1)) if (!salvos.has(d)) completo = false;
         vendasDesde = completo ? primeiroDia : "";
@@ -1165,6 +1173,12 @@ Deno.serve(async (req) => {
 
       registrarUso(p, face);
       alternativasPorSlot[chave] = avaliados.slice(0, 10).map((a) => alternativaDe(a));
+      // Loja rigida: a troca manual mostra tambem ate 5 produtos barrados so por repeticao, com o motivo.
+      if (naoRepetirRigido) {
+        const barrados = avaliarTodos(filtrar(nivel, false, { semRepeticao: true, semCorte: true }).filter((x) => repeteCheio(x)))
+          .sort((a, b) => giroDe(b.p) - giroDe(a.p)).slice(0, 5);
+        alternativasPorSlot[chave].push(...barrados.map((a) => alternativaDe(a, repeteCheio(a.p))));
+      }
 
       const motivoEscolha = (nivel === 0
         ? "preenchido com todos os filtros"

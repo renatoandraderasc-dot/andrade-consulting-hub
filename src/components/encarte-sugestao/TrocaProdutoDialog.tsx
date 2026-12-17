@@ -84,16 +84,20 @@ const TrocaProdutoDialog = ({ open, onOpenChange, titulo, alternativas, onEscolh
             </thead>
             <tbody>
               {alternativas.map((a) => {
-                const margem = a.preco_oferta > 0 ? ((a.preco_oferta - a.pmz) / a.preco_oferta) * 100 : 0;
+                const margem = a.preco_oferta != null && a.preco_oferta > 0 ? ((a.preco_oferta - a.pmz) / a.preco_oferta) * 100 : null;
                 return (
-                  <tr key={a.codigo} className="border-b border-border/50">
+                  <tr key={a.codigo} className={`border-b border-border/50 ${a.bloqueado ? "text-muted-foreground bg-muted/40" : ""}`}>
                     <td className="py-2 pr-2 font-mono text-xs">{a.codigo}</td>
                     <td className="py-2 pr-2">
                       {a.descricao}
                       <span className="block text-xs text-muted-foreground">{a.categoria}</span>
+                      {a.bloqueado && <span className="block text-xs text-destructive">Bloqueado: {a.bloqueado}</span>}
                     </td>
                     <td className="py-2 pr-2 text-right">{formatBRL(a.preco_venda)}</td>
-                    <td className="py-2 pr-2 text-right">{formatBRL(a.preco_oferta)}</td>
+                    <td className="py-2 pr-2 text-right">
+                      {a.preco_oferta != null ? formatBRL(a.preco_oferta) : "—"}
+                      {a.preco_clube != null && <span className="block text-xs text-muted-foreground">clube {formatBRL(a.preco_clube)}</span>}
+                    </td>
                     <td className="py-2 pr-2 text-right">{pct(margem)}</td>
                     <td className="py-2 pr-2 text-right">{a.score.toFixed(2)}</td>
                     <td className="py-2 pr-2 text-xs text-muted-foreground">
@@ -103,9 +107,21 @@ const TrocaProdutoDialog = ({ open, onOpenChange, titulo, alternativas, onEscolh
                         : ""}
                     </td>
                     <td className="py-2">
-                      <Button size="sm" onClick={() => { onEscolher(a); onOpenChange(false); }}>
-                        Usar
-                      </Button>
+                      {a.bloqueado ? (
+                        <Button
+                          size="sm" variant="outline"
+                          onClick={() => {
+                            if (!window.confirm(`${a.descricao} está bloqueado (${a.bloqueado}). Usar mesmo assim?`)) return;
+                            onEscolher(a); onOpenChange(false);
+                          }}
+                        >
+                          Usar mesmo assim
+                        </Button>
+                      ) : (
+                        <Button size="sm" onClick={() => { onEscolher(a); onOpenChange(false); }}>
+                          Usar
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 );

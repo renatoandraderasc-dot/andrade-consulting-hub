@@ -46,6 +46,12 @@ const DiagnosticoPanel = ({ diagnostico, onEscolherManual }: Props) => {
                   <span>{s.departamento || "—"}</span>
                   <span className="text-muted-foreground">{s.faixa}</span>
                   <span className="text-muted-foreground flex-1">{s.motivo}</span>
+                  {!!s.bloqueados?.length && (
+                    <span className="basis-full text-xs text-muted-foreground">
+                      Caberiam na posição, mas repetem: {s.bloqueados.map((b) => `${b.descricao} (${b.motivo ?? "repetido"})`).join("; ")}.
+                      Use o botão de trocar produto da posição para colocar um deles mesmo assim.
+                    </span>
+                  )}
                   {onEscolherManual && (
                     <Button size="sm" variant="outline" onClick={() => onEscolherManual(s)}>
                       <Wand2 className="w-4 h-4 mr-2" /> Escolher manualmente

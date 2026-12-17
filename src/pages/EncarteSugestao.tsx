@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import ClientLayout from "@/components/ClientLayout";
 import { supabase } from "@/integrations/supabase/client";
@@ -33,7 +34,8 @@ const diaDoMes = (dia: number) => {
 };
 
 const EncarteSugestao = () => {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isGlobalAdmin } = useAuth();
+  const qc = useQueryClient();
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState<string>(() => sessionStorage.getItem("selectedStoreId") || "");
   const [sistema, setSistema] = useState<string>("VR");
@@ -57,6 +59,32 @@ const EncarteSugestao = () => {
   const [diagnostico, setDiagnostico] = useState<DiagnosticoEncarte | null>(null);
   const [categorias, setCategorias] = useState<CategoriaRow[]>([]);
   const [podeEditar, setPodeEditar] = useState(false);
+  const [geradoAutoEm, setGeradoAutoEm] = useState<string | null>(null);
+
+  // loja com dois preços promocionais (oferta e clube)
+  const usaClube = useQuery({
+    queryKey: ["encarte-usa-clube", storeId],
+    enabled: !!storeId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("encarte_config_loja").select("usa_preco_clube").eq("store_id", storeId).maybeSingle();
+      if (error) throw error;
+      return data?.usa_preco_clube === true;
+    },
+  }).data === true;
+
+  // encartes já gravados da loja (rascunhos, aprovados e os gerados sozinhos pela agenda)
+  const salvos = useQuery({
+    queryKey: ["encartes-salvos", storeId],
+    enabled: !!storeId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("encarte_gerado")
+        .select("id, nome, data_inicio, data_fim, status, gerado_automatico, criado_em")
+        .eq("store_id", storeId).order("criado_em", { ascending: false }).limit(40);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   // lojas do usuário
   useEffect(() => {
@@ -140,7 +168,72 @@ const EncarteSugestao = () => {
     setStoreId(id);
     saveSelectedStore(id);
     setItens([]); setAlternativas({}); setEncarteId(null); setStatus("rascunho");
-    setAviso(null); setDiagnostico(null); setProgramadaEm(null);
+    setAviso(null); setDiagnostico(null); setProgramadaEm(null); setGeradoAutoEm(null);
+  };
+
+  // abre um encarte gravado (inclusive o rascunho que a agenda gerou sozinha)
+  const abrirEncarte = async (id: string) => {
+    setLoading(true); setAviso(null);
+    const [cab, linhas] = await Promise.all([
+      supabase.from("encarte_gerado")
+        .select("id, status, data_inicio, data_fim, calendario_id, modelo_id, diagnostico, gerado_automatico, criado_em, promocao_programada_em")
+        .eq("id", id).eq("store_id", storeId).maybeSingle(),
+      supabase.from("encarte_item").select("*").eq("encarte_id", id).order("ordem"),
+    ]);
+    setLoading(false);
+    if (cab.error || linhas.error || !cab.data) {
+      toast.error("Não foi possível abrir o encarte."); return;
+    }
+    const g = cab.data;
+    setItens(((linhas.data ?? []) as unknown as ItemEncarte[]).map((i) => ({ ...i, face: i.face === "verso" ? "verso" : "capa" })));
+    setAlternativas({});
+    setDiagnostico((g.diagnostico as unknown as DiagnosticoEncarte) ?? null);
+    setEncarteId(g.id);
+    setStatus(g.status ?? "rascunho");
+    setProgramadaEm(g.promocao_programada_em ?? null);
+    setGeradoAutoEm(g.gerado_automatico ? g.criado_em : null);
+    if (g.modelo_id) setModeloId(g.modelo_id);
+    if (g.data_inicio) setDataInicio(g.data_inicio);
+    if (g.data_fim) setDataFim(g.data_fim);
+  };
+
+  // Preenche só as posições pedidas, mantendo o resto do encarte como está na tela.
+  const completar = async (alvos: { face: Face; posicao: number }[], excluir: ItemEncarte[] = []) => {
+    if (!storeId || !modeloId) { toast.error("Escolha a loja e o modelo"); return; }
+    const chave = (i: { face: string; posicao: number }) => `${i.face}|${i.posicao}`;
+    const pedidas = new Set(alvos.map(chave));
+    const vazias = itens.filter((i) => pedidas.has(chave(i)));
+    if (!vazias.length) { toast.info("Não há posição vazia para completar."); return; }
+    const familia = (i: ItemEncarte) => String((i.motivo as Record<string, unknown> | null)?.familia ?? "");
+    setLoading(true); setAviso(null);
+    const { data, error } = await supabase.functions.invoke("sugerir-encarte", {
+      body: {
+        store_id: storeId, calendario_id: calendarioId || null, modelo_id: modeloId,
+        data_inicio: dataInicio || null, data_fim: dataFim || null, encarte_id: encarteId,
+        completar: {
+          slots: vazias.map((i) => ({
+            face: i.face, posicao: i.posicao, departamento: i.departamento, tipo_faixa: i.tipo_faixa,
+            categoria: i.codigo ? null : i.categoria,
+          })),
+          manter: itens.filter((i) => i.codigo && !pedidas.has(chave(i)))
+            .map((i) => ({ face: i.face, codigo: i.codigo, descricao: i.descricao, familia: familia(i) })),
+          excluir: excluir.filter((i) => i.codigo).map((i) => ({ codigo: i.codigo, descricao: i.descricao, familia: familia(i) })),
+        },
+      },
+    });
+    setLoading(false);
+    const resp = data as Record<string, unknown> | null;
+    if (error || resp?.erro) { toast.error(error?.message ?? String(resp?.erro)); return; }
+    const novos = new Map(((resp?.itens as ItemEncarte[]) ?? []).map((n) => [chave(n), n]));
+    setItens((prev) => prev.map((i) => {
+      const n = novos.get(chave(i));
+      return n ? { ...n, travado: false, ciente: false } : i;
+    }));
+    setAlternativas((prev) => ({ ...prev, ...((resp?.alternativas as Record<string, Alternativa[]>) ?? {}) }));
+    const diag = (resp?.diagnostico as DiagnosticoEncarte | undefined)?.slots ?? [];
+    setDiagnostico((prev) => (prev ? { ...prev, slots: [...prev.slots.filter((s) => !novos.has(s.slot)), ...diag] } : prev));
+    const preenchidas = [...novos.values()].filter((n) => n.codigo).length;
+    toast.success(`${preenchidas} de ${vazias.length} posições preenchidas. Salve o rascunho para gravar.`);
   };
 
   // última promoção no sistema da loja para um produto trocado à mão
@@ -198,7 +291,7 @@ const EncarteSugestao = () => {
     const { data, error } = await supabase.functions.invoke("sugerir-encarte", {
       body: {
         store_id: storeId, calendario_id: calendarioId || null, modelo_id: modeloId,
-        data_inicio: dataInicio || null, data_fim: dataFim || null,
+        data_inicio: dataInicio || null, data_fim: dataFim || null, encarte_id: encarteId,
       },
     });
     setLoading(false);
@@ -223,6 +316,8 @@ const EncarteSugestao = () => {
     setEncarteId(String(resp?.encarte_id ?? ""));
     setStatus("rascunho");
     setProgramadaEm(null);
+    setGeradoAutoEm(null);
+    qc.invalidateQueries({ queryKey: ["encartes-salvos", storeId] });
     const resumo = resp?.resumo as Record<string, number> | undefined;
     toast.success(
       `Sugestão gerada: ${resumo?.preenchidos ?? 0}/${resumo?.slots ?? 0} posições` +
@@ -242,6 +337,7 @@ const EncarteSugestao = () => {
       codigo: i.codigo, descricao: i.descricao, ean: i.ean ?? null,
       custo: i.custo, pmz: i.pmz, venda_atual: i.venda_atual, margem_atual: i.margem_atual,
       preco_oferta: i.preco_oferta, margem_oferta: i.margem_oferta,
+      preco_clube: i.preco_clube ?? null, margem_clube: i.margem_clube ?? null,
       estoque: i.estoque ?? null, giro_90d: i.giro_90d ?? null, volume_30d: i.volume_30d ?? null,
       score: i.score ?? null, origem: i.origem ?? "sugerido",
       motivo: (i.motivo ?? null) as never, alerta: i.alerta ?? null,
@@ -257,6 +353,7 @@ const EncarteSugestao = () => {
       setStatus("aprovado");
     }
     setSalvando(false);
+    qc.invalidateQueries({ queryKey: ["encartes-salvos", storeId] });
     toast.success(aprovar ? "Encarte aprovado" : "Rascunho salvo");
   };
 
@@ -368,6 +465,12 @@ const EncarteSugestao = () => {
               isAdmin={isAdmin}
               podeEditar={podeEditar}
               onGerar={gerar}
+              usaClube={usaClube}
+              geradoAutoEm={geradoAutoEm}
+              encarteId={encarteId}
+              encartesSalvos={salvos.data ?? []}
+              onAbrirEncarte={abrirEncarte}
+              onCompletar={completar}
               podeProgramar={sistema === "VR"}
               programadaEm={programadaEm}
               onProgramar={() => setPromoAberta(true)}
@@ -405,11 +508,11 @@ const EncarteSugestao = () => {
           </TabsContent>
 
           <TabsContent value="regras" className="mt-4">
-            <RegrasTab storeId={storeId} isAdmin={isAdmin} />
+            <RegrasTab storeId={storeId} isAdmin={isAdmin} podeEditar={podeEditar} isGlobalAdmin={isGlobalAdmin} />
           </TabsContent>
 
           <TabsContent value="impressao" className="mt-4">
-            <ImpressaoTab itens={itensOrdenados} nomeEncarte={nomeEncarte} />
+            <ImpressaoTab itens={itensOrdenados} nomeEncarte={nomeEncarte} usaClube={usaClube} />
           </TabsContent>
         </Tabs>
 

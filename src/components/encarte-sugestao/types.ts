@@ -18,6 +18,9 @@ export interface ItemEncarte {
   margem_atual: number | null;
   preco_oferta: number | null;
   margem_oferta: number | null;
+  /** segundo preço promocional (clube / Connect), só em loja que usa dois preços */
+  preco_clube?: number | null;
+  margem_clube?: number | null;
   estoque?: number | null;
   giro_90d?: number | null;
   volume_30d?: number | null;
@@ -52,6 +55,8 @@ export interface DiagnosticoSlot {
   nivel_relaxamento: number | null;
   motivo: string;
   status: "ok" | "relaxado" | "pendente" | "fixo";
+  /** posição vazia por repetição: quem caberia nela e por que está bloqueado */
+  bloqueados?: { codigo: string; descricao: string; giro: number; motivo: string | null }[];
 }
 
 export interface DiagnosticoEncarte {
@@ -74,7 +79,14 @@ export interface Alternativa {
   pmz: number;
   preco_venda: number;
   margem_atual: number;
-  preco_oferta: number;
+  preco_oferta: number | null;
+  preco_clube?: number | null;
+  margem_clube?: number | null;
+  /** motivo de o produto estar bloqueado (repetição); a pessoa pode usar mesmo assim */
+  bloqueado?: string | null;
+  promo?: Record<string, unknown> | null;
+  estoque_janela?: { entradas: number; vendas: number; saldo: number } | null;
+  familia?: string;
   score: number;
   motivo: Record<string, number>;
   categoria: string;
@@ -143,6 +155,7 @@ export interface RegraRow {
   peso_margem: number;
   peso_concorrente: number;
   peso_estoque: number;
+  peso_promo: number;
 }
 
 export const faixaLabel = (f: string) =>

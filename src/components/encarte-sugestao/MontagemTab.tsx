@@ -9,8 +9,10 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  AlertTriangle, CalendarClock, Check, Lock, Unlock, Pin, Plus, RefreshCw, Repeat, Save, Sparkles, Trash2,
+  AlertTriangle, Bot, CalendarClock, Check, ListPlus, Lock, Unlock, Pin, Plus, RefreshCw, Repeat, Save, Sparkles,
+  Trash2, Wand2,
 } from "lucide-react";
+import { origemPromoTexto, promoDoItem, respostaTexto } from "@/lib/encarteHistorico";
 import { formatBRL, formatBRDate } from "@/lib/formatters";
 import { ConcorrentePreco, diasDesde, estoqueDinamicoDoItem, motivoSugestao } from "@/lib/encartePromocao";
 import { hojeLocal } from "@/lib/repricingPrecos";
@@ -64,6 +66,15 @@ interface Props {
   onBuscarUltimaOferta?: (codigo: string) => Promise<{ preco: number | null; data: string | null } | null>;
   /** coloca na linha o produto digitado pelo código; devolve true quando achou */
   onAdicionarPorCodigo?: (face: Face, posicao: number, codigo: string) => Promise<boolean>;
+  /** loja com dois preços promocionais (oferta e clube) */
+  usaClube?: boolean;
+  /** data em que a agenda gerou este rascunho sozinha */
+  geradoAutoEm?: string | null;
+  encarteId?: string | null;
+  encartesSalvos?: { id: string; nome: string | null; data_inicio: string | null; data_fim: string | null; status: string | null; gerado_automatico: boolean }[];
+  onAbrirEncarte?: (id: string) => void;
+  /** preenche só estas posições, sem mexer nas outras; `excluir` são produtos que não podem voltar */
+  onCompletar?: (alvos: { face: Face; posicao: number }[], excluir?: ItemEncarte[]) => void;
 }
 
 const DEPARTAMENTOS_PADRAO = [
@@ -107,11 +118,15 @@ const MontagemTab = (p: Props) => {
               codigo: a.codigo, descricao: a.descricao, ean: a.ean,
               custo: a.custo, pmz: a.pmz, venda_atual: a.preco_venda,
               margem_atual: a.margem_atual, preco_oferta: a.preco_oferta,
-              margem_oferta: a.preco_oferta > 0 ? ((a.preco_oferta - a.pmz) / a.preco_oferta) * 100 : 0,
+              margem_oferta: a.preco_oferta != null && a.preco_oferta > 0 ? ((a.preco_oferta - a.pmz) / a.preco_oferta) * 100 : null,
+              preco_clube: a.preco_clube ?? null, margem_clube: a.margem_clube ?? null,
               categoria: a.categoria, score: a.score, estoque: a.estoque,
-              volume_30d: a.volume_30d, origem: "manual", alerta: null, ciente: false,
+              volume_30d: a.volume_30d, origem: "manual", ciente: false,
+              // produto bloqueado por repetição, colocado por decisão de quem monta: fica registrado
+              alerta: a.bloqueado ? `repetido por escolha do usuário: ${a.bloqueado}` : null,
               motivo: {
                 ...a.motivo, preco_concorrente: a.preco_concorrente, concorrente: a.concorrente,
+                familia: a.familia ?? null, promo: a.promo ?? null, estoque_janela: a.estoque_janela ?? null,
                 concorrentes: a.concorrentes ?? [],
                 ultima_oferta_preco: a.ultima_oferta_preco ?? null,
                 ultima_oferta_fim: a.ultima_oferta_fim ?? null,
@@ -149,6 +164,10 @@ const MontagemTab = (p: Props) => {
   const departamentos = departamentosDisponiveis(p.itens, DEPARTAMENTOS_PADRAO);
 
   const alertasPendentes = p.itens.some((i) => i.alerta && !i.ciente);
+  const vazias = p.itens.filter((i) => !i.codigo);
+  const colunas = 16 + (p.usaClube ? 2 : 0);
+  const bloqueadosDe = (i: ItemEncarte) => (p.alternativas[`${i.face}|${i.posicao}`] ?? []).filter((a) => a.bloqueado);
+  const qtdDia = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
   const Tabela = ({ face }: { face: Face }) => {
     const linhas = useMemo(
@@ -183,10 +202,13 @@ const MontagemTab = (p: Props) => {
                 <th className="py-2 pr-2 text-right">Preço base</th>
                 <th className="py-2 pr-2 text-right">Margem</th>
                 <th className="py-2 pr-2 text-right">Última promoção</th>
+                <th className="py-2 pr-2 text-right">Resposta à promoção</th>
                 <th className="py-2 pr-2 text-right">Estoque dinâmico</th>
                 <th className="py-2 pr-2">Concorrentes</th>
                 <th className="py-2 pr-2 text-right">Oferta</th>
                 <th className="py-2 pr-2 text-right">Margem oferta</th>
+                {p.usaClube && <th className="py-2 pr-2 text-right">Clube</th>}
+                {p.usaClube && <th className="py-2 pr-2 text-right">Margem clube</th>}
                 <th className="py-2 pr-2 text-right">Ações</th>
               </tr>
             </thead>
@@ -194,14 +216,14 @@ const MontagemTab = (p: Props) => {
               {p.loading &&
                 Array.from({ length: 8 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={15} className="py-1.5">
+                    <td colSpan={colunas} className="py-1.5">
                       <Skeleton className="h-6 w-full" />
                     </td>
                   </tr>
                 ))}
               {!p.loading && linhas.length === 0 && (
                 <tr>
-                  <td colSpan={15} className="py-8 text-center text-muted-foreground">
+                  <td colSpan={colunas} className="py-8 text-center text-muted-foreground">
                     Nenhuma posição carregada. Escolha o encarte e clique em Gerar sugestão.
                   </td>
                 </tr>
@@ -317,6 +339,19 @@ const MontagemTab = (p: Props) => {
                           (i.descricao ?? "—")
                         )}
                       </div>
+                      {!i.codigo && (
+                        <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground max-w-xs">
+                          {i.motivo_escolha ?? "posição vazia"}
+                          {bloqueadosDe(i).length > 0 && p.podeEditar && (
+                            <Button
+                              size="sm" variant="link" className="h-auto p-0 ml-1 text-[11px]"
+                              onClick={() => setTroca({ face: i.face, posicao: i.posicao })}
+                            >
+                              Ver {bloqueadosDe(i).length} bloqueados
+                            </Button>
+                          )}
+                        </p>
+                      )}
                       {(() => {
                         const mot = motivoSugestao(i);
                         return mot ? (
@@ -348,6 +383,42 @@ const MontagemTab = (p: Props) => {
                               </span>
                             )}
                           </>
+                        );
+                      })()}
+                    </td>
+                    <td className="py-1.5 pr-2 text-right whitespace-nowrap">
+                      {(() => {
+                        const pr = i.codigo ? promoDoItem(i.motivo) : null;
+                        if (!pr || !pr.vezes) return <span className="text-muted-foreground">—</span>;
+                        return (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="cursor-help">
+                                <span className="font-medium">{respostaTexto(pr.indice)}</span>
+                                <span className="block text-[10px] text-muted-foreground">
+                                  {pr.vezes} {pr.vezes === 1 ? "promoção" : "promoções"}
+                                  {pr.qtd_dia_normal != null && pr.qtd_dia_promo != null &&
+                                    ` · ${qtdDia(pr.qtd_dia_normal)} → ${qtdDia(pr.qtd_dia_promo)}/dia`}
+                                </span>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-md">
+                              <span className="block text-xs font-medium">
+                                {pr.indice != null
+                                  ? `Em promoção vendeu ${respostaTexto(pr.indice)} a venda normal por dia`
+                                  : "Sem dias de venda salvos suficientes para comparar"}
+                              </span>
+                              {pr.eventos.map((e) => (
+                                <span key={e.inicio} className="block text-xs">
+                                  {formatBRDate(e.inicio)} a {formatBRDate(e.fim)} · {origemPromoTexto(e.origem)}
+                                  {e.preco_oferta != null && ` · ${formatBRL(e.preco_oferta)}`}
+                                  {e.preco_clube != null && ` / ${formatBRL(e.preco_clube)}`}
+                                  {e.qtd_dia_promo != null && ` · ${qtdDia(e.qtd_dia_promo)}/dia`}
+                                  {e.indice != null && ` · ${respostaTexto(e.indice)}`}
+                                </span>
+                              ))}
+                            </TooltipContent>
+                          </Tooltip>
                         );
                       })()}
                     </td>
@@ -431,6 +502,24 @@ const MontagemTab = (p: Props) => {
                       />
                     </td>
                     <td className="py-1.5 pr-2 text-right font-medium">{pct(i.margem_oferta)}</td>
+                    {p.usaClube && (
+                      <td className="py-1.5 pr-2 text-right">
+                        <Input
+                          type="number" step="0.01" className="h-8 w-24 text-right ml-auto"
+                          aria-label={`Preço clube da posição ${idx + 1}`}
+                          disabled={!i.codigo || !p.podeEditar}
+                          value={i.preco_clube ?? ""}
+                          onChange={(e) => {
+                            const v = e.target.value === "" ? null : Number(e.target.value);
+                            const pmz = i.pmz ?? i.custo ?? 0;
+                            atualizar(i.face, i.posicao, {
+                              preco_clube: v, margem_clube: v != null && v > 0 ? ((v - pmz) / v) * 100 : null, origem: "manual",
+                            });
+                          }}
+                        />
+                      </td>
+                    )}
+                    {p.usaClube && <td className="py-1.5 pr-2 text-right font-medium">{pct(i.margem_clube)}</td>}
                     <td className="py-1.5 pr-2">
                       <div className="flex items-center gap-1 justify-end">
                         {i.alerta && !i.ciente && (
@@ -482,6 +571,21 @@ const MontagemTab = (p: Props) => {
                           </TooltipTrigger>
                           <TooltipContent>Excluir produto e linha</TooltipContent>
                         </Tooltip>
+                        {p.onCompletar && i.codigo && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                size="icon" variant="ghost" className="h-7 w-7"
+                                aria-label={`Remover e sugerir outro na posição ${idx + 1}`}
+                                disabled={!p.podeEditar || p.loading || !p.lojaVr || i.origem === "fixo"}
+                                onClick={() => p.onCompletar!([{ face: i.face, posicao: i.posicao }], [i])}
+                              >
+                                <Wand2 className="w-4 h-4" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Remover e sugerir outro</TooltipContent>
+                          </Tooltip>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -549,6 +653,23 @@ const MontagemTab = (p: Props) => {
             <Label className="text-xs">Fim</Label>
             <Input type="date" value={p.dataFim} onChange={(e) => p.onDataFim(e.target.value)} />
           </div>
+          {!!p.encartesSalvos?.length && p.onAbrirEncarte && (
+            <div className="space-y-1.5 md:col-span-3">
+              <Label className="text-xs">Abrir encarte salvo</Label>
+              <Select value={p.encarteId ?? ""} onValueChange={p.onAbrirEncarte}>
+                <SelectTrigger aria-label="Abrir encarte salvo"><SelectValue placeholder="Escolha um encarte já gravado" /></SelectTrigger>
+                <SelectContent>
+                  {p.encartesSalvos.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>
+                      {e.data_inicio ? `${formatBRDate(e.data_inicio)} a ${formatBRDate(e.data_fim ?? e.data_inicio)} · ` : ""}
+                      {e.nome ?? "Encarte"} · {e.status === "aprovado" ? "aprovado" : "rascunho"}
+                      {e.gerado_automatico ? " · gerado sozinho" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-1.5 md:col-span-2">
             <Label className="text-xs">Modelo de montagem</Label>
             <Select value={p.modeloId} onValueChange={p.onModeloChange}>
@@ -570,6 +691,15 @@ const MontagemTab = (p: Props) => {
           )}
         </div>
 
+        {p.geradoAutoEm && (
+          <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm">
+            <Bot className="w-4 h-4 text-primary shrink-0" />
+            <span>
+              Gerado automaticamente em {new Date(p.geradoAutoEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} — conferir.
+              É só um rascunho: nada foi aprovado nem enviado ao sistema da loja.
+            </span>
+          </div>
+        )}
         {p.aviso && (
           <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
             {p.aviso}
@@ -597,6 +727,15 @@ const MontagemTab = (p: Props) => {
           >
             <RefreshCw className="w-4 h-4 mr-2" /> Regerar não travados
           </Button>
+          {p.onCompletar && (
+            <Button
+              variant="outline"
+              onClick={() => p.onCompletar!(vazias.map((i) => ({ face: i.face, posicao: i.posicao })))}
+              disabled={!p.podeEditar || p.loading || !p.lojaVr || vazias.length === 0}
+            >
+              <ListPlus className="w-4 h-4 mr-2" /> Completar posições vazias{vazias.length ? ` (${vazias.length})` : ""}
+            </Button>
+          )}
           <Button variant="outline" onClick={p.onSalvar} disabled={!p.podeEditar || p.salvando || !p.itens.length}>
             <Save className="w-4 h-4 mr-2" /> Salvar rascunho
           </Button>

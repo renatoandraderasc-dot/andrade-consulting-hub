@@ -47,9 +47,11 @@ const ROTULOS: Record<string, string> = {
   folga_margem: "Folga de margem para desconto",
   competitividade: "Oportunidade contra o concorrente",
   estoque: "Estoque para sustentar ou girar",
+  resposta_promo: "Vende mais quando entra em promoção",
 };
 const PESOS: Record<string, string> = {
   giro: "peso_giro", folga_margem: "peso_margem", competitividade: "peso_concorrente", estoque: "peso_estoque",
+  resposta_promo: "peso_promo",
 };
 
 export const ROTULO_PRIORIDADE: Record<string, string> = {

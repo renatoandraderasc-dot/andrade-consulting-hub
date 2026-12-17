@@ -9,9 +9,11 @@ import { ItemEncarte, faixaClass, faixaLabel, pct } from "./types";
 interface Props {
   itens: ItemEncarte[];
   nomeEncarte: string;
+  /** loja com dois preços promocionais: o preço clube sai ao lado da oferta */
+  usaClube?: boolean;
 }
 
-const ImpressaoTab = ({ itens, nomeEncarte }: Props) => {
+const ImpressaoTab = ({ itens, nomeEncarte, usaClube = false }: Props) => {
   const linhas = itens.map((i, idx) => ({
     "Nº": idx + 1,
     Faixa: faixaLabel(String(i.tipo_faixa)),
@@ -21,7 +23,9 @@ const ImpressaoTab = ({ itens, nomeEncarte }: Props) => {
     Produto: i.descricao ?? "",
     Observação: i.observacao ?? "",
     Oferta: i.preco_oferta ?? "",
+    ...(usaClube ? { Clube: i.preco_clube ?? "" } : {}),
     "Margem oferta": i.margem_oferta != null ? Number(i.margem_oferta.toFixed(1)) : "",
+    ...(usaClube ? { "Margem clube": i.margem_clube != null ? Number(i.margem_clube.toFixed(1)) : "" } : {}),
   }));
 
   const nomeArquivo = `encarte-${(nomeEncarte || "sugestao").replace(/[^\w-]+/g, "-").toLowerCase()}`;
@@ -71,7 +75,9 @@ const ImpressaoTab = ({ itens, nomeEncarte }: Props) => {
                 <th className="py-2 pr-2">Produto</th>
                 <th className="py-2 pr-2">Observação</th>
                 <th className="py-2 pr-2 text-right">Oferta</th>
+                {usaClube && <th className="py-2 pr-2 text-right">Clube</th>}
                 <th className="py-2 pr-2 text-right">Margem oferta</th>
+                {usaClube && <th className="py-2 pr-2 text-right">Margem clube</th>}
               </tr>
             </thead>
             <tbody>
@@ -90,7 +96,11 @@ const ImpressaoTab = ({ itens, nomeEncarte }: Props) => {
                   <td className="py-1.5 pr-2 text-right font-semibold">
                     {i.preco_oferta != null ? formatBRL(i.preco_oferta) : "—"}
                   </td>
+                  {usaClube && (
+                    <td className="py-1.5 pr-2 text-right font-semibold">{i.preco_clube != null ? formatBRL(i.preco_clube) : "—"}</td>
+                  )}
                   <td className="py-1.5 pr-2 text-right">{pct(i.margem_oferta)}</td>
+                  {usaClube && <td className="py-1.5 pr-2 text-right">{pct(i.margem_clube)}</td>}
                 </tr>
               ))}
             </tbody>
