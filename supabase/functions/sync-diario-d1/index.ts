@@ -4,6 +4,8 @@ import { z } from "npm:zod@4";
 import { consultarComCache, ontemBrasilia, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
 import { planejarSincronizacao, type TarefaSync } from "../_shared/hubDados.ts";
 import { permiteSincronizar } from "../_shared/syncAutorizacao.ts";
+import { DIARIOS_OPCIONAIS } from "../_shared/hubDados.ts";
+import { gravarOfertasDoErp } from "../_shared/ofertasErp.ts";
 
 const DataISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => !Number.isNaN(Date.parse(v)), "Data inválida");
 const Body = z.object({
@@ -74,13 +76,17 @@ Deno.serve(async req => {
         let processed = job.processed, succeeded = job.succeeded, failed = job.failed, unavailable = job.unavailable;
         let lastError = job.last_error as string | null;
         const inicio = Date.now();
+        // Optional daily report the bridge does not publish: skip its other days in this run.
+        const semRelatorio = new Set<string>();
+        const AUSENTE = /relatorio.*(nao encontrado|não encontrado|nao existe)|404|não publicado/i;
         while (processed < tasks.length && Date.now() - inicio < 65000) {
           const t = tasks[processed];
+          if (semRelatorio.has(t.relatorio)) { processed++; unavailable++; continue; }
           await service.from("store_sync_jobs").update({ current_report: t.relatorio, updated_at: new Date().toISOString() }).eq("id", id).eq("lease_id", lease);
           const resultado = await consultarComCache({ supabaseUrl, serviceKey, storeId: job.store_id, relatorio: t.relatorio, params: t.params,
             cfg, forcar: true, origem: "job", timeoutMs: 90000 });
           if (resultado.ok) succeeded++;
-          else if (/relatorio.*(nao encontrado|não encontrado|nao existe)|404|não publicado/i.test(resultado.erro ?? "")) unavailable++;
+          else if (AUSENTE.test(resultado.erro ?? "")) { unavailable++; if (DIARIOS_OPCIONAIS.includes(t.relatorio)) semRelatorio.add(t.relatorio); }
           else { failed++; lastError = `${t.relatorio}: ${resultado.erro ?? "Sem resposta"}`.slice(0, 400); }
           processed++;
           const { error: progressError } = await service.from("store_sync_jobs").update({ processed, succeeded, failed, unavailable, last_error: lastError, updated_at: new Date().toISOString() }).eq("id", id).eq("lease_id", lease);
@@ -92,6 +98,10 @@ Deno.serve(async req => {
           const mensagem = lastError ?? (succeeded ? null : "Nenhum relatório disponível nesta loja");
           await service.from("store_sync_jobs").update({ status, finished_at: finishedAt, updated_at: finishedAt, lease_until: null, current_report: null, last_error: mensagem }).eq("id", id).eq("lease_id", lease);
           await service.from("store_vr_config").update({ ...(status === "completed" ? { last_sync_at: finishedAt } : {}), last_error: status === "completed" ? null : mensagem }).eq("store_id", job.store_id);
+          // VR offers feed the leaflet promotion history; a store without the report is ignored silently.
+          if (String(cfg.sistema ?? "").toUpperCase() === "VR") {
+            await gravarOfertasDoErp({ supabaseUrl, serviceKey, storeId: job.store_id, cfg }).catch(() => null);
+          }
         } else {
           await service.from("store_sync_jobs").update({ lease_until: null }).eq("id", id).eq("lease_id", lease);
           // Start the next short worker, rather than holding this HTTP request.

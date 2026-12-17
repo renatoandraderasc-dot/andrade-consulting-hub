@@ -1421,6 +1421,60 @@ export type Database = {
         }
         Relationships: []
       }
+      encarte_agenda_loja: {
+        Row: {
+          ativo: boolean
+          calendario_id: string | null
+          created_at: string
+          dia_semana_fim: number
+          dia_semana_inicio: number
+          id: string
+          modelo_id: string
+          nome: string
+          store_id: string
+          ultima_geracao: string | null
+          ultimo_erro: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          calendario_id?: string | null
+          created_at?: string
+          dia_semana_fim: number
+          dia_semana_inicio: number
+          id?: string
+          modelo_id: string
+          nome: string
+          store_id: string
+          ultima_geracao?: string | null
+          ultimo_erro?: string | null
+          updated_at?: string
+        }
+        Update: {
+          ativo?: boolean
+          calendario_id?: string | null
+          created_at?: string
+          dia_semana_fim?: number
+          dia_semana_inicio?: number
+          id?: string
+          modelo_id?: string
+          nome?: string
+          store_id?: string
+          ultima_geracao?: string | null
+          ultimo_erro?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "encarte_agenda_loja_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       encarte_calendario: {
         Row: {
           agressivo: boolean
@@ -1558,62 +1612,146 @@ export type Database = {
           },
         ]
       }
+      encarte_categoria_obrigatoria: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          departamento: string
+          exceto: string[]
+          id: string
+          nome: string
+          quantidade: number
+          store_id: string | null
+          termos: string[]
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          departamento: string
+          exceto?: string[]
+          id?: string
+          nome: string
+          quantidade?: number
+          store_id?: string | null
+          termos: string[]
+          updated_at?: string
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          departamento?: string
+          exceto?: string[]
+          id?: string
+          nome?: string
+          quantidade?: number
+          store_id?: string | null
+          termos?: string[]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "encarte_categoria_obrigatoria_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       encarte_config_loja: {
         Row: {
+          capa_giro_top_pct: number | null
           carga_tributaria_pct: number
           created_at: string
           estoque_dinamico_alto_dias: number
+          estoque_dinamico_janela_dias: number
+          estoque_dinamico_modo: string
+          familia_criterio: string
           familia_escopo: string
           familia_sem_opcao: string
           fecha_domingo: boolean
+          gerar_automatico: boolean
+          gerar_dias_antes: number
           id: string
           janela_nao_repetir_semanas: number
           margem_minima_pct: number
+          nao_repetir_criterio: string
+          nao_repetir_futuros: boolean
+          nao_repetir_rigido: boolean
+          preco_modo: string
           prioridade_promocao_dias: number
+          promo_janela_dias: number
           split_capa: number
           split_verso: number
           store_id: string
           total_itens: number
           updated_at: string
+          usa_preco_clube: boolean
           variacao_max_pct: number
           venda_minima_periodo: number
         }
         ComputedFields: never
         Insert: {
+          capa_giro_top_pct?: number | null
           carga_tributaria_pct?: number
           created_at?: string
           estoque_dinamico_alto_dias?: number
+          estoque_dinamico_janela_dias?: number
+          estoque_dinamico_modo?: string
+          familia_criterio?: string
           familia_escopo?: string
           familia_sem_opcao?: string
           fecha_domingo?: boolean
+          gerar_automatico?: boolean
+          gerar_dias_antes?: number
           id?: string
           janela_nao_repetir_semanas?: number
           margem_minima_pct?: number
+          nao_repetir_criterio?: string
+          nao_repetir_futuros?: boolean
+          nao_repetir_rigido?: boolean
+          preco_modo?: string
           prioridade_promocao_dias?: number
+          promo_janela_dias?: number
           split_capa?: number
           split_verso?: number
           store_id: string
           total_itens?: number
           updated_at?: string
+          usa_preco_clube?: boolean
           variacao_max_pct?: number
           venda_minima_periodo?: number
         }
         Update: {
+          capa_giro_top_pct?: number | null
           carga_tributaria_pct?: number
           created_at?: string
           estoque_dinamico_alto_dias?: number
+          estoque_dinamico_janela_dias?: number
+          estoque_dinamico_modo?: string
+          familia_criterio?: string
           familia_escopo?: string
           familia_sem_opcao?: string
           fecha_domingo?: boolean
+          gerar_automatico?: boolean
+          gerar_dias_antes?: number
           id?: string
           janela_nao_repetir_semanas?: number
           margem_minima_pct?: number
+          nao_repetir_criterio?: string
+          nao_repetir_futuros?: boolean
+          nao_repetir_rigido?: boolean
+          preco_modo?: string
           prioridade_promocao_dias?: number
+          promo_janela_dias?: number
           split_capa?: number
           split_verso?: number
           store_id?: string
           total_itens?: number
           updated_at?: string
+          usa_preco_clube?: boolean
           variacao_max_pct?: number
           venda_minima_periodo?: number
         }
@@ -1629,6 +1767,7 @@ export type Database = {
       }
       encarte_gerado: {
         Row: {
+          agenda_id: string | null
           agv_pct: number | null
           calendario_id: string | null
           criado_em: string
@@ -1636,6 +1775,7 @@ export type Database = {
           data_fim: string | null
           data_inicio: string | null
           diagnostico: Json | null
+          gerado_automatico: boolean
           id: string
           lista_manual_id: string | null
           modelo_id: string | null
@@ -1650,6 +1790,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          agenda_id?: string | null
           agv_pct?: number | null
           calendario_id?: string | null
           criado_em?: string
@@ -1657,6 +1798,7 @@ export type Database = {
           data_fim?: string | null
           data_inicio?: string | null
           diagnostico?: Json | null
+          gerado_automatico?: boolean
           id?: string
           lista_manual_id?: string | null
           modelo_id?: string | null
@@ -1670,6 +1812,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          agenda_id?: string | null
           agv_pct?: number | null
           calendario_id?: string | null
           criado_em?: string
@@ -1677,6 +1820,7 @@ export type Database = {
           data_fim?: string | null
           data_inicio?: string | null
           diagnostico?: Json | null
+          gerado_automatico?: boolean
           id?: string
           lista_manual_id?: string | null
           modelo_id?: string | null
@@ -1739,6 +1883,7 @@ export type Database = {
           id: string
           indice_elast: number | null
           margem_atual: number | null
+          margem_clube: number | null
           margem_oferta: number | null
           motivo: Json | null
           motivo_escolha: string | null
@@ -1748,6 +1893,7 @@ export type Database = {
           origem: string
           pmz: number | null
           posicao: number | null
+          preco_clube: number | null
           preco_oferta: number | null
           regra_posicao_id: string | null
           score: number | null
@@ -1775,6 +1921,7 @@ export type Database = {
           id?: string
           indice_elast?: number | null
           margem_atual?: number | null
+          margem_clube?: number | null
           margem_oferta?: number | null
           motivo?: Json | null
           motivo_escolha?: string | null
@@ -1784,6 +1931,7 @@ export type Database = {
           origem?: string
           pmz?: number | null
           posicao?: number | null
+          preco_clube?: number | null
           preco_oferta?: number | null
           regra_posicao_id?: string | null
           score?: number | null
@@ -1810,6 +1958,7 @@ export type Database = {
           id?: string
           indice_elast?: number | null
           margem_atual?: number | null
+          margem_clube?: number | null
           margem_oferta?: number | null
           motivo?: Json | null
           motivo_escolha?: string | null
@@ -1819,6 +1968,7 @@ export type Database = {
           origem?: string
           pmz?: number | null
           posicao?: number | null
+          preco_clube?: number | null
           preco_oferta?: number | null
           regra_posicao_id?: string | null
           score?: number | null
@@ -2196,6 +2346,60 @@ export type Database = {
           },
         ]
       }
+      encarte_promo_evento: {
+        Row: {
+          codigo: string
+          created_at: string
+          data_fim: string
+          data_inicio: string
+          descricao: string | null
+          id: string
+          nome_encarte: string | null
+          observacao: string | null
+          origem: string
+          preco_clube: number | null
+          preco_oferta: number | null
+          store_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          codigo: string
+          created_at?: string
+          data_fim: string
+          data_inicio: string
+          descricao?: string | null
+          id?: string
+          nome_encarte?: string | null
+          observacao?: string | null
+          origem?: string
+          preco_clube?: number | null
+          preco_oferta?: number | null
+          store_id: string
+        }
+        Update: {
+          codigo?: string
+          created_at?: string
+          data_fim?: string
+          data_inicio?: string
+          descricao?: string | null
+          id?: string
+          nome_encarte?: string | null
+          observacao?: string | null
+          origem?: string
+          preco_clube?: number | null
+          preco_oferta?: number | null
+          store_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "encarte_promo_evento_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       encarte_regra_faixa: {
         Row: {
           desconto_max_pct: number
@@ -2206,6 +2410,7 @@ export type Database = {
           peso_estoque: number
           peso_giro: number
           peso_margem: number
+          peso_promo: number
           tipo_faixa: string
           updated_at: string
         }
@@ -2219,6 +2424,7 @@ export type Database = {
           peso_estoque?: number
           peso_giro?: number
           peso_margem?: number
+          peso_promo?: number
           tipo_faixa: string
           updated_at?: string
         }
@@ -2231,10 +2437,65 @@ export type Database = {
           peso_estoque?: number
           peso_giro?: number
           peso_margem?: number
+          peso_promo?: number
           tipo_faixa?: string
           updated_at?: string
         }
         Relationships: []
+      }
+      encarte_regra_produto: {
+        Row: {
+          acao: string
+          ativo: boolean
+          created_at: string
+          departamento: string | null
+          exceto: string[]
+          face: string | null
+          id: string
+          nome: string
+          observacao: string | null
+          store_id: string | null
+          termos: string[]
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          acao?: string
+          ativo?: boolean
+          created_at?: string
+          departamento?: string | null
+          exceto?: string[]
+          face?: string | null
+          id?: string
+          nome: string
+          observacao?: string | null
+          store_id?: string | null
+          termos: string[]
+          updated_at?: string
+        }
+        Update: {
+          acao?: string
+          ativo?: boolean
+          created_at?: string
+          departamento?: string | null
+          exceto?: string[]
+          face?: string | null
+          id?: string
+          nome?: string
+          observacao?: string | null
+          store_id?: string | null
+          termos?: string[]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "encarte_regra_produto_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       encartes: {
         Row: {
@@ -6423,6 +6684,7 @@ export type Database = {
           descricao: string | null
           ean: string | null
           encarte_id: string | null
+          preco_clube: number | null
           preco_oferta: number | null
           status: string | null
           store_id: string | null

@@ -687,6 +687,41 @@
       "when": 1797424134236,
       "tag": "0097_whatsapp_status_acompanhamento",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1797514777706,
+      "tag": "0098_encarte_historico_promo",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1797514792803,
+      "tag": "0099_encarte_automatico",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797515378654,
+      "tag": "0100_encarte_automatico_isolamento_demo",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1797515425766,
+      "tag": "0101_duminduim_historico_promocoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797515439282,
+      "tag": "0102_duminduim_regras_encarte",
+      "breakpoints": true
     }
   ]
 }

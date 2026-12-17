@@ -1,6 +1,8 @@
 // Shared by the browser and edge functions; no runtime dependencies.
 export type LinhaHub = Record<string, unknown>;
-export const RELATORIOS_DIARIOS = ["ranking_produtos", "compras_vendas_periodo", "analise_compras"] as const;
+export const RELATORIOS_DIARIOS = ["ranking_produtos", "compras_vendas_periodo", "analise_compras", "vendas_promo_dia"] as const;
+/** Daily reports only some bridges publish: a store that never answered one is asked for D-1 only. */
+export const DIARIOS_OPCIONAIS: readonly string[] = ["vendas_promo_dia"];
 export const diario = (relatorio: string) => (RELATORIOS_DIARIOS as readonly string[]).includes(relatorio);
 
 /** Bridges whose ranking SQL binds :limite answer an empty list without it. */
@@ -120,8 +122,11 @@ export function planejarSincronizacao(d1: string, existentes: TarefaSync[], soEx
   const fimAnterior = anterior.toISOString().slice(0, 10);
   const inicioAnterior = `${fimAnterior.slice(0, 7)}-01`;
   const ja = new Set(existentes.map(t => `${t.relatorio}|${chaveDia(t.params)}`));
+  const temSalvo = new Set(existentes.map(t => t.relatorio));
   const adicionarDias = (inicio: string, fim: string, renovarD1: boolean) => {
     for (const d of diasEntre(inicio, fim)) for (const r of RELATORIOS_DIARIOS) {
+      // Without a saved day the bridge probably lacks the report: one attempt (D-1), not one per day.
+      if (DIARIOS_OPCIONAIS.includes(r) && d !== d1 && !temSalvo.has(r)) continue;
       const p = { inicio: d, fim: d };
       if ((renovarD1 && d === d1) || !ja.has(`${r}|${chaveDia(p)}`)) add(r, p);
     }
