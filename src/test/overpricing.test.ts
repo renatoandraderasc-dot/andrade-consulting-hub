@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { aplicarTerminante, avisoItem, calcularPreco, CONFIG_PADRAO, lerCodigos, lerPlanilha, numeroBr, proximoFimDeSemana, simular, type ItemRascunho } from "@/lib/overpricing";
+import {
+  aplicarClassificacao, aplicarPorCurva, aplicarTerminante, avisoFamilia, avisoItem, calcularPreco, CONFIG_PADRAO, curvaEfetiva, faltandoDasFamilias,
+  familiasDoRascunho, igualarFamilias, lerCodigos, lerPlanilha, membrosPorFamilia, numeroBr, ordemCurva, percentuaisDaLoja, proximoFimDeSemana, simular,
+  type Classificacao, type ItemRascunho,
+} from "@/lib/overpricing";
 import {
   decidir, janelaAplicar, janelaRetorno, lerGravados, lerPrecos, montarGravacao, periodosCruzam, recusaItem, somarDias, statusCampanha,
   type CampanhaMotor, type ConfigMotor, type ItemMotor, type PrecoErp,
@@ -61,6 +65,54 @@ describe("simulacao", () => {
       expect(avisoItem(i, c, "original") === null).toBe(servidor === null);
     }
     expect(avisoItem(casos[0], c, "definido")).toMatch(/retorno/);
+  });
+});
+
+describe("familia e subcurva", () => {
+  const it0 = (codigo: string, preco: number, extra: Partial<ItemRascunho> = {}): ItemRascunho =>
+    ({ codigo, ean: "", descricao: codigo, m1: "", m2: "", m3: "", custo: 1, precoAtual: preco, precoProgramado: preco, precoRetorno: null, ...extra });
+  const cl = (codigo: string, idFamilia: string, curva: string, precovenda: number, custo = 1, pedido = true): Classificacao =>
+    ({ codigo, pedido, idFamilia, familia: idFamilia ? `FAM ${idFamilia}` : "", curva, precovenda, custo });
+  // Familia 7: tres sabores a 1,49 (um deles nao foi escolhido). Familia 8: cadastro com precos diferentes.
+  const linhas = [cl("40", "7", "D3", 1.49), cl("41", "7", "C2", 1.49), cl("42", "7", "D4", 1.49, 1, false), cl("10", "8", "D1", 6.99), cl("43", "8", "SV", 9.99, 1, false), cl("20", "", "A1", 39.9)];
+
+  it("ordem das 16 faixas, com sem venda por ultimo", () => {
+    expect(ordemCurva("A1")).toBe(0); expect(ordemCurva("d4")).toBe(15); expect(ordemCurva("SV")).toBe(16); expect(ordemCurva("")).toBe(17);
+  });
+  it("classificacao marca familia e curva e separa a familia com cadastro diferente", () => {
+    const itens = aplicarClassificacao([it0("40", 1.49), it0("10", 6.99), it0("20", 39.9)], linhas);
+    expect(itens.map((i) => [i.idFamilia, i.curva, !!i.familiaInconsistente])).toEqual([["7", "D3", false], ["8", "D1", true], ["", "A1", false]]);
+    expect(faltandoDasFamilias(itens, linhas)).toEqual(["41", "42"]); // so a familia consistente e completada
+    expect(membrosPorFamilia(linhas)["7"]).toEqual(["40", "41", "42"]);
+  });
+  it("familia incompleta ou com precos programados diferentes bloqueia; a de cadastro diferente so avisa a parte", () => {
+    const itens = aplicarClassificacao([it0("40", 1.49, { precoProgramado: 1.59 }), it0("41", 1.49, { precoProgramado: 1.69 }), it0("10", 6.99, { precoProgramado: 7.49 })], linhas);
+    const fams = new Map(familiasDoRascunho(itens, membrosPorFamilia(linhas)).map((f) => [f.id, f]));
+    expect(avisoFamilia(itens[0], fams)).toMatch(/faltam 1 produto/);
+    expect(avisoFamilia(itens[2], fams)).toBeNull();
+    const completos = [...itens, { ...it0("42", 1.49), idFamilia: "7", familia: "FAM 7", curva: "D4" }];
+    const fams2 = new Map(familiasDoRascunho(completos, membrosPorFamilia(linhas)).map((f) => [f.id, f]));
+    expect(avisoFamilia(completos[0], fams2)).toMatch(/preços programados diferentes/);
+    const iguais = igualarFamilias(completos);
+    expect(iguais.filter((i) => i.idFamilia === "7").map((i) => i.precoProgramado)).toEqual([1.69, 1.69, 1.69]);
+    expect(iguais.find((i) => i.codigo === "10")!.precoProgramado).toBe(7.49);
+    const fams3 = new Map(familiasDoRascunho(iguais, membrosPorFamilia(linhas)).map((f) => [f.id, f]));
+    expect(iguais.every((i) => avisoFamilia(i, fams3) === null)).toBe(true);
+  });
+  it("percentual por subcurva: a familia usa a curva do produto que mais vende e sai com um preco so", () => {
+    const itens = aplicarClassificacao([it0("40", 1.49), it0("41", 1.49), it0("42", 1.49), it0("10", 6.99), it0("20", 39.9)], linhas);
+    const fams = new Map(familiasDoRascunho(itens).map((f) => [f.id, f]));
+    expect(curvaEfetiva(itens[0], fams)).toBe("C2");  // 40 e D3, mas a familia vale C2
+    expect(curvaEfetiva(itens[3], fams)).toBe("D1");  // familia de cadastro diferente: curva do proprio produto
+    const pct = { ...percentuaisDaLoja({}), C2: 10, D1: 20, D3: 50, D4: 50, A1: 0 };
+    const r = aplicarPorCurva(itens, pct, [9, 19, 29, 39, 49, 59, 69, 79, 89, 99]);
+    expect(r.filter((i) => i.idFamilia === "7").map((i) => i.precoProgramado)).toEqual([1.69, 1.69, 1.69]); // 1,49 + 10% = 1,639 -> 1,69
+    expect(r.find((i) => i.codigo === "10")!.precoProgramado).toBe(8.39);  // 6,99 + 20% = 8,388 -> 8,39
+    expect(r.find((i) => i.codigo === "20")!.precoProgramado).toBe(39.9);  // curva A com 0%: preco mantido, mesmo com terminante
+  });
+  it("percentuais da loja completam o que falta com o padrao", () => {
+    const p = percentuaisDaLoja({ D4: 12.5, B1: -3, X9: 99 } as Record<string, number>);
+    expect(p.D4).toBe(12.5); expect(p.B1).toBe(2); expect(p.A1).toBe(0); expect("X9" in p).toBe(false);
   });
 });
 

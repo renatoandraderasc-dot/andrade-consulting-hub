@@ -29,6 +29,7 @@ export const CONFIG_PADRAO = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null as number | null,
   margem_maxima_pct: null as number | null, hora_programacao: 6, produtos_protegidos: [] as string[],
   vr_usuario_lote: null as number | null, vr_usuario_nome: null as string | null, etiqueta_eletronica: false,
+  reajuste_curva: {} as Record<string, number>,
 };
 
 export async function carregarConfig(service: any, storeId: string) {
@@ -43,6 +44,7 @@ export async function carregarConfig(service: any, storeId: string) {
     vr_usuario_lote: data?.vr_usuario_lote == null ? null : Number(data.vr_usuario_lote),
     vr_usuario_nome: data?.vr_usuario_nome == null ? null : String(data.vr_usuario_nome),
     etiqueta_eletronica: data?.etiqueta_eletronica === true,
+    reajuste_curva: (data?.reajuste_curva && typeof data.reajuste_curva === "object" ? data.reajuste_curva : {}) as Record<string, number>,
   };
 }
 

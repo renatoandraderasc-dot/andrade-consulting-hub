@@ -26,7 +26,8 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TIPOS = ["percentual", "valor_fixo", "manual", "margem", "sugestao"];
+const TIPOS = ["percentual", "valor_fixo", "manual", "margem", "sugestao", "curva"];
+const CURVAS = ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4", "SV"];
 const REGRAS = ["original", "atual", "definido"];
 const MAX_ITENS = 2000;
 const texto = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -122,8 +123,20 @@ Deno.serve(async (req) => {
         usuarioVrNome = usuarioVr === null ? null : texto(c.vr_usuario_nome, 80) || null;
       }
       if (gravacao && !usuarioVr) return json({ erro: "escolha o usuario do VR que recebe o lote antes de habilitar o envio" });
+      // Percentual padrao da loja por subcurva (A1 a D4 e SV = sem venda).
+      let reajusteCurva = atual.reajuste_curva;
+      if (c.reajuste_curva !== undefined) {
+        const novo: Record<string, number> = {};
+        for (const k of CURVAS) {
+          const v = Number((c.reajuste_curva ?? {})[k]);
+          if (!Number.isFinite(v) || v < 0 || v > 100) return json({ erro: `percentual invalido para a curva ${k}` });
+          if (v > limite + 0.005) return json({ erro: `o percentual da curva ${k} (${v}%) passa do limite de reajuste da loja (${limite}%)` });
+          novo[k] = Math.round(v * 100) / 100;
+        }
+        reajusteCurva = novo;
+      }
       const etiqueta = c.etiqueta_eletronica === undefined ? atual.etiqueta_eletronica : Boolean(c.etiqueta_eletronica);
-      const linha = { store_id: storeId, etiqueta_eletronica: etiqueta, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, produtos_protegidos: protegidos, updated_at: new Date().toISOString(), updated_by: userId };
+      const linha = { store_id: storeId, reajuste_curva: reajusteCurva, etiqueta_eletronica: etiqueta, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, produtos_protegidos: protegidos, updated_at: new Date().toISOString(), updated_by: userId };
       const { error } = await service.from("overpricing_config").upsert(linha, { onConflict: "store_id" });
       if (error) return json({ erro: error.message });
       await auditar(storeId, null, "config_alterada", "configuracoes do Overpricing alteradas", { gravacao_habilitada: gravacao, limite_reajuste_pct: limite, margem_minima_pct: min, margem_maxima_pct: max, hora_programacao: hora, protegidos: protegidos.length, vr_usuario_lote: usuarioVr, vr_usuario_nome: usuarioVrNome, etiqueta_eletronica: etiqueta });
@@ -151,18 +164,28 @@ Deno.serve(async (req) => {
       const recusados: string[] = [];
       const vistos = new Set<string>();
       const itens: Record<string, unknown>[] = [];
+      // Mesma familia e mesmo preco atual => mesmo preco programado (sabores do mesmo produto nao saem com precos diferentes).
+      const precoDaFamilia = new Map<string, number>();
       for (const i of entrada) {
         const cod = codigoVr(i?.codigo);
         const item = {
           codigo: String(cod ?? i?.codigo ?? ""), custo: numOuNulo(i?.custo), preco_original: r2(Number(i?.preco_original)),
           preco_programado: r2(Number(i?.preco_programado)), preco_retorno_definido: numOuNulo(i?.preco_retorno_definido),
         };
-        const motivo = vistos.has(item.codigo) ? "produto repetido" : recusaItem(item, cfg, regra);
+        const idFamilia = /^\d{1,9}$/.test(String(i?.id_familia ?? "")) && Number(i.id_familia) > 0 ? String(Number(i.id_familia)) : null;
+        const chaveFamilia = idFamilia ? `${idFamilia}|${item.preco_original.toFixed(2)}` : null;
+        const esperado = chaveFamilia ? precoDaFamilia.get(chaveFamilia) : undefined;
+        const motivo = vistos.has(item.codigo) ? "produto repetido"
+          : recusaItem(item, cfg, regra)
+          ?? (esperado !== undefined && Math.abs(esperado - item.preco_programado) >= 0.005 ? `preco diferente do resto da familia (${esperado.toFixed(2)})` : null);
+        if (chaveFamilia && esperado === undefined) precoDaFamilia.set(chaveFamilia, item.preco_programado);
         if (motivo) { recusados.push(`${item.codigo || "sem codigo"} ${texto(i?.descricao, 40)}: ${motivo}`); continue; }
         vistos.add(item.codigo);
         itens.push({
           store_id: storeId, codigo: item.codigo, ean: texto(i?.ean, 20) || null, descricao: texto(i?.descricao, 200) || null,
           m1: texto(i?.m1, 80) || null, m2: texto(i?.m2, 80) || null, m3: texto(i?.m3, 80) || null,
+          id_familia: idFamilia, familia: idFamilia ? texto(i?.familia, 120) || null : null,
+          curva: CURVAS.includes(String(i?.curva ?? "").toUpperCase()) ? String(i.curva).toUpperCase() : null,
           custo: item.custo, preco_original: item.preco_original, preco_programado: item.preco_programado,
           preco_retorno_definido: regra === "definido" ? r2(Number(item.preco_retorno_definido)) : null,
         });
