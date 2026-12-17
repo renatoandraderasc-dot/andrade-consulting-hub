@@ -4241,6 +4241,7 @@ export type Database = {
       }
       overpricing_config: {
         Row: {
+          etiqueta_eletronica: boolean
           gravacao_habilitada: boolean
           hora_programacao: number
           limite_reajuste_pct: number
@@ -4255,6 +4256,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          etiqueta_eletronica?: boolean
           gravacao_habilitada?: boolean
           hora_programacao?: number
           limite_reajuste_pct?: number
@@ -4268,6 +4270,7 @@ export type Database = {
           vr_usuario_nome?: string | null
         }
         Update: {
+          etiqueta_eletronica?: boolean
           gravacao_habilitada?: boolean
           hora_programacao?: number
           limite_reajuste_pct?: number
