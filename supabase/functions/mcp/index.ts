@@ -3,10 +3,10 @@
 // supabase function: mcp
 // Bundled from src/lib/mcp/index.ts by @lovable.dev/mcp-js.
 // src/lib/mcp/index.ts
-import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.0.2";
 
 // src/lib/mcp/tools/whoami.ts
-import { defineTool } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { defineTool } from "npm:@lovable.dev/mcp-js@3.0.2";
 var whoami_default = defineTool({
   name: "whoami",
   title: "Quem sou eu",
@@ -25,8 +25,8 @@ var whoami_default = defineTool({
 });
 
 // src/lib/mcp/tools/list-produtos.ts
-import { createClient } from "npm:@supabase/supabase-js@2.120.1";
-import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { createClient } from "npm:@supabase/supabase-js@^2.117.1";
+import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.0.2";
 import { z } from "npm:zod@^4.6.5";
 function supabaseForUser(ctx) {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -63,8 +63,8 @@ var list_produtos_default = defineTool2({
 });
 
 // src/lib/mcp/tools/list-encartes.ts
-import { createClient as createClient2 } from "npm:@supabase/supabase-js@2.120.1";
-import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { createClient as createClient2 } from "npm:@supabase/supabase-js@^2.117.1";
+import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.0.2";
 import { z as z2 } from "npm:zod@^4.6.5";
 function supabaseForUser2(ctx) {
   return createClient2(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -95,8 +95,8 @@ var list_encartes_default = defineTool3({
 });
 
 // src/lib/mcp/tools/list-vendas-padaria.ts
-import { createClient as createClient3 } from "npm:@supabase/supabase-js@2.120.1";
-import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { createClient as createClient3 } from "npm:@supabase/supabase-js@^2.117.1";
+import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.0.2";
 import { z as z3 } from "npm:zod@^4.6.5";
 function supabaseForUser3(ctx) {
   return createClient3(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -148,5 +148,5 @@ var mcp_default = defineMcp({
 });
 
 // lovable-mcp-supabase-entry.ts
-import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.7.1/stacks/supabase";
+import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.0.2/stacks/supabase";
 Deno.serve(createSupabaseHandler(mcp_default, { functionName: "mcp" }));
