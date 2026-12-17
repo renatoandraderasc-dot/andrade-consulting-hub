@@ -99,7 +99,7 @@ export default function Overpricing() {
   // Calendario, historico e configuracoes
   const [mes, setMes] = useState(() => hojeBrasilia().slice(0, 7));
   const [filtroEvento, setFiltroEvento] = useState("");
-  const [cfgForm, setCfgForm] = useState<{ limite: string; min: string; max: string; hora: string; protegidos: string; gravacao: boolean; usuario: string; usuarioNome: string; etiqueta: boolean }>({ limite: "15", min: "", max: "", hora: "6", protegidos: "", gravacao: false, usuario: "", usuarioNome: "", etiqueta: false });
+  const [cfgForm, setCfgForm] = useState<{ limite: string; min: string; max: string; hora: string; protegidos: string; gravacao: boolean; usuario: string; usuarioNome: string; etiqueta: boolean; modo: "lote" | "direto" }>({ limite: "15", min: "", max: "", hora: "6", protegidos: "", gravacao: false, usuario: "", usuarioNome: "", etiqueta: false, modo: "lote" });
   const [usuariosVr, setUsuariosVr] = useState<UsuarioVr[] | null>(null);
   const [buscandoUsuarios, setBuscandoUsuarios] = useState(false);
 
@@ -133,13 +133,14 @@ export default function Overpricing() {
       hora_programacao: Number(cfg.data.hora_programacao), produtos_protegidos: (cfg.data.produtos_protegidos ?? []).map(String),
       vr_usuario_lote: cfg.data.vr_usuario_lote === null || cfg.data.vr_usuario_lote === undefined ? null : Number(cfg.data.vr_usuario_lote),
       vr_usuario_nome: cfg.data.vr_usuario_nome ?? null, etiqueta_eletronica: cfg.data.etiqueta_eletronica === true,
+      modo_aplicacao: cfg.data.modo_aplicacao === "direto" ? "direto" : "lote",
     } : CONFIG_PADRAO;
     setConfig(conf);
     setCfgForm({
       limite: String(conf.limite_reajuste_pct), min: conf.margem_minima_pct === null ? "" : String(conf.margem_minima_pct),
       max: conf.margem_maxima_pct === null ? "" : String(conf.margem_maxima_pct), hora: String(conf.hora_programacao),
       protegidos: conf.produtos_protegidos.join(", "), gravacao: conf.gravacao_habilitada,
-      usuario: conf.vr_usuario_lote === null ? "" : String(conf.vr_usuario_lote), usuarioNome: conf.vr_usuario_nome ?? "", etiqueta: conf.etiqueta_eletronica,
+      usuario: conf.vr_usuario_lote === null ? "" : String(conf.vr_usuario_lote), usuarioNome: conf.vr_usuario_nome ?? "", etiqueta: conf.etiqueta_eletronica, modo: conf.modo_aplicacao,
     });
     setUsuariosVr(null);
 
@@ -193,6 +194,7 @@ export default function Overpricing() {
   };
 
   const nomeLoja = lojas.find((l) => l.id === storeId)?.name ?? "";
+  const direto = config.modo_aplicacao === "direto";
   const centavos = TERMINANTES.find((t) => t.valor === form.terminante)?.centavos ?? [];
 
   // ---------- Nova programacao ----------
@@ -399,7 +401,7 @@ export default function Overpricing() {
         limite_reajuste_pct: numeroBr(cfgForm.limite), margem_minima_pct: cfgForm.min.trim() ? numeroBr(cfgForm.min) : null,
         margem_maxima_pct: cfgForm.max.trim() ? numeroBr(cfgForm.max) : null, hora_programacao: Number(cfgForm.hora),
         produtos_protegidos: lerCodigos(cfgForm.protegidos), gravacao_habilitada: cfgForm.gravacao, etiqueta_eletronica: cfgForm.etiqueta,
-        ...(isGlobalAdmin ? { vr_usuario_lote: /^\d{1,9}$/.test(cfgForm.usuario.trim()) && Number(cfgForm.usuario) > 0 ? Number(cfgForm.usuario) : null, vr_usuario_nome: cfgForm.usuarioNome } : {}),
+        ...(isGlobalAdmin ? { vr_usuario_lote: /^\d{1,9}$/.test(cfgForm.usuario.trim()) && Number(cfgForm.usuario) > 0 ? Number(cfgForm.usuario) : null, vr_usuario_nome: cfgForm.usuarioNome, modo_aplicacao: cfgForm.modo } : {}),
       },
     });
     setAgindo(false);
@@ -474,7 +476,7 @@ export default function Overpricing() {
           <Card className="flex items-start gap-2 border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
             <span>
-              {!config.vr_usuario_lote ? <>Falta escolher o <strong>usuário do VR que recebe o lote</strong> desta loja. </> : <>O envio de lote ao VR está <strong>desligado</strong> para esta loja. </>}
+              {!config.vr_usuario_lote ? <>Falta escolher o <strong>usuário do VR do Overpricing</strong> desta loja. </> : <>A gravação no VR está <strong>desligada</strong> para esta loja. </>}
               Dá para montar e simular campanhas, mas nenhuma pode ser aprovada até o administrador concluir a aba Configurações, depois do teste com 1 produto.
             </span>
           </Card>
@@ -521,7 +523,9 @@ export default function Overpricing() {
                 <Card className="flex items-start gap-2 p-3 text-sm text-muted-foreground">
                   <Info className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    O Hub envia os preços para a Administração de Preço em Lote do VR{config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} às {config.hora_programacao}h do dia de início e às {config.hora_programacao}h do dia seguinte ao término. O preço só muda quando alguém efetiva o lote no VR Master; o Hub confere a cada hora e avisa aqui se o lote ficar parado.
+                    {direto
+                      ? <>Modo automático: o Hub altera o preço direto no VR às {config.hora_programacao}h do dia de início e devolve às {config.hora_programacao}h do dia seguinte ao término, sem ninguém efetivar nada na loja. A cada hora ele confere se o preço continua o da campanha. </>
+                      : <>O Hub envia os preços para a Administração de Preço em Lote do VR{config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} às {config.hora_programacao}h do dia de início e às {config.hora_programacao}h do dia seguinte ao término. O preço só muda quando alguém efetiva o lote no VR Master; o Hub confere a cada hora e avisa aqui se o lote ficar parado. </>}
                     Faturamento, margem realizada e ganho incremental entram na Análise de Resultados, na próxima etapa. Para escolher produtos, use a{" "}
                     <Link to="/precificacao/festas" className="font-medium text-primary underline-offset-2 hover:underline">Oportunidade de Festas</Link> ou{" "}
                     <Link to="/precificacao/margens" className="font-medium text-primary underline-offset-2 hover:underline">Margens › Fim de semana</Link>.
@@ -620,13 +624,15 @@ export default function Overpricing() {
               <p className="text-xs text-muted-foreground">{REGRAS_RETORNO.find((x) => x.valor === form.regra)?.ajuda}</p>
               {datasValidas ? (
                 <p className="text-xs text-muted-foreground">
-                  O Hub envia o lote ao VR em {dataBr(form.inicio)} às {config.hora_programacao}h e o lote de retorno em {dataBr(somarDias(form.fim, 1))} às {config.hora_programacao}h. Em cada um, o preço muda quando o lote for efetivado na Administração de Preço em Lote do VR.
+                  {direto
+                    ? <>Modo automático: o Hub altera o preço no VR em {dataBr(form.inicio)} às {config.hora_programacao}h e devolve em {dataBr(somarDias(form.fim, 1))} às {config.hora_programacao}h, sem efetivação na loja.</>
+                    : <>O Hub envia o lote ao VR em {dataBr(form.inicio)} às {config.hora_programacao}h e o lote de retorno em {dataBr(somarDias(form.fim, 1))} às {config.hora_programacao}h. Em cada um, o preço muda quando o lote for efetivado na Administração de Preço em Lote do VR.</>}
                 </p>
               ) : <p className="text-xs text-destructive">O início não pode ser antes de hoje e o término não pode ser antes do início.</p>}
               <p className={`text-xs ${config.etiqueta_eletronica ? "text-muted-foreground" : "text-amber-600"}`}>
                 {config.etiqueta_eletronica
-                  ? "Loja com etiqueta eletrônica: o preço na gôndola acompanha o VR quando o lote é efetivado."
-                  : "Esta loja não está marcada com etiqueta eletrônica: as etiquetas de papel precisam ser trocadas quando o lote for efetivado, no início e no retorno. Use o Excel da campanha como lista de troca."}
+                  ? `Loja com etiqueta eletrônica: o preço na gôndola acompanha o VR quando ${direto ? "o Hub altera o preço" : "o lote é efetivado"}.`
+                  : `Esta loja não está marcada com etiqueta eletrônica: as etiquetas de papel precisam ser trocadas quando ${direto ? "o Hub alterar o preço" : "o lote for efetivado"}, no início e no retorno. Use o Excel da campanha como lista de troca.`}
               </p>
             </Card>
 
@@ -819,9 +825,9 @@ export default function Overpricing() {
               </div>
               <div className="space-y-3 rounded-md border border-border p-3">
                 <div>
-                  <p className="text-sm font-medium">Usuário do VR que recebe o lote do Overpricing</p>
+                  <p className="text-sm font-medium">Usuário do VR do Overpricing</p>
                   <p className="text-sm text-muted-foreground">
-                    Os produtos da campanha entram na fila da Administração de Preço em Lote deste usuário do VR Master, separados da fila de quem já trabalha preço na loja. Cada cliente tem o seu código: escolha a loja no topo e busque os usuários no VR dela. Só o administrador altera.
+                    No modo lote, os produtos da campanha entram na fila da Administração de Preço em Lote deste usuário do VR Master, separados da fila de quem já trabalha preço na loja. No modo automático, é o usuário que fica registrado no log de preço do VR. Cada cliente tem o seu código: escolha a loja no topo e busque os usuários no VR dela. Só o administrador altera.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
@@ -861,11 +867,26 @@ export default function Overpricing() {
                   <p className="text-xs text-amber-600">Este usuário já tem produtos na fila do lote. Prefira um usuário só do Overpricing: quem efetivar o lote aplica tudo o que estiver na fila dele.</p>
                 )}
               </div>
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-sm font-medium">Como o preço é aplicado no VR</p>
+                <Select value={cfgForm.modo} onValueChange={(v) => setCfgForm({ ...cfgForm, modo: v as "lote" | "direto" })} disabled={!isGlobalAdmin}>
+                  <SelectTrigger className="w-full md:w-[460px]" aria-label="Como o preço é aplicado no VR"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="lote">Lote do VR: o Hub envia e alguém efetiva na Administração de Preço em Lote</SelectItem>
+                    <SelectItem value="direto">Automático: o Hub altera e devolve o preço sozinho</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-sm text-muted-foreground">
+                  {cfgForm.modo === "direto"
+                    ? "Automático: na data e hora da campanha o Hub grava o preço de venda direto no VR e devolve no fim, sem passar pela tela do VR. Exige a consulta overpricing_preco_aplicar na ponte da loja e o teste com 1 produto (preço no PDV e na etiqueta). Só o administrador altera, e não dá para trocar com campanha em andamento."
+                    : "Lote: o Hub só coloca os produtos na fila da Administração de Preço em Lote; o preço muda quando alguém efetiva o lote no VR, no início e no retorno."}
+                </p>
+              </div>
               <div className="flex items-start gap-3 rounded-md border border-border p-3">
-                <Switch checked={cfgForm.gravacao} onCheckedChange={(v) => setCfgForm({ ...cfgForm, gravacao: v })} disabled={!isGlobalAdmin} aria-label="Envio de lote ao VR habilitado" />
+                <Switch checked={cfgForm.gravacao} onCheckedChange={(v) => setCfgForm({ ...cfgForm, gravacao: v })} disabled={!isGlobalAdmin} aria-label="Gravação no VR habilitada" />
                 <div className="text-sm">
-                  <p className="font-medium">Envio de lote ao VR habilitado</p>
-                  <p className="text-muted-foreground">Só o administrador altera. Ligue depois de instalar as consultas do Overpricing na ponte da loja, escolher o usuário acima e validar com 1 produto que o lote aparece e é efetivado na tela do VR. Desligado, nenhuma campanha é aprovada e nada é enviado.</p>
+                  <p className="font-medium">Gravação no VR habilitada</p>
+                  <p className="text-muted-foreground">Só o administrador altera. Ligue depois de instalar as consultas do Overpricing na ponte da loja, escolher o usuário acima e validar com 1 produto. Desligado, nenhuma campanha é aprovada e nada é enviado nem alterado no VR.</p>
                 </div>
               </div>
               <div className="flex justify-end"><Button onClick={salvarConfig} disabled={agindo || !podeGerir}>Salvar configurações</Button></div>
@@ -900,7 +921,9 @@ export default function Overpricing() {
                 {aberta.status === "aguardando_aprovacao" && podeGerir && (
                   <Button size="sm" disabled={agindo} onClick={() => setConfirmar({
                     acao: "aprovar", campanha: aberta, titulo: "Aprovar e programar a campanha?",
-                    texto: `O Hub vai enviar os preços para a Administração de Preço em Lote do VR${config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} em ${dataBr(aberta.data_inicio)} às ${config.hora_programacao}h e o lote de retorno em ${dataBr(somarDias(aberta.data_fim, 1))}. O preço muda quando o lote for efetivado no VR.${config.etiqueta_eletronica ? "" : " Esta loja não tem etiqueta eletrônica: as etiquetas de papel precisam ser trocadas no início e no retorno."}`,
+                    texto: direto
+                      ? `Modo automático: o Hub vai alterar os preços direto no VR em ${dataBr(aberta.data_inicio)} às ${config.hora_programacao}h e devolver em ${dataBr(somarDias(aberta.data_fim, 1))} às ${config.hora_programacao}h, sem ninguém efetivar nada na loja.${config.etiqueta_eletronica ? "" : " Esta loja não tem etiqueta eletrônica: as etiquetas de papel precisam ser trocadas no início e no retorno."}`
+                      : `O Hub vai enviar os preços para a Administração de Preço em Lote do VR${config.vr_usuario_nome ? ` (usuário ${config.vr_usuario_nome})` : ""} em ${dataBr(aberta.data_inicio)} às ${config.hora_programacao}h e o lote de retorno em ${dataBr(somarDias(aberta.data_fim, 1))}. O preço muda quando o lote for efetivado no VR.${config.etiqueta_eletronica ? "" : " Esta loja não tem etiqueta eletrônica: as etiquetas de papel precisam ser trocadas no início e no retorno."}`,
                   })}>Aprovar</Button>
                 )}
                 {aberta.status === "aguardando_aprovacao" && podeGerir && <Button variant="outline" size="sm" disabled={agindo} onClick={() => agir("devolver", aberta)}>Devolver para ajuste</Button>}
@@ -908,7 +931,9 @@ export default function Overpricing() {
                 {["rascunho", "aguardando_aprovacao", ...EM_ANDAMENTO].includes(aberta.status) && !aberta.cancelado_em && podeGerir && (
                   <Button variant="destructive" size="sm" disabled={agindo} onClick={() => setConfirmar({
                     acao: "cancelar", campanha: aberta, titulo: "Cancelar a campanha e retornar os preços?",
-                    texto: "O que ainda não foi efetivado é retirado do lote agora. Para o que já está valendo, o Hub envia agora o lote de retorno: o preço volta assim que alguém efetivar esse lote no VR.",
+                    texto: direto
+                      ? "Modo automático: o Hub devolve agora, direto no VR, o preço dos produtos que já estão com o preço da campanha. Os que ainda não foram alterados são cancelados."
+                      : "O que ainda não foi efetivado é retirado do lote agora. Para o que já está valendo, o Hub envia agora o lote de retorno: o preço volta assim que alguém efetivar esse lote no VR.",
                   })}>Reversão emergencial / cancelar</Button>
                 )}
                 {["erro_integracao", "erro_retorno", "executada_parcialmente", ...EM_ANDAMENTO].includes(aberta.status) && podeGerir && itensAberta?.some((i) => i.status === "erro" || i.status === "erro_retorno") && (

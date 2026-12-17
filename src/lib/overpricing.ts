@@ -33,12 +33,14 @@ export interface ConfigOverpricing {
   vr_usuario_lote: number | null; vr_usuario_nome: string | null;
   /** a loja inteira tem etiqueta eletronica de gondola */
   etiqueta_eletronica: boolean;
+  /** lote = o Hub envia para a Administracao de Preco em Lote e alguem efetiva; direto = o Hub altera o preco no VR sozinho */
+  modo_aplicacao: "lote" | "direto";
 }
 /** Usuario do VR devolvido pela consulta da loja, com quantos produtos ele tem hoje na fila do lote. */
 export interface UsuarioVr { codigo: number; nome: string; nome_completo: string; na_fila: number }
 export const CONFIG_PADRAO: ConfigOverpricing = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null, margem_maxima_pct: null, hora_programacao: 6, produtos_protegidos: [],
-  vr_usuario_lote: null, vr_usuario_nome: null, etiqueta_eletronica: false,
+  vr_usuario_lote: null, vr_usuario_nome: null, etiqueta_eletronica: false, modo_aplicacao: "lote",
 };
 
 /** Produto na montagem da campanha (antes de salvar). */

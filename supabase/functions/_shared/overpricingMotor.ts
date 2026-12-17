@@ -3,6 +3,10 @@
 // muda quando alguem efetiva o lote na tela do VR; o motor confere e acompanha. Usado pela execucao
 // agendada (overpricing-executar) e pelas acoes da tela (cancelar, tentar de novo, conferir agora).
 //
+// Modo "direto" (por loja, so administrador liga): em vez da fila do lote, o motor chama a consulta
+// overpricing_preco_aplicar, que altera o preco de venda no VR na hora, no inicio e no retorno, sem
+// ninguem efetivar nada na loja. O resto (leitura, travas, acompanhamento) e igual.
+//
 // Seguro para repetir: o produto so entra na fila se o preco de venda for o esperado, reenviar nao
 // duplica a linha, e cada campanha tem uma trava de execucao (executando_ate).
 // deno-lint-ignore-file no-explicit-any
@@ -29,6 +33,7 @@ export const CONFIG_PADRAO = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null as number | null,
   margem_maxima_pct: null as number | null, hora_programacao: 6, produtos_protegidos: [] as string[],
   vr_usuario_lote: null as number | null, vr_usuario_nome: null as string | null, etiqueta_eletronica: false,
+  modo_aplicacao: "lote" as "lote" | "direto",
 };
 
 export async function carregarConfig(service: any, storeId: string) {
@@ -43,6 +48,7 @@ export async function carregarConfig(service: any, storeId: string) {
     vr_usuario_lote: data?.vr_usuario_lote == null ? null : Number(data.vr_usuario_lote),
     vr_usuario_nome: data?.vr_usuario_nome == null ? null : String(data.vr_usuario_nome),
     etiqueta_eletronica: data?.etiqueta_eletronica === true,
+    modo_aplicacao: (data?.modo_aplicacao === "direto" ? "direto" : "lote") as "lote" | "direto",
   };
 }
 
@@ -117,6 +123,8 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
     if (!Number.isInteger(loja) || loja <= 0) return await falha("loja sem codigo do VR cadastrado em Conexoes");
 
     const usuarioVr = cfgLoja.vr_usuario_lote;
+    const direto = cfgLoja.modo_aplicacao === "direto";
+    const consultaGravar = direto ? "overpricing_preco_aplicar" : "overpricing_lote_enviar";
     const quem = cfgLoja.vr_usuario_nome ? `${cfgLoja.vr_usuario_nome} (${usuarioVr})` : `usuario ${usuarioVr}`;
 
     // 1) Leitura dos precos e da fila do lote no ERP
@@ -156,9 +164,9 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
     let gravados = 0;
     let erroGravacao: string | null = null;
     if ((gravar.length || retirar.length) && !cfgLoja.gravacao_habilitada) {
-      erroGravacao = "envio de lote ao ERP desabilitado para esta loja (Configuracoes do Overpricing)";
+      erroGravacao = "gravacao no ERP desabilitada para esta loja (Configuracoes do Overpricing)";
     } else if ((gravar.length || retirar.length) && !usuarioVr) {
-      erroGravacao = "falta escolher o usuario do VR que recebe o lote (Configuracoes do Overpricing)";
+      erroGravacao = "falta escolher o usuario do VR do Overpricing (Configuracoes do Overpricing)";
     } else {
       for (const lote of lotes(retirar, LOTE_GRAVACAO)) {
         const texto = montarGravacao(lote.map((g) => ({ codigo: g.item.codigo, preco: g.acao.preco, esperado: g.acao.preco })));
@@ -177,9 +185,9 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
       }
       for (const lote of erroGravacao ? [] : lotes(gravar, LOTE_GRAVACAO)) {
         const texto = montarGravacao(lote.map((g) => ({ codigo: g.item.codigo, preco: g.acao.preco, esperado: g.acao.esperado })));
-        const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: "overpricing_lote_enviar", cfg: conexao, timeoutMs: 60000, params: { loja, usuario: usuarioVr, itens: texto } });
+        const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: consultaGravar, cfg: conexao, timeoutMs: 60000, params: { loja, usuario: usuarioVr, itens: texto } });
         if (!r.ok) {
-          erroGravacao = faltaConsulta(r.erro) ? "a ponte desta loja ainda nao tem a consulta overpricing_lote_enviar instalada" : `o ERP nao confirmou o envio do lote: ${r.erro ?? "sem resposta"}`;
+          erroGravacao = faltaConsulta(r.erro) ? `a ponte desta loja ainda nao tem a consulta ${consultaGravar} instalada` : `o ERP nao confirmou ${direto ? "a alteracao de preco" : "o envio do lote"}: ${r.erro ?? "sem resposta"}`;
           break;
         }
         const ok = lerGravados(r.dados);
@@ -190,12 +198,27 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
             const t = item.tentativas + 1;
             const esgotou = t >= MAX_TENTATIVAS;
             const st: StatusItem = esgotou ? (acao.etapa === "aplicar" ? "erro" : "erro_retorno") : item.status;
-            const obs = "o VR nao aceitou o produto no lote: o preco de venda mudou durante a operacao ou o usuario do lote nao existe";
+            const obs = direto
+              ? "o VR nao alterou o preco: o preco de venda mudou durante a operacao ou o usuario do Overpricing nao existe"
+              : "o VR nao aceitou o produto no lote: o preco de venda mudou durante a operacao ou o usuario do lote nao existe";
             patches.push({ id: item.id, patch: { ...base, tentativas: t, observacao: obs, status: st, ...(esgotou ? { encerrado_em: agoraIso } : {}) } });
             if (esgotou) { item.status = st; evento(acao.etapa === "aplicar" ? "item_erro" : "item_erro_retorno", obs, item.codigo); }
             continue;
           }
           gravados++;
+          if (direto) {
+            // O preco de venda ja mudou no VR nesta chamada; as proximas leituras so acompanham.
+            if (acao.etapa === "aplicar") {
+              patches.push({ id: item.id, patch: { preco_erp_ultimo: acao.preco, conferido_em: agoraIso, status: "ativo", preco_erp_antes: acao.antes, programado_em: agoraIso, confirmado_em: agoraIso, tentativas: 0, observacao: `preco alterado no VR pelo Hub: ${acao.esperado.toFixed(2)} para ${acao.preco.toFixed(2)}` } });
+              item.status = "ativo";
+              evento("preco_aplicado", `preco alterado no VR pelo Hub: ${acao.esperado.toFixed(2)} para ${acao.preco.toFixed(2)}`, item.codigo, { de: acao.esperado, para: acao.preco, usuario_vr: usuarioVr });
+            } else {
+              patches.push({ id: item.id, patch: { preco_erp_ultimo: acao.preco, conferido_em: agoraIso, status: "encerrado", preco_retorno_aplicado: acao.preco, retorno_programado_em: agoraIso, encerrado_em: agoraIso, tentativas: 0, observacao: `preco devolvido no VR pelo Hub: ${acao.esperado.toFixed(2)} para ${acao.preco.toFixed(2)}` } });
+              item.status = "encerrado";
+              evento("preco_devolvido", `preco devolvido no VR pelo Hub: ${acao.esperado.toFixed(2)} para ${acao.preco.toFixed(2)}`, item.codigo, { de: acao.esperado, para: acao.preco, usuario_vr: usuarioVr });
+            }
+            continue;
+          }
           if (acao.etapa === "aplicar") {
             patches.push({ id: item.id, patch: { ...base, status: "programado", preco_erp_antes: acao.antes, programado_em: agoraIso, tentativas: 0, observacao: `preco ${acao.preco.toFixed(2)} enviado ao lote do VR (${quem}); aguardando efetivacao` } });
             item.status = "programado";
