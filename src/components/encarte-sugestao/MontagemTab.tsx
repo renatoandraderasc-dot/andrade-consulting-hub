@@ -32,7 +32,8 @@ interface Props {
   stores: Store[];
   storeId: string;
   onStoreChange: (v: string) => void;
-  calendarios: CalendarioRow[];
+  calendarios: (CalendarioRow & { rotulo?: string })[];
+  notaCalendario?: string;
   calendarioId: string;
   onCalendarioChange: (v: string) => void;
   modelos: ModeloRow[];
@@ -639,11 +640,12 @@ const MontagemTab = (p: Props) => {
               <SelectContent>
                 {p.calendarios.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
-                    {c.nome} · dias {c.dia_inicio} a {c.dia_fim} · faixa {faixaLabel(c.tipo_faixa)}
+                    {c.rotulo ?? `${c.nome} · dias ${c.dia_inicio} a ${c.dia_fim} · faixa ${faixaLabel(c.tipo_faixa)}`}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {p.notaCalendario && <p className="text-xs text-muted-foreground">{p.notaCalendario}</p>}
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Início</Label>
@@ -684,8 +686,7 @@ const MontagemTab = (p: Props) => {
           {cal && (
             <div className="md:col-span-3 flex items-end">
               <p className="text-xs text-muted-foreground">
-                {cal.nome} · dias {cal.dia_inicio} a {cal.dia_fim} · faixa {faixaLabel(cal.tipo_faixa)} · AGV{" "}
-                {Number(cal.agv_pct).toFixed(1)}%
+                {cal.rotulo ?? `${cal.nome} · dias ${cal.dia_inicio} a ${cal.dia_fim} · faixa ${faixaLabel(cal.tipo_faixa)} · AGV ${Number(cal.agv_pct).toFixed(1)}%`}
               </p>
             </div>
           )}

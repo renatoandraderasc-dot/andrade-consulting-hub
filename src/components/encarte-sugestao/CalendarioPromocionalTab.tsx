@@ -16,8 +16,8 @@ type Seg = { inicio: Date; fim: Date; fds: boolean };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const dm = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
 
-/** Divide o mês em semanas: Seg–Qui e Sex–Dom, cortando nas bordas do mês. */
-export function segmentosMes(ano: number, mes: number): { semana: number; seg?: Seg; fds?: Seg }[] {
+/** Divide o mês em semanas: Seg–Qui e Sex–Dom (Sex–Sáb na loja que fecha no domingo), cortando nas bordas do mês. */
+export function segmentosMes(ano: number, mes: number, fechaDomingo = false): { semana: number; seg?: Seg; fds?: Seg }[] {
   const ini = new Date(ano, mes, 1);
   const fim = new Date(ano, mes + 1, 0);
   const segunda = new Date(ini);
@@ -30,7 +30,7 @@ export function segmentosMes(ano: number, mes: number): { semana: number; seg?: 
       const ci = s < ini ? ini : s, cf = e > fim ? fim : e;
       return ci <= cf ? { inicio: new Date(ci), fim: new Date(cf), fds } : undefined;
     };
-    out.push({ semana: w, seg: clip(0, 3, false), fds: clip(4, 6, true) });
+    out.push({ semana: w, seg: clip(0, 3, false), fds: clip(4, fechaDomingo ? 5 : 6, true) });
     segunda.setDate(segunda.getDate() + 7);
   }
   return out;
@@ -88,7 +88,18 @@ export default function CalendarioPromocionalTab({ storeId }: { storeId: string 
   const [mes, setMes] = useState(hoje.getMonth());
   const [camps, setCamps] = useState<Record<string, Camp>>({});
 
-  const semanas = useMemo(() => segmentosMes(ano, mes), [ano, mes]);
+  const [fechaDomingo, setFechaDomingo] = useState(false);
+
+  useEffect(() => {
+    setFechaDomingo(false);
+    if (!storeId) return;
+    let ativo = true;
+    supabase.from("encarte_config_loja").select("fecha_domingo").eq("store_id", storeId).maybeSingle()
+      .then(({ data }) => { if (ativo) setFechaDomingo(data?.fecha_domingo === true); });
+    return () => { ativo = false; };
+  }, [storeId]);
+
+  const semanas = useMemo(() => segmentosMes(ano, mes, fechaDomingo), [ano, mes, fechaDomingo]);
 
   useEffect(() => {
     if (!storeId) return;
@@ -138,6 +149,12 @@ export default function CalendarioPromocionalTab({ storeId }: { storeId: string 
       <div className="rounded-xl border-2 border-border bg-promo-yellow py-4 text-center font-display text-2xl font-bold text-promo-yellow-foreground">
         CALENDÁRIO PROMOCIONAL - <span className="text-offer-red">{MESES[mes]}</span>
       </div>
+
+      {fechaDomingo && (
+        <p className="text-sm text-muted-foreground print:hidden">
+          Esta loja fecha aos domingos: o fim de semana vai de sexta a sábado. Para mudar, abra Sugestão de Encarte › Regras.
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-1 print:hidden">
         {MESES.map((m, i) => (

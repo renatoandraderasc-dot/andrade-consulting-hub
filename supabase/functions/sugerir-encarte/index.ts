@@ -31,6 +31,7 @@ import { consultarComCache, ontemBrasilia, type ConfigLojaCache } from "../_shar
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { rodarAgenda } from "./agenda.ts";
+import { dadosDoEncarte } from "./campanhaLoja.ts";
 
 type Row = Record<string, unknown>;
 
@@ -123,6 +124,7 @@ Deno.serve(async (req) => {
     if (!UUID.test(String(store_id ?? "")) || !UUID.test(String(modelo_id ?? ""))) {
       return json({ erro: "informe store_id e modelo_id" }, 400);
     }
+    const campanhaId = UUID.test(String(body?.campanha_id ?? "")) ? String(body!.campanha_id) : null;
     const agendaId = interno && UUID.test(String(body?.agenda_id ?? "")) ? String(body!.agenda_id) : null;
     const encarteAtual = UUID.test(String(body?.encarte_id ?? "")) ? String(body!.encarte_id) : null;
     // "Completar": the screen sends the empty positions and the items that stay; nothing is saved here.
@@ -168,8 +170,22 @@ Deno.serve(async (req) => {
       return json({ erro: completar ? "nenhuma posicao vazia para completar" : "o modelo selecionado nao possui posicoes cadastradas" }, 400);
     }
 
-    const faixaEncarte = txt(cal.data?.tipo_faixa) || "neutro";
-    const agvPct = num(cal.data?.agv_pct);
+    // Calendario Promocional da loja: a campanha escolhida na tela ou, sem ela, a que cobre
+    // a data de inicio. Ela manda no nome, na faixa e no AGV; o calendario geral so completa.
+    let campanha: Row | null = null;
+    if (campanhaId) {
+      const { data } = await service.from("calendario_promocional").select("id, nome, agv_pct, destaque")
+        .eq("id", campanhaId).eq("store_id", store_id).maybeSingle();
+      campanha = (data as Row | null) ?? null;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(String(data_inicio ?? ""))) {
+      const { data } = await service.from("calendario_promocional").select("id, nome, agv_pct, destaque")
+        .eq("store_id", store_id).lte("data_inicio", data_inicio).gte("data_fim", data_inicio).neq("nome", "")
+        .order("data_inicio", { ascending: false }).limit(1);
+      campanha = ((data ?? [])[0] as Row | undefined) ?? null;
+    }
+    const doEncarte = dadosDoEncarte(campanha, cal.data as Row | null);
+    const faixaEncarte = doEncarte.faixa;
+    const agvPct = doEncarte.agv;
     const { data: regra } = await service
       .from("encarte_regra_faixa").select("*").eq("tipo_faixa", faixaEncarte).maybeSingle();
     const reg = regra ?? {
@@ -1446,7 +1462,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    const nome = `${txt(cal.data?.nome) || "Encarte"} — ${data_inicio ?? ""} a ${data_fim ?? ""}`;
+    const nome = `${doEncarte.nome} — ${data_inicio ?? ""} a ${data_fim ?? ""}`;
     const { data: gerado, error: errG } = await service
       .from("encarte_gerado")
       .insert({

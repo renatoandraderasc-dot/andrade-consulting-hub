@@ -24,7 +24,14 @@ import {
   LOJAS_CUSTO_MEDIO, LinhaManual, linhaDoRetorno, margemEncarte,
 } from "@/components/encarte-sugestao/manualTypes";
 
+import {
+  CampanhaLoja, ajustarDomingo, campanhaDoPeriodo, opcoesDaLoja,
+} from "@/lib/encarteCalendarioLoja";
+
 interface Store { id: string; name: string }
+
+const isoLocal = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const diaDoMes = (dia: number) => {
@@ -72,6 +79,36 @@ const EncarteSugestao = () => {
       return data?.usa_preco_clube === true;
     },
   }).data === true;
+
+  // Calendário Promocional da loja (mês atual e o próximo) e se ela fecha no domingo
+  const calLoja = useQuery({
+    queryKey: ["encarte-campanhas-loja", storeId],
+    enabled: !!storeId,
+    queryFn: async () => {
+      const hoje = new Date();
+      const de = isoLocal(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
+      const ate = isoLocal(new Date(hoje.getFullYear(), hoje.getMonth() + 2, 0));
+      const [cfg, camps] = await Promise.all([
+        supabase.from("encarte_config_loja").select("fecha_domingo").eq("store_id", storeId).maybeSingle(),
+        supabase.from("calendario_promocional").select("id, nome, data_inicio, data_fim, agv_pct, destaque")
+          .eq("store_id", storeId).gte("data_fim", de).lte("data_inicio", ate).order("data_inicio"),
+      ]);
+      if (cfg.error) throw cfg.error;
+      if (camps.error) throw camps.error;
+      return { fechaDomingo: cfg.data?.fecha_domingo === true, campanhas: (camps.data ?? []) as CampanhaLoja[] };
+    },
+  });
+  const fechaDomingo = calLoja.data?.fechaDomingo === true;
+  const opcoesLoja = useMemo(
+    () => opcoesDaLoja(calLoja.data?.campanhas ?? [], fechaDomingo),
+    [calLoja.data, fechaDomingo],
+  );
+  const campanhaSel = opcoesLoja.find((o) => o.id === calendarioId) ?? null;
+  // a campanha da loja vai pelo próprio id; o calendário geral só quando a loja não tem o dela
+  const idsCalendario = {
+    calendario_id: campanhaSel ? null : calendarioId || null,
+    campanha_id: campanhaSel?.id ?? null,
+  };
 
   // encartes já gravados da loja (rascunhos, aprovados e os gerados sozinhos pela agenda)
   const salvos = useQuery({
@@ -160,16 +197,21 @@ const EncarteSugestao = () => {
   const manterDatas = useRef(false);
   useEffect(() => {
     if (manterDatas.current) { manterDatas.current = false; return; }
+    const op = opcoesLoja.find((o) => o.id === calendarioId);
+    if (op) { setDataInicio(op.inicio); setDataFim(op.fim); return; }
     const cal = calendarios.find((c) => c.id === calendarioId);
     if (!cal) return;
-    setDataInicio(diaDoMes(cal.dia_inicio));
-    setDataFim(diaDoMes(cal.dia_fim));
+    const ini = diaDoMes(cal.dia_inicio), fim = diaDoMes(cal.dia_fim);
+    const periodo = ajustarDomingo(ini, fim, fechaDomingo);
+    setDataInicio(periodo?.inicio ?? ini);
+    setDataFim(periodo?.fim ?? fim);
     if (cal.modelo_id) setModeloId(cal.modelo_id);
-  }, [calendarioId, calendarios]);
+  }, [calendarioId, calendarios, opcoesLoja, fechaDomingo]);
 
   const trocarLoja = (id: string) => {
     setStoreId(id);
     saveSelectedStore(id);
+    setCalendarioId("");
     setItens([]); setAlternativas({}); setEncarteId(null); setStatus("rascunho");
     setAviso(null); setDiagnostico(null); setProgramadaEm(null); setGeradoAutoEm(null);
   };
@@ -195,7 +237,7 @@ const EncarteSugestao = () => {
     setStatus(g.status ?? "rascunho");
     setProgramadaEm(g.promocao_programada_em ?? null);
     setGeradoAutoEm(g.gerado_automatico ? g.criado_em : null);
-    const calSalvo = g.calendario_id ?? "";
+    const calSalvo = campanhaDoPeriodo(opcoesLoja, g.data_inicio)?.id ?? g.calendario_id ?? "";
     if (calSalvo !== calendarioId) { manterDatas.current = true; setCalendarioId(calSalvo); }
     if (g.modelo_id) setModeloId(g.modelo_id);
     if (g.data_inicio) setDataInicio(g.data_inicio);
@@ -217,7 +259,7 @@ const EncarteSugestao = () => {
     const categoriaFixa = new Map((slotsModelo ?? []).map((s) => [`${s.face}|${s.posicao}`, s.categoria as string | null]));
     const { data, error } = await supabase.functions.invoke("sugerir-encarte", {
       body: {
-        store_id: storeId, calendario_id: calendarioId || null, modelo_id: modeloId,
+        store_id: storeId, ...idsCalendario, modelo_id: modeloId,
         data_inicio: dataInicio || null, data_fim: dataFim || null, encarte_id: encarteId,
         completar: {
           slots: vazias.map((i) => ({
@@ -289,9 +331,22 @@ const EncarteSugestao = () => {
   // A sugestao automatica funciona em VR, Oracle, Director e WebSac.
   const lojaVr = !!sistema;
   const nomeEncarte = useMemo(
-    () => calendarios.find((c) => c.id === calendarioId)?.nome ?? "",
-    [calendarios, calendarioId],
+    () => campanhaSel?.nome ?? calendarios.find((c) => c.id === calendarioId)?.nome ?? "",
+    [calendarios, calendarioId, campanhaSel],
   );
+
+  // "Encarte do mês": campanhas da loja; o calendário geral só quando a loja não tem o dela
+  const calendariosTela = opcoesLoja.length
+    ? opcoesLoja.map((o, i) => ({
+      id: o.id, nome: o.nome, tipo_faixa: o.tipo_faixa, agv_pct: o.agv_pct ?? 0, ordem: i + 1, modelo_id: null,
+      dia_inicio: Number(o.inicio.slice(8, 10)), dia_fim: Number(o.fim.slice(8, 10)), rotulo: o.rotulo,
+    }))
+    : calLoja.isLoading ? [] : calendarios;
+  const notaDomingo = fechaDomingo ? " Loja fecha aos domingos: o encarte termina no sábado." : "";
+  const notaCalendario = !storeId || calLoja.isLoading ? undefined
+    : opcoesLoja.length
+      ? `Campanhas do Calendário Promocional desta loja.${notaDomingo}`
+      : `Esta loja ainda não tem campanhas no Calendário Promocional deste mês; usando o calendário geral.${notaDomingo}`;
 
   const gerar = async (manterTravados: boolean) => {
     if (!storeId || !modeloId) { toast.error("Escolha a loja e o modelo"); return; }
@@ -299,7 +354,7 @@ const EncarteSugestao = () => {
     const travados = manterTravados ? itens.filter((i) => i.travado) : [];
     const { data, error } = await supabase.functions.invoke("sugerir-encarte", {
       body: {
-        store_id: storeId, calendario_id: calendarioId || null, modelo_id: modeloId,
+        store_id: storeId, ...idsCalendario, modelo_id: modeloId,
         data_inicio: dataInicio || null, data_fim: dataFim || null, encarte_id: encarteId,
       },
     });
@@ -452,7 +507,8 @@ const EncarteSugestao = () => {
               stores={stores}
               storeId={storeId}
               onStoreChange={trocarLoja}
-              calendarios={calendarios}
+              calendarios={calendariosTela}
+              notaCalendario={notaCalendario}
               calendarioId={calendarioId}
               onCalendarioChange={setCalendarioId}
               modelos={modelos}

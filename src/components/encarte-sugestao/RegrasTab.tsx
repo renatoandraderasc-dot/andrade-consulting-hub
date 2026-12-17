@@ -44,6 +44,7 @@ interface RegrasLoja {
   capa_giro_top_pct: number | null;
   gerar_automatico: boolean;
   gerar_dias_antes: number;
+  fecha_domingo: boolean;
 }
 
 const PADRAO: RegrasLoja = {
@@ -68,6 +69,7 @@ const PADRAO: RegrasLoja = {
   capa_giro_top_pct: null,
   gerar_automatico: false,
   gerar_dias_antes: 2,
+  fecha_domingo: false,
 };
 
 const CAMPOS = Object.keys(PADRAO).join(", ");
@@ -134,6 +136,7 @@ const RegrasTab = ({ storeId, isAdmin, podeEditar, isGlobalAdmin }: Props) => {
       toast.success("Regras salvas. Gere uma nova sugestão para aplicar.");
       qc.invalidateQueries({ queryKey: ["encarte-regras-loja", storeId] });
       qc.invalidateQueries({ queryKey: ["encarte-usa-clube", storeId] });
+      qc.invalidateQueries({ queryKey: ["encarte-campanhas-loja", storeId] });
       qc.invalidateQueries({ queryKey: ["encarte-agenda", storeId] });
     },
     onError: (e: Error) => toast.error(`Não foi possível salvar: ${e.message}`),
@@ -261,6 +264,8 @@ const RegrasTab = ({ storeId, isAdmin, podeEditar, isGlobalAdmin }: Props) => {
             "Promoções desse prazo contam para a resposta de venda e para o último preço.")}
           {escolha("preco_modo", "Preço de oferta", [["calculado", "Calculado (margem e concorrente)"], ["ultimo_praticado", "Último preço praticado"]],
             "Último praticado repete o último preço de promoção do produto; sem histórico, um degrau abaixo da venda.")}
+          {simNao("fecha_domingo", "Loja fecha aos domingos",
+            "O encarte que terminaria no domingo termina no sábado, na Montagem e no Calendário Promocional.")}
           {simNao("usa_preco_clube", "Loja usa dois preços (oferta e clube)",
             "Mostra o preço clube e a margem do clube na Montagem e no export.")}
           {escolha("familia_criterio", "Família dentro do encarte", [["tipo", "Por tipo de produto"], ["marca_tipo", "Por marca e tipo"]],
