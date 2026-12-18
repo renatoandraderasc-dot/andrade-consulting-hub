@@ -254,6 +254,37 @@ export function decidir(
   return { tipo: "nada" };
 }
 
+/** Preco que outra campanha do Hub (ja cancelada ou terminada) deixou aplicado neste produto. */
+export interface Herdado { preco: number; antes: number; campanha: string }
+
+/**
+ * Um item em "conflito" pode voltar a ser acompanhado (e entrar no retorno automatico)?
+ * So durante a vigencia, e so quando o preco que esta no ERP foi comprovadamente colocado pelo Hub:
+ *  - o Hub enviou este produto ao lote (tem preco_erp_antes) e o ERP esta no preco programado; ou
+ *  - o ERP esta no preco que outra campanha do Hub enviou ao lote (herdado), igual ou acima do programado.
+ * Devolve o que gravar no item, ou null para deixar como esta.
+ */
+export function readotar(
+  item: ItemMotor, c: CampanhaMotor, erp: PrecoErp | undefined, hoje: string, herdado?: Herdado,
+): { preco_programado: number; preco_erp_antes: number; observacao: string } | null {
+  if (item.status !== "conflito" || !erp || c.cancelado_em || hoje < c.data_inicio || hoje > c.data_fim) return null;
+  const alvo = r2(item.preco_programado);
+  if (item.preco_erp_antes != null && item.preco_erp_antes > 0 && item.preco_erp_antes < alvo && igual(erp.precovenda, alvo)) {
+    return { preco_programado: alvo, preco_erp_antes: r2(item.preco_erp_antes), observacao: "preco da campanha encontrado no ERP: produto voltou a ser acompanhado" };
+  }
+  if (item.preco_erp_antes == null && herdado && herdado.antes > 0 && herdado.antes < herdado.preco
+    && igual(erp.precovenda, herdado.preco) && erp.precovenda >= alvo - 0.005) {
+    const mesmo = igual(erp.precovenda, alvo);
+    return {
+      preco_programado: r2(erp.precovenda), preco_erp_antes: r2(herdado.antes),
+      observacao: mesmo
+        ? `preco aplicado pela campanha "${herdado.campanha}"; produto acompanhado aqui, com retorno para ${r2(herdado.antes).toFixed(2)}`
+        : `o ERP ficou em ${erp.precovenda.toFixed(2)}, aplicado pela campanha "${herdado.campanha}" (o programado aqui era ${alvo.toFixed(2)}); produto acompanhado nesse preco, com retorno para ${r2(herdado.antes).toFixed(2)}`,
+    };
+  }
+  return null;
+}
+
 /** Status da campanha a partir dos itens. `atual` e devolvido quando nada mudou de fase. */
 export function statusCampanha(atual: StatusCampanha, itens: { status: StatusItem }[], c: CampanhaMotor): StatusCampanha {
   if (!itens.length) return atual;

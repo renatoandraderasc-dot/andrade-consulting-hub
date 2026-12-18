@@ -55,10 +55,13 @@ const consultar: Consultar = async ({ relatorio, params = {} }) => {
 const tabelas: Record<string, Linha[]> = {};
 function consulta(tabela: string) {
   const filtros: ((l: Linha) => boolean)[] = [];
-  let patch: Linha | null = null, inserir: Linha[] | null = null, unico = false;
+  let patch: Linha | null = null, inserir: Linha[] | null = null, unico = false, faixa: [number, number] | null = null;
   const linhas = () => (tabelas[tabela] ??= []);
   const q: any = {
     select: () => q, order: () => q, limit: () => q,
+    range: (de: number, ate: number) => { faixa = [de, ate]; return q; },
+    neq: (c: string, v: unknown) => { filtros.push((l) => l[c] !== v); return q; },
+    not: (c: string, _op: string, _v: unknown) => { filtros.push((l) => l[c] != null); return q; },
     update: (p: Linha) => { patch = p; return q; },
     insert: (r: Linha | Linha[]) => { inserir = Array.isArray(r) ? r : [r]; return q; },
     eq: (c: string, v: unknown) => { filtros.push((l) => l[c] === v); return q; },
@@ -69,7 +72,9 @@ function consulta(tabela: string) {
       if (inserir) { linhas().push(...inserir); return Promise.resolve(ok({ data: null, error: null })); }
       const achadas = linhas().filter((l) => filtros.every((f) => f(l)));
       if (patch) for (const l of achadas) Object.assign(l, patch);
-      return Promise.resolve(ok({ data: unico ? achadas[0] ?? null : achadas, error: null }));
+      // Como a API de verdade: sem faixa, no maximo 1000 linhas por leitura.
+      const lidas = patch ? achadas : faixa ? achadas.slice(faixa[0], faixa[1] + 1) : achadas.slice(0, 1000);
+      return Promise.resolve(ok({ data: unico ? achadas[0] ?? null : lidas, error: null }));
     },
   };
   return q;
@@ -203,5 +208,67 @@ describe("motor do Overpricing - ciclo completo pelo lote do VR", () => {
     expect(st("20")).toBe("conflito");
     expect(st("10")).toBe("ativo");
     expect(erp.get("20")!.precovenda).toBe(39.9);
+  });
+});
+
+describe("motor do Overpricing - campanha grande e conflitos que o Hub mesmo causou", () => {
+  it("campanha com mais de 1000 produtos e lida, enviada e confirmada inteira", async () => {
+    tabelas.overpricing_itens = [];
+    for (let k = 1000; k < 2500; k++) { erp.set(String(k), { precovenda: 10 }); tabelas.overpricing_itens.push(item(String(k), 11)); }
+    await rodar("2026-12-20T10:10:00Z", "2026-12-20T10:10:00Z");
+    expect(tabelas.overpricing_itens.filter((i) => i.status === "programado").length).toBe(1500);
+    efetivar(HUB);
+    await rodar("2026-12-20T11:10:00Z", "2026-12-20T11:10:00Z");
+    expect(tabelas.overpricing_itens.filter((i) => i.status === "ativo").length).toBe(1500);
+    expect(camp().status).toBe("ativa");
+    // retorno: todos voltam
+    await rodar("2027-01-01T10:10:00Z", "2027-01-01T10:10:00Z");
+    efetivar(HUB);
+    await rodar("2027-01-01T11:10:00Z", "2027-01-01T11:10:00Z");
+    expect(tabelas.overpricing_itens.filter((i) => i.status === "encerrado").length).toBe(1500);
+    expect([...erp.entries()].filter(([c, p]) => Number(c) >= 1000 && p.precovenda !== 10).length).toBe(0);
+  });
+
+  it("conflito com o ERP no preco programado volta a ser acompanhado e retorna no fim", async () => {
+    const i10 = tabelas.overpricing_itens.find((i) => i.codigo === "10")!;
+    Object.assign(i10, { status: "conflito", preco_erp_antes: 6.99, observacao: "produto retirado do lote no VR sem ser efetivado" });
+    erp.get("10")!.precovenda = 7.99; // o lote foi efetivado por outro usuario do VR
+    await rodar("2026-12-20T12:10:00Z", "2026-12-20T12:10:00Z");
+    expect(st("10")).toBe("ativo");
+    expect(eventos("item_readotado")).toBe(1);
+    await rodar("2027-01-01T10:10:00Z", "2027-01-01T10:10:00Z");
+    efetivar(HUB);
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+  });
+
+  it("conflito sem envio do Hub nao e readotado: o preco igual ao programado ja era da loja", async () => {
+    const i10 = tabelas.overpricing_itens.find((i) => i.codigo === "10")!;
+    Object.assign(i10, { status: "conflito", preco_erp_antes: null });
+    erp.get("10")!.precovenda = 7.99;
+    await rodar("2026-12-20T12:10:00Z", "2026-12-20T12:10:00Z");
+    expect(st("10")).toBe("conflito");
+  });
+
+  it("preco deixado por campanha cancelada do Hub e assumido, com retorno para o preco de antes dela", async () => {
+    tabelas.overpricing_campanhas.push({ id: "c0", store_id: "s1", nome: "Primeira", status: "cancelada", data_inicio: "2026-12-20", data_fim: "2026-12-31", regra_retorno: "original", cancelado_em: "2026-12-20T09:00:00Z", falhas_seguidas: 0, executando_ate: null });
+    tabelas.overpricing_itens.push({ ...item("10", 8.49), id: "v10", campanha_id: "c0", status: "programado", preco_erp_antes: 6.99 });
+    const i10 = tabelas.overpricing_itens.find((i) => i.id === "i10")!;
+    Object.assign(i10, { status: "conflito", preco_erp_antes: null, observacao: "preco atual no ERP (8.49) ja e igual ou maior que o programado" });
+    erp.get("10")!.precovenda = 8.49; // ficou no preco da campanha cancelada, acima do programado nesta (7.99)
+    await rodar("2026-12-20T12:10:00Z", "2026-12-20T12:10:00Z");
+    expect(i10.status).toBe("ativo");
+    expect(i10.preco_programado).toBe(8.49);
+    expect(i10.preco_erp_antes).toBe(6.99);
+    await rodar("2027-01-01T10:10:00Z", "2027-01-01T10:10:00Z");
+    efetivar(HUB);
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+  });
+
+  it("preco acima do programado que nao veio de campanha do Hub continua em conflito", async () => {
+    const i10 = tabelas.overpricing_itens.find((i) => i.codigo === "10")!;
+    Object.assign(i10, { status: "conflito", preco_erp_antes: null });
+    erp.get("10")!.precovenda = 8.49;
+    await rodar("2026-12-20T12:10:00Z", "2026-12-20T12:10:00Z");
+    expect(st("10")).toBe("conflito");
   });
 });
