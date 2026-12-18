@@ -6,7 +6,12 @@ import { processarTodas, type Consultar } from "../../supabase/functions/_shared
 type Linha = Record<string, any>;
 const HUB = 40;      // usuario do VR reservado ao Overpricing
 const LOJA = 12;     // usuario do VR de quem ja trabalha preco na loja
-const erp = new Map<string, { precovenda: number; oferta?: [string, string] }>();
+const erp = new Map<string, { precovenda: number; oferta?: [string, string]; dia?: number }>();
+/** Modo vespera: a rotina de encerramento do VR aplica na virada o preco gravado para o dia seguinte. */
+function virada() {
+  for (const p of erp.values()) if (p.dia !== undefined) p.precovenda = p.dia;
+}
+const diaDe = (c: string) => erp.get(c)!.dia ?? erp.get(c)!.precovenda;
 let fila: { produto: string; usuario: number; preco: number }[] = [];
 let ponteFora = false;
 let envios = 0;
@@ -22,6 +27,29 @@ const consultar: Consultar = async ({ relatorio, params = {} }) => {
   {
     if (ponteFora) return { ok: false, dados: [], erro: "sem conexao VR (servidor respondeu 502)", semConexao: true };
     const usuario = Number(params.usuario);
+    if (relatorio === "overpricing_precos_dia") {
+      return { ok: true, dados: String(params.itens).split(",").filter((c) => erp.has(c)).map((c) => ({
+        codigo: Number(c), precovenda: erp.get(c)!.precovenda.toFixed(2), precodiaseguinte: diaDe(c).toFixed(2),
+        oferta_inicio: erp.get(c)!.oferta?.[0] ?? null, oferta_termino: erp.get(c)!.oferta?.[1] ?? null, na_fila: false, fila_outros: false,
+      })) };
+    }
+    if (relatorio === "overpricing_dia_seguinte_gravar") {
+      return { ok: true, dados: String(params.itens).split(",").map((t) => {
+        const [c, preco, esperado] = t.split(":");
+        const p = erp.get(c);
+        const gravado = !!p && Math.abs(p.precovenda - Number(esperado)) < 0.005 && (Math.abs(diaDe(c) - p.precovenda) < 0.005 || Math.abs(diaDe(c) - Number(preco)) < 0.005);
+        if (gravado) { p!.dia = Number(preco); envios++; }
+        return { codigo: Number(c), gravado };
+      }) };
+    }
+    if (relatorio === "overpricing_dia_seguinte_desfazer") {
+      return { ok: true, dados: String(params.itens).split(",").map((t) => {
+        const [c, preco] = t.split(":");
+        const p = erp.get(c);
+        if (p && Math.abs(diaDe(c) - Number(preco)) < 0.005 && Math.abs(p.precovenda - Number(preco)) >= 0.005) p.dia = p.precovenda;
+        return { codigo: Number(c), gravado: true };
+      }) };
+    }
     if (relatorio === "overpricing_precos") {
       return { ok: true, dados: String(params.itens).split(",").filter((c) => erp.has(c)).map((c) => ({
         codigo: Number(c), precovenda: erp.get(c)!.precovenda.toFixed(2),
@@ -203,5 +231,79 @@ describe("motor do Overpricing - ciclo completo pelo lote do VR", () => {
     expect(st("20")).toBe("conflito");
     expect(st("10")).toBe("ativo");
     expect(erp.get("20")!.precovenda).toBe(39.9);
+  });
+});
+
+describe("motor do Overpricing - modo vespera (o VR troca o preco na virada do dia)", () => {
+  const virar = (_dia: string, hora: number) => { if (hora === 0) virada(); };
+  beforeEach(() => {
+    fila = [];
+    Object.assign(tabelas.overpricing_config[0], { modo_aplicacao: "vespera", hora_vespera: 20, vr_usuario_lote: null, vr_usuario_nome: null });
+  });
+
+  it("grava na vespera, o VR aplica na virada, e o retorno volta na virada depois do ultimo dia, sem ninguem efetivar", async () => {
+    const preco: Record<string, number> = {};
+    let antesDaHora = 0;
+    await rodar("2026-12-18T15:10:00Z", "2027-01-02T15:10:00Z", (dia, hora) => {
+      if (dia === "2026-12-19" && hora === 19) antesDaHora = envios;
+      if (dia === "2026-12-19" && hora === 15) erp.get("50")!.dia = 13.49; // a loja grava no VR uma troca de preco para amanha
+      virar(dia, hora);
+      if (hora === 1 || hora === 23) preco[`${dia} ${hora}h`] = erp.get("10")!.precovenda;
+    });
+    expect(antesDaHora).toBe(0);                    // nada e gravado antes das 20h da vespera
+    expect(preco["2026-12-19 23h"]).toBe(6.99);     // gravado para amanha, preco de hoje intacto
+    expect(preco["2026-12-20 1h"]).toBe(7.99);      // virou sozinho
+    expect(preco["2026-12-31 23h"]).toBe(7.99);     // ultimo dia inteiro no preco da campanha
+    expect(preco["2027-01-01 1h"]).toBe(6.99);      // voltou na virada
+    expect(erp.get("20")!.precovenda).toBe(39.9);
+    expect(st("10")).toBe("encerrado");
+    expect(st("20")).toBe("encerrado");
+    expect(st("30")).toBe("conflito");   // em oferta no periodo
+    expect(st("50")).toBe("conflito");   // ja havia troca de preco para amanha feita na loja
+    expect(tabelas.overpricing_itens.find((i) => i.codigo === "50")!.observacao).toMatch(/troca de preco para o dia seguinte/);
+    expect(st("99")).toBe("erro");
+    expect(erp.get("50")!.precovenda).toBe(13.49);  // a troca da loja seguiu o caminho dela
+    expect(camp().status).toBe("executada_parcialmente");
+    expect(envios).toBe(4);
+    expect(eventos("dia_seguinte_gravado")).toBe(2);
+    expect(eventos("lote_enviado")).toBe(0);
+    expect(fila).toEqual([]);                       // a fila do lote nao e usada
+    expect(camp().ultimo_erro).toBeNull();
+  });
+
+  it("cancelar antes da virada desfaz a troca; cancelar depois grava o retorno para a virada seguinte", async () => {
+    await rodar("2026-12-19T23:10:00Z", "2026-12-20T00:10:00Z"); // 20h e 21h da vespera
+    expect(st("10")).toBe("programado");
+    expect(erp.get("10")!.dia).toBe(7.99);
+    camp().cancelado_em = "2026-12-20T00:30:00Z";
+    await rodar("2026-12-20T01:10:00Z", "2026-12-20T01:10:00Z");
+    expect(st("10")).toBe("cancelado");
+    expect(erp.get("10")!.dia).toBe(6.99);
+    virada();
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+    expect(camp().status).toBe("cancelada");
+  });
+
+  it("se o VR nao aplicar na virada, a campanha avisa; se alguem trocar o preco de amanha no VR, o Hub nao insiste", async () => {
+    await rodar("2026-12-19T23:10:00Z", "2026-12-20T15:10:00Z"); // grava e a virada nao acontece
+    expect(st("10")).toBe("programado");
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+    expect(camp().ultimo_erro).toMatch(/nao aplicou na virada/);
+    erp.get("10")!.dia = 7.49; // alguem refez a troca para amanha na tela do VR
+    await rodar("2026-12-20T16:10:00Z", "2026-12-20T18:10:00Z");
+    expect(st("10")).toBe("conflito");
+    expect(erp.get("10")!.dia).toBe(7.49);
+  });
+
+  it("campanha aplicada pelo lote pode voltar sozinha depois que a loja passa para o modo vespera", async () => {
+    Object.assign(tabelas.overpricing_config[0], { modo_aplicacao: "lote", vr_usuario_lote: HUB });
+    await rodar("2026-12-20T09:10:00Z", "2026-12-20T13:10:00Z", (dia, hora) => { if (hora === 8) efetivar(HUB); });
+    expect(st("10")).toBe("ativo");
+    Object.assign(tabelas.overpricing_config[0], { modo_aplicacao: "vespera", vr_usuario_lote: null });
+    await rodar("2026-12-20T14:10:00Z", "2027-01-01T06:10:00Z", virar);
+    expect(st("10")).toBe("encerrado");
+    expect(erp.get("10")!.precovenda).toBe(6.99);
+    expect(eventos("lote_retorno_enviado")).toBe(0);
+    expect(eventos("dia_seguinte_retorno_gravado")).toBeGreaterThan(0);
   });
 });
