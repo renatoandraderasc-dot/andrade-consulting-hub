@@ -12,6 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
 import { consultarComCache, gravarUltimaLeitura, lerUltimaLeitura, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
 import { diario } from "../_shared/hubDados.ts";
+import { fatiasDoPeriodo, montarOportunidadeFestas } from "./festas.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -72,6 +73,72 @@ Deno.serve(async (req) => {
         });
       }
       return json({ ok: true, relatorio, dados: [], aviso: "loja sem conexao VR cadastrada" });
+    }
+
+    // ---------- Oportunidade de Festas (VR): montada no Hub ----------
+    // A consulta unica da ponte nao termina em cadastros grandes, qualquer que
+    // seja o periodo. As mesmas regras rodam aqui sobre relatorios leves, lidos
+    // um de cada vez (pontes lentas caem com consultas em paralelo).
+    if (relatorio === "oportunidade_festas" && String(cfg.sistema ?? "VR").toUpperCase() === "VR") {
+      const p = (params ?? {}) as Record<string, unknown>;
+      const dataOk = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      if (!dataOk(p.inicio_base) || !dataOk(p.fim_base) || !dataOk(p.inicio_festivo) || !dataOk(p.fim_festivo)
+        || p.inicio_base > p.fim_base || p.inicio_festivo > p.fim_festivo) {
+        return json({ erro: "informe as datas do periodo base e do periodo de festas", dados: [] }, 200);
+      }
+      if (forcar !== true) {
+        const u = await ultima();
+        if (u) return json({ ok: true, relatorio, dados: u.dados, origem: "cache", cache_em: u.atualizado_em });
+      }
+      const ler = (rel: string, prm: Record<string, unknown>) =>
+        consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: store_id, relatorio: rel, params: prm, cfg, timeoutMs: 60000 });
+      const falhar = async (rel: string, erro?: string) => {
+        const msg = `Falha ao ler ${rel} no sistema da loja: ${erro ?? "consulta nao concluida"}`;
+        console.error("vr-proxy falha (festas)", JSON.stringify({ store_id, relatorio: rel, erro }));
+        const u = await ultima();
+        if (u) return json({ ok: true, relatorio, dados: u.dados, origem: "cache", cache_em: u.atualizado_em, aviso: "dados da ultima atualizacao" });
+        return json({ erro: msg, dados: [] }, 200);
+      };
+      const vendasDe = async (inicio: string, fim: string) => {
+        const linhas: Record<string, unknown>[] = [];
+        for (const f of fatiasDoPeriodo(inicio, fim)) {
+          const r = await ler("ranking_produtos", { inicio: f.inicio, fim: f.fim, limite: 100000 });
+          if (!r.ok) return { erro: r.erro ?? "consulta nao concluida", linhas };
+          for (const l of r.dados) linhas.push({ id_produto: l.id_produto ?? l.codigo, volume: l.volume, vendas: l.vendas, cmv: l.cmv });
+        }
+        return { erro: null as string | null, linhas };
+      };
+
+      const cadastro = await ler("produtos", {});
+      if (!cadastro.ok) return await falhar("produtos", cadastro.erro);
+      const produtos = cadastro.dados.map((l) => ({
+        id_produto: l.codigo ?? l.id_produto, codigo_barras: l.codigo_barras, descricao: l.descricao ?? l.produto,
+        secao: l.secao, grupo: l.grupo, subgrupo: l.subgrupo, preco_venda: l.preco_venda, custo: l.custo,
+      }));
+      cadastro.dados = [];
+      const saldo = await ler("estoque_atual", {});
+      if (!saldo.ok) return await falhar("estoque_atual", saldo.erro);
+      const estoque = saldo.dados.map((l) => ({ id_produto: l.id_produto ?? l.codigo, estoque: l.estoque }));
+      saldo.dados = [];
+      const base = await vendasDe(p.inicio_base, p.fim_base);
+      if (base.erro) return await falhar("ranking_produtos", base.erro);
+      const festas = await vendasDe(p.inicio_festivo, p.fim_festivo);
+      if (festas.erro) return await falhar("ranking_produtos", festas.erro);
+      // Opcional: familia, oferta de hoje, venda em oferta e itens fora de linha.
+      const apoio = await ler("oportunidade_festas_apoio", { inicio: p.inicio_base, fim: p.fim_base });
+      if (!apoio.ok) console.warn("vr-proxy festas sem apoio", JSON.stringify({ store_id, erro: apoio.erro }));
+
+      const dados = montarOportunidadeFestas({
+        loja: cfg.codigo_loja ?? (p.loja as string | number | undefined) ?? 0,
+        inicioBase: p.inicio_base, fimBase: p.fim_base, inicioFestivo: p.inicio_festivo, fimFestivo: p.fim_festivo,
+        produtos, estoque, vendasBase: base.linhas, vendasFestas: festas.linhas,
+        apoio: apoio.ok ? apoio.dados : null,
+      });
+      const em = await gravarUltimaLeitura({ supabaseUrl, serviceKey, storeId: store_id, relatorio, params: p, dados, origem: "proxy" });
+      return json({
+        ok: true, relatorio, dados, origem: "ponte", cache_em: em,
+        aviso: apoio.ok ? undefined : "sem familias e ofertas: a loja ainda nao tem o relatorio oportunidade_festas_apoio",
+      });
     }
 
     // ---------- limite de periodo: pontes lentas caem com consultas longas ----------
