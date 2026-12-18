@@ -3,10 +3,10 @@
 // supabase function: mcp
 // Bundled from src/lib/mcp/index.ts by @lovable.dev/mcp-js.
 // src/lib/mcp/index.ts
-import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.7.1";
 
 // src/lib/mcp/tools/whoami.ts
-import { defineTool } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool } from "npm:@lovable.dev/mcp-js@3.7.1";
 var whoami_default = defineTool({
   name: "whoami",
   title: "Quem sou eu",
@@ -25,8 +25,8 @@ var whoami_default = defineTool({
 });
 
 // src/lib/mcp/tools/list-produtos.ts
-import { createClient } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z } from "npm:zod@^4.6.5";
 function supabaseForUser(ctx) {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -63,8 +63,8 @@ var list_produtos_default = defineTool2({
 });
 
 // src/lib/mcp/tools/list-encartes.ts
-import { createClient as createClient2 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { createClient as createClient2 } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z2 } from "npm:zod@^4.6.5";
 function supabaseForUser2(ctx) {
   return createClient2(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -95,8 +95,8 @@ var list_encartes_default = defineTool3({
 });
 
 // src/lib/mcp/tools/list-vendas-padaria.ts
-import { createClient as createClient3 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { createClient as createClient3 } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z3 } from "npm:zod@^4.6.5";
 function supabaseForUser3(ctx) {
   return createClient3(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -133,20 +133,147 @@ var list_vendas_padaria_default = defineTool4({
   }
 });
 
+// src/lib/mcp/tools/overpricing-campanhas.ts
+import { createClient as createClient4 } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { z as z4 } from "npm:zod@^4.6.5";
+function supabaseForUser4(ctx) {
+  return createClient4(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+}
+var overpricing_campanhas_default = defineTool5({
+  name: "overpricing_campanhas",
+  title: "Campanhas do Overpricing",
+  description: "Lista as campanhas do Overpricing (reajuste tempor\xE1rio de pre\xE7os) das lojas que o usu\xE1rio acessa: id, nome, loja, status, datas, \xFAltimo erro e a configura\xE7\xE3o da loja (forma de aplicar, usu\xE1rio do VR, limite). Filtre por nome da loja ou por status. Somente leitura.",
+  inputSchema: {
+    loja: z4.string().optional().describe("Parte do nome da loja (ex: 'uniao'). Opcional."),
+    status: z4.string().optional().describe("Status da campanha (ex: ativa, programada, em_execucao, cancelada). Opcional."),
+    limit: z4.number().int().min(1).max(100).optional().describe("M\xE1ximo de campanhas (default 30), das mais recentes para as mais antigas.")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ loja, status, limit }, ctx) => {
+    if (!ctx.isAuthenticated())
+      return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
+    const sb = supabaseForUser4(ctx);
+    const { data: lojas, error: e1 } = await sb.from("stores").select("id, name").limit(500);
+    if (e1) return { content: [{ type: "text", text: e1.message }], isError: true };
+    const sem = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const escolhidas = (lojas ?? []).filter((l) => !loja || sem(String(l.name)).includes(sem(loja)));
+    if (!escolhidas.length) return { content: [{ type: "text", text: "Nenhuma loja encontrada com esse nome" }], isError: true };
+    const ids = escolhidas.map((l) => l.id);
+    let q = sb.from("overpricing_campanhas").select("id, store_id, nome, status, tipo_reajuste, regra_retorno, data_inicio, data_fim, cancelado_em, ultimo_erro, falhas_seguidas, executando_ate, aprovado_em, created_at, updated_at").in("store_id", ids).order("created_at", { ascending: false }).limit(limit ?? 30);
+    if (status) q = q.eq("status", status);
+    const { data: campanhas, error: e2 } = await q;
+    if (e2) return { content: [{ type: "text", text: e2.message }], isError: true };
+    const { data: configs } = await sb.from("overpricing_config").select("*").in("store_id", ids);
+    const nome = new Map(escolhidas.map((l) => [l.id, l.name]));
+    const saida = {
+      campanhas: (campanhas ?? []).map((c) => ({ ...c, loja: nome.get(c.store_id) ?? null })),
+      configuracoes: (configs ?? []).map((c) => ({ ...c, loja: nome.get(c.store_id) ?? null }))
+    };
+    return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
+  }
+});
+
+// src/lib/mcp/tools/overpricing-itens.ts
+import { createClient as createClient5 } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { z as z5 } from "npm:zod@^4.6.5";
+function supabaseForUser5(ctx) {
+  return createClient5(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+}
+var COLUNAS = ["codigo", "descricao", "status", "preco_original", "preco_programado", "preco_erp_antes", "preco_erp_ultimo", "preco_retorno_aplicado", "custo", "id_familia", "curva", "tentativas", "observacao"];
+var overpricing_itens_default = defineTool6({
+  name: "overpricing_itens",
+  title: "Produtos de uma campanha do Overpricing",
+  description: "Produtos de uma campanha do Overpricing com a situa\xE7\xE3o de cada um: pre\xE7o original, pre\xE7o programado, \xFAltimo pre\xE7o lido no ERP, status e observa\xE7\xE3o. Devolve tamb\xE9m a contagem por status da campanha inteira. As linhas v\xEAm em formato compacto (colunas + linhas), em p\xE1ginas de at\xE9 1000: use offset para a p\xE1gina seguinte. Somente leitura.",
+  inputSchema: {
+    campanha_id: z5.string().uuid().describe("Id da campanha (use overpricing_campanhas para achar)."),
+    status: z5.string().optional().describe("S\xF3 os produtos com este status (ex: conflito, programado, ativo, erro). Opcional."),
+    offset: z5.number().int().min(0).optional().describe("Quantos produtos pular (default 0)."),
+    limit: z5.number().int().min(1).max(1e3).optional().describe("M\xE1ximo de produtos nesta p\xE1gina (default 500, teto 1000).")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ campanha_id, status, offset, limit }, ctx) => {
+    if (!ctx.isAuthenticated())
+      return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
+    const sb = supabaseForUser5(ctx);
+    const porStatus = {};
+    let total = 0;
+    for (let de = 0; de < 2e4; de += 1e3) {
+      const { data, error: error2 } = await sb.from("overpricing_itens").select("status").eq("campanha_id", campanha_id).order("id").range(de, de + 999);
+      if (error2) return { content: [{ type: "text", text: error2.message }], isError: true };
+      for (const l of data ?? []) {
+        porStatus[l.status] = (porStatus[l.status] ?? 0) + 1;
+        total++;
+      }
+      if (!data || data.length < 1e3) break;
+    }
+    const inicio = offset ?? 0;
+    const tamanho = limit ?? 500;
+    let q = sb.from("overpricing_itens").select(COLUNAS.join(", ")).eq("campanha_id", campanha_id).order("codigo").range(inicio, inicio + tamanho - 1);
+    if (status) q = q.eq("status", status);
+    const { data: itens, error } = await q;
+    if (error) return { content: [{ type: "text", text: error.message }], isError: true };
+    const linhas = (itens ?? []).map((i) => COLUNAS.map((c) => i[c] ?? null));
+    const saida = { campanha_id, total_na_campanha: total, por_status: porStatus, filtro_status: status ?? null, offset: inicio, devolvidos: linhas.length, colunas: [...COLUNAS], linhas };
+    return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
+  }
+});
+
+// src/lib/mcp/tools/overpricing-eventos.ts
+import { createClient as createClient6 } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { z as z6 } from "npm:zod@^4.6.5";
+function supabaseForUser6(ctx) {
+  return createClient6(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+}
+var overpricing_eventos_default = defineTool7({
+  name: "overpricing_eventos",
+  title: "Hist\xF3rico de uma campanha do Overpricing",
+  description: "Hist\xF3rico e auditoria de uma campanha do Overpricing (o que o Hub enviou ao VR, o que leu, erros e avisos), do mais recente para o mais antigo. Filtre por tipo de evento ou por c\xF3digo de produto. Somente leitura.",
+  inputSchema: {
+    campanha_id: z6.string().uuid().describe("Id da campanha."),
+    tipo: z6.string().optional().describe("Tipo do evento (ex: lote_enviado, item_conflito, item_ativo, falha). Opcional."),
+    codigo: z6.string().optional().describe("C\xF3digo do produto. Opcional."),
+    limit: z6.number().int().min(1).max(500).optional().describe("M\xE1ximo de eventos (default 100).")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ campanha_id, tipo, codigo, limit }, ctx) => {
+    if (!ctx.isAuthenticated())
+      return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
+    const sb = supabaseForUser6(ctx);
+    let q = sb.from("overpricing_eventos").select("*").eq("campanha_id", campanha_id).order("created_at", { ascending: false }).limit(limit ?? 100);
+    if (tipo) q = q.eq("tipo", tipo);
+    if (codigo) q = q.eq("codigo", codigo);
+    const { data, error } = await q;
+    if (error) return { content: [{ type: "text", text: error.message }], isError: true };
+    return { content: [{ type: "text", text: JSON.stringify(data ?? []) }], structuredContent: { eventos: data ?? [] } };
+  }
+});
+
 // src/lib/mcp/index.ts
 var projectRef = "pfflraftymstgtslofno";
 var mcp_default = defineMcp({
   name: "andrade-consultoria-mcp",
   title: "Andrade Consultoria MCP",
   version: "0.1.0",
-  instructions: "Ferramentas para o painel comercial da Andrade Consultoria. Use `whoami` para verificar a conex\xE3o, `list_produtos` para consultar o cadastro de produtos, `list_encartes` para listar encartes salvos do usu\xE1rio e `list_vendas_padaria` para consultar as vendas di\xE1rias da padaria (filtre por ano, m\xEAs ou loja). Todas as consultas respeitam as permiss\xF5es do usu\xE1rio autenticado.",
+  instructions: "Ferramentas para o painel comercial da Andrade Consultoria. Use `whoami` para verificar a conex\xE3o, `list_produtos` para consultar o cadastro de produtos, `list_encartes` para listar encartes salvos do usu\xE1rio e `list_vendas_padaria` para consultar as vendas di\xE1rias da padaria (filtre por ano, m\xEAs ou loja). Para o Overpricing (reajuste tempor\xE1rio de pre\xE7os): `overpricing_campanhas` lista as campanhas e a configura\xE7\xE3o por loja, `overpricing_itens` traz os produtos de uma campanha com status e pre\xE7os, e `overpricing_eventos` traz o hist\xF3rico. Todas as consultas respeitam as permiss\xF5es do usu\xE1rio autenticado.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated"
   }),
-  tools: [whoami_default, list_produtos_default, list_encartes_default, list_vendas_padaria_default]
+  tools: [whoami_default, list_produtos_default, list_encartes_default, list_vendas_padaria_default, overpricing_campanhas_default, overpricing_itens_default, overpricing_eventos_default]
 });
 
 // lovable-mcp-supabase-entry.ts
-import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.0.2/stacks/supabase";
+import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.7.1/stacks/supabase";
 Deno.serve(createSupabaseHandler(mcp_default, { functionName: "mcp" }));
