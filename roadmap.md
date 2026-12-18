@@ -1,5 +1,5 @@
 # Oportunidade Festas — Ribeirão Bonito
-- [ ] Ajustar o tempo limite da consulta `oportunidade_festas` na ponte local e testar o período completo no app; o arquivo da consulta não está neste projeto.
+- [ ] Salvar na ponte local a consulta `oportunidade_festas` otimizada (entregue em Arquivos em 18/12/2026, resultado idêntico ao original em banco de teste) e testar o período completo no app; o arquivo da consulta não está neste projeto.
 
 # Encarte automático (kit de 17/12/2026)
 - [x] Banco, módulos do kit sem alteração, histórico (528 linhas) e regras do Duminduim (116 linhas dos encartes de dezembro) instalados.
