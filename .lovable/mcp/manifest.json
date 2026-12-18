@@ -240,6 +240,137 @@
           "additionalProperties": false
         },
         "outputSchema": null
+      },
+      {
+        "name": "hub_tabelas",
+        "title": "Tabelas do Hub",
+        "description": "Lista as tabelas do Hub que podem ser consultadas com hub_consultar e as colunas de cada uma. Cobre todos os módulos (compras, cotação, encartes, escala, jornada, book, overpricing, recebimento, whatsapp, métricas das lojas etc.). Use `busca` para filtrar pelo nome. Somente leitura.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "busca": {
+              "description": "Parte do nome da tabela ou de uma coluna (ex: 'cotacao', 'escala', 'store_id'). Opcional.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "hub_consultar",
+        "title": "Consultar uma tabela do Hub",
+        "description": "Lê linhas de qualquer tabela do Hub listada em hub_tabelas, com colunas, filtros, ordenação e paginação. Só leitura: não grava, não apaga, não dispara nada. Vale a permissão do usuário conectado (as mesmas lojas e módulos que ele vê no Hub). Devolve também o total de linhas que atendem ao filtro. Colunas de senha, token e chave de API não são devolvidas.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "tabela": {
+              "type": "string",
+              "description": "Nome da tabela (veja hub_tabelas)."
+            },
+            "colunas": {
+              "description": "Colunas a devolver. Sem isso, vêm todas as liberadas.",
+              "maxItems": 60,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "filtros": {
+              "description": "Filtros, todos combinados com E.",
+              "maxItems": 12,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "coluna": {
+                    "type": "string"
+                  },
+                  "operador": {
+                    "type": "string",
+                    "enum": [
+                      "eq",
+                      "neq",
+                      "gt",
+                      "gte",
+                      "lt",
+                      "lte",
+                      "ilike",
+                      "in",
+                      "is_null",
+                      "not_null"
+                    ]
+                  },
+                  "valor": {
+                    "description": "Valor do filtro. Para 'in' uma lista; para 'ilike' o texto com % (ex: %uniao%); sem valor em is_null e not_null.",
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "maxItems": 300,
+                        "type": "array",
+                        "items": {
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "coluna",
+                  "operador"
+                ]
+              }
+            },
+            "ordenar_por": {
+              "description": "Coluna para ordenar.",
+              "type": "string"
+            },
+            "decrescente": {
+              "description": "true = do maior para o menor.",
+              "type": "boolean"
+            },
+            "limit": {
+              "description": "Máximo de linhas (default 100, teto 1000).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "offset": {
+              "description": "Quantas linhas pular (default 0).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "tabela"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
       }
     ]
   }
