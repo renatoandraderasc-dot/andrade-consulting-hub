@@ -124,6 +124,122 @@
           "additionalProperties": false
         },
         "outputSchema": null
+      },
+      {
+        "name": "overpricing_campanhas",
+        "title": "Campanhas do Overpricing",
+        "description": "Lista as campanhas do Overpricing (reajuste temporário de preços) das lojas que o usuário acessa: id, nome, loja, status, datas, último erro e a configuração da loja (forma de aplicar, usuário do VR, limite). Filtre por nome da loja ou por status. Somente leitura.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "loja": {
+              "description": "Parte do nome da loja (ex: 'uniao'). Opcional.",
+              "type": "string"
+            },
+            "status": {
+              "description": "Status da campanha (ex: ativa, programada, em_execucao, cancelada). Opcional.",
+              "type": "string"
+            },
+            "limit": {
+              "description": "Máximo de campanhas (default 30), das mais recentes para as mais antigas.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "overpricing_itens",
+        "title": "Produtos de uma campanha do Overpricing",
+        "description": "Produtos de uma campanha do Overpricing com a situação de cada um: preço original, preço programado, último preço lido no ERP, status e observação. Devolve também a contagem por status da campanha inteira. As linhas vêm em formato compacto (colunas + linhas), em páginas de até 1000: use offset para a página seguinte. Somente leitura.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "campanha_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Id da campanha (use overpricing_campanhas para achar)."
+            },
+            "status": {
+              "description": "Só os produtos com este status (ex: conflito, programado, ativo, erro). Opcional.",
+              "type": "string"
+            },
+            "offset": {
+              "description": "Quantos produtos pular (default 0).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "limit": {
+              "description": "Máximo de produtos nesta página (default 500, teto 1000).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "campanha_id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "overpricing_eventos",
+        "title": "Histórico de uma campanha do Overpricing",
+        "description": "Histórico e auditoria de uma campanha do Overpricing (o que o Hub enviou ao VR, o que leu, erros e avisos), do mais recente para o mais antigo. Filtre por tipo de evento ou por código de produto. Somente leitura.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "campanha_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Id da campanha."
+            },
+            "tipo": {
+              "description": "Tipo do evento (ex: lote_enviado, item_conflito, item_ativo, falha). Opcional.",
+              "type": "string"
+            },
+            "codigo": {
+              "description": "Código do produto. Opcional.",
+              "type": "string"
+            },
+            "limit": {
+              "description": "Máximo de eventos (default 100).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          "required": [
+            "campanha_id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
       }
     ]
   }
