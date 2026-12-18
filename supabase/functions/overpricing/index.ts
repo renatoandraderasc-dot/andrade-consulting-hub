@@ -18,7 +18,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
-import { carregarConfig, processarCampanha, STATUS_EM_ANDAMENTO } from "../_shared/overpricingMotor.ts";
+import { carregarConfig, processarCampanha, STATUS_EM_ANDAMENTO, todasAsLinhas } from "../_shared/overpricingMotor.ts";
 import { agoraBrasilia, codigoVr, dataValida, periodosCruzam, r2, recusaItem, type RegraRetorno } from "../_shared/overpricingRegras.ts";
 
 const corsHeaders = {
@@ -262,7 +262,7 @@ Deno.serve(async (req) => {
       const { data: conexao } = await service.from("store_vr_config").select("sistema, codigo_loja, api_url").eq("store_id", camp.store_id).maybeSingle();
       if (!conexao?.api_url || String(conexao.sistema ?? "VR").toUpperCase() !== "VR") return json({ erro: "o Overpricing so grava preco em lojas com VR Master conectado" });
 
-      const { data: meus } = await service.from("overpricing_itens").select("codigo, custo, preco_original, preco_programado, preco_retorno_definido, descricao").eq("campanha_id", camp.id).limit(5000);
+      const meus = await todasAsLinhas(() => service.from("overpricing_itens").select("codigo, custo, preco_original, preco_programado, preco_retorno_definido, descricao").eq("campanha_id", camp.id));
       if (!meus?.length) return json({ erro: "campanha sem produtos" });
       // As regras podem ter mudado depois que o rascunho foi salvo.
       const fora = (meus as any[]).map((i) => ({ i, m: recusaItem({ codigo: i.codigo, custo: numOuNulo(i.custo), preco_original: Number(i.preco_original), preco_programado: Number(i.preco_programado), preco_retorno_definido: numOuNulo(i.preco_retorno_definido) }, cfg, camp.regra_retorno) })).filter((x) => x.m);
@@ -273,7 +273,7 @@ Deno.serve(async (req) => {
       const cruzadas = ((outras ?? []) as any[]).filter((o) => periodosCruzam(camp, o));
       if (cruzadas.length) {
         const codigos = new Set((meus as any[]).map((i) => String(i.codigo)));
-        const { data: deles } = await service.from("overpricing_itens").select("campanha_id, codigo, status").in("campanha_id", cruzadas.map((o) => o.id)).not("status", "in", "(encerrado,erro,cancelado,conflito)").limit(20000);
+        const deles = await todasAsLinhas(() => service.from("overpricing_itens").select("campanha_id, codigo, status").in("campanha_id", cruzadas.map((o) => o.id)).not("status", "in", "(encerrado,erro,cancelado,conflito)"));
         const choque = ((deles ?? []) as any[]).filter((d) => codigos.has(String(d.codigo)));
         if (choque.length) {
           const nomes = [...new Set(choque.map((d) => cruzadas.find((o) => o.id === d.campanha_id)?.nome))].join(", ");

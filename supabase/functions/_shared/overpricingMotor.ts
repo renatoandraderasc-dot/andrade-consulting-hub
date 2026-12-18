@@ -7,8 +7,8 @@
 // duplica a linha, e cada campanha tem uma trava de execucao (executando_ate).
 // deno-lint-ignore-file no-explicit-any
 import {
-  MAX_TENTATIVAS, TERMINAIS, agoraBrasilia, decidir, janelaAplicar, lerGravados, lerPrecos, montarGravacao, statusCampanha,
-  type Acao, type CampanhaMotor, type ConfigMotor, type ItemMotor, type PrecoErp, type StatusCampanha, type StatusItem,
+  MAX_TENTATIVAS, TERMINAIS, agoraBrasilia, decidir, igual, janelaAplicar, lerGravados, lerPrecos, montarGravacao, periodosCruzam, readotar, statusCampanha,
+  type Acao, type Herdado, type CampanhaMotor, type ConfigMotor, type ItemMotor, type PrecoErp, type StatusCampanha, type StatusItem,
 } from "./overpricingRegras.ts";
 
 export const STATUS_EM_ANDAMENTO: StatusCampanha[] = ["programada", "em_execucao", "ativa", "encerrando"];
@@ -53,6 +53,20 @@ const lotes = <T>(lista: T[], n: number): T[][] => {
   for (let i = 0; i < lista.length; i += n) r.push(lista.slice(i, i + n));
   return r;
 };
+/**
+ * Le todas as linhas de uma consulta, pagina por pagina. A API do banco devolve no maximo 1000 linhas
+ * por chamada, mesmo com limit maior: sem isto, campanha com mais de 1000 produtos era lida pela metade.
+ */
+export async function todasAsLinhas(montar: () => any, pagina = 1000): Promise<any[]> {
+  const tudo: any[] = [];
+  for (let de = 0; de < 200000; de += pagina) {
+    const { data, error } = await montar().order("id").range(de, de + pagina - 1);
+    if (error) throw new Error(error.message ?? String(error));
+    tudo.push(...(data ?? []));
+    if (!data || data.length < pagina) break;
+  }
+  return tudo;
+}
 const faltaConsulta = (erro?: string) => /404|nao encontrado|nao existe|nao cadastrado|disponiveis/i.test(erro ?? "");
 
 export async function processarCampanha(amb: Ambiente, campanhaId: string, autor: Autor = { id: null, nome: null }, agora = new Date()): Promise<ResultadoMotor> {
@@ -86,28 +100,33 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
   try {
     if (!STATUS_EM_ANDAMENTO.includes(camp.status)) { await fechar({}); return { ok: true, status: camp.status, gravados: 0, alterados: 0 }; }
 
-    const { data: linhas } = await service.from("overpricing_itens")
-      .select("id, codigo, preco_programado, preco_retorno_definido, preco_erp_antes, preco_retorno_aplicado, status, tentativas, programado_em, retorno_programado_em")
-      .eq("campanha_id", camp.id).limit(5000);
-    const itens = ((linhas ?? []) as any[]).map((l) => ({
+    const linhas = await todasAsLinhas(() => service.from("overpricing_itens")
+      .select("id, codigo, preco_programado, preco_retorno_definido, preco_erp_antes, preco_retorno_aplicado, preco_erp_ultimo, status, tentativas, programado_em, retorno_programado_em")
+      .eq("campanha_id", camp.id));
+    const ultimoVisto = new Map<string, number | null>(linhas.map((l) => [String(l.id), l.preco_erp_ultimo == null ? null : Number(l.preco_erp_ultimo)]));
+    const itens = (linhas as any[]).map((l) => ({
       ...l, codigo: String(l.codigo), preco_programado: Number(l.preco_programado),
       preco_retorno_definido: l.preco_retorno_definido == null ? null : Number(l.preco_retorno_definido),
       preco_erp_antes: l.preco_erp_antes == null ? null : Number(l.preco_erp_antes),
       preco_retorno_aplicado: l.preco_retorno_aplicado == null ? null : Number(l.preco_retorno_aplicado),
     })) as ItemMotor[];
+    // Itens em conflito durante a vigencia sao relidos: se o preco que esta no ERP foi o Hub que colocou,
+    // voltam a ser acompanhados (senao ficariam de fora do retorno automatico).
+    const relerConflitos = !travada.cancelado_em && hoje >= camp.data_inicio && hoje <= camp.data_fim;
+    const conflitos = relerConflitos ? itens.filter((i) => i.status === "conflito") : [];
     const abertos = itens.filter((i) => !TERMINAIS.includes(i.status));
 
     const cfgLoja = await carregarConfig(service, camp.store_id);
     const cfg: ConfigMotor = { limite_reajuste_pct: cfgLoja.limite_reajuste_pct, hora_programacao: cfgLoja.hora_programacao, produtos_protegidos: cfgLoja.produtos_protegidos };
 
-    if (!abertos.length) {
+    if (!abertos.length && !conflitos.length) {
       const st = statusCampanha(camp.status, itens, camp);
       if (st !== camp.status) evento("campanha_status", `campanha passou para ${st}`);
       await fechar({ status: st, ultimo_erro: null, falhas_seguidas: 0 });
       return { ok: true, status: st, gravados: 0, alterados: 0 };
     }
     // Nada a fazer antes do inicio: nem consulta o ERP.
-    if (!camp.cancelado_em && abertos.every((i) => i.status === "pendente") && !janelaAplicar(camp, hoje, hora, cfg) && hoje <= camp.data_fim) {
+    if (!camp.cancelado_em && !conflitos.length && abertos.every((i) => i.status === "pendente") && !janelaAplicar(camp, hoje, hora, cfg) && hoje <= camp.data_fim) {
       await fechar({});
       return { ok: true, status: camp.status, gravados: 0, alterados: 0 };
     }
@@ -123,7 +142,7 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
 
     // 1) Leitura dos precos e da fila do lote no ERP
     const precos = new Map<string, PrecoErp>();
-    for (const lote of lotes(abertos.map((i) => i.codigo), LOTE_LEITURA)) {
+    for (const lote of lotes([...abertos, ...conflitos].map((i) => i.codigo), LOTE_LEITURA)) {
       const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: "overpricing_precos", cfg: conexao, timeoutMs: 60000, params: { loja, usuario: usuarioVr ?? 0, itens: lote.join(",") } });
       if (!r.ok) return await falha(faltaConsulta(r.erro) ? "a ponte desta loja ainda nao tem a consulta overpricing_precos instalada" : `o ERP nao respondeu a leitura de precos: ${r.erro ?? "sem resposta"}`);
       for (const [k, v] of lerPrecos(r.dados)) precos.set(k, v);
@@ -134,6 +153,32 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
     const patches: { id: string; patch: Record<string, unknown> }[] = [];
     const gravar: { item: ItemMotor; acao: Extract<Acao, { tipo: "gravar" }> }[] = [];
     const retirar: { item: ItemMotor; acao: Extract<Acao, { tipo: "retirar" }> }[] = [];
+
+    // 2a) Conflitos que na verdade estao no preco que o Hub colocou: voltam a ser acompanhados.
+    const herdados = new Map<string, Herdado>();
+    const semAntes = conflitos.filter((i) => i.preco_erp_antes == null && precos.has(i.codigo));
+    if (semAntes.length) {
+      const { data: outras } = await service.from("overpricing_campanhas").select("id, nome, status, data_inicio, data_fim").eq("store_id", camp.store_id).neq("id", camp.id);
+      const paradas = ((outras ?? []) as any[]).filter((o) => !STATUS_EM_ANDAMENTO.includes(o.status) && !["rascunho", "aguardando_aprovacao"].includes(o.status) && periodosCruzam(camp, o));
+      for (const lote of paradas.length ? lotes(semAntes.map((i) => i.codigo), LOTE_LEITURA) : []) {
+        const { data: deles } = await service.from("overpricing_itens").select("campanha_id, codigo, preco_programado, preco_erp_antes")
+          .in("campanha_id", paradas.map((o) => o.id)).in("codigo", lote).not("preco_erp_antes", "is", null).limit(1000);
+        for (const d of (deles ?? []) as any[]) {
+          const erp = precos.get(String(d.codigo));
+          if (!erp || !igual(erp.precovenda, Number(d.preco_programado))) continue;
+          herdados.set(String(d.codigo), { preco: Number(d.preco_programado), antes: Number(d.preco_erp_antes), campanha: String(paradas.find((o) => o.id === d.campanha_id)?.nome ?? "") });
+        }
+      }
+    }
+    for (const item of conflitos) {
+      const erp = precos.get(item.codigo);
+      const volta = readotar(item, camp, erp, hoje, herdados.get(item.codigo));
+      if (!volta || !erp) continue;
+      patches.push({ id: item.id, patch: { status: "ativo", preco_programado: volta.preco_programado, preco_erp_antes: volta.preco_erp_antes, observacao: volta.observacao, tentativas: 0, encerrado_em: null, confirmado_em: agoraIso, preco_erp_ultimo: erp.precovenda, conferido_em: agoraIso } });
+      evento("item_readotado", volta.observacao, item.codigo, { preco_erp: erp.precovenda, preco_programado_antes: item.preco_programado, retorno: volta.preco_erp_antes });
+      item.status = "ativo"; item.preco_programado = volta.preco_programado; item.preco_erp_antes = volta.preco_erp_antes;
+    }
+
     for (const item of abertos) {
       const erp = precos.get(item.codigo);
       const acao = decidir(item, camp, cfg, erp, hoje, hora);
@@ -149,7 +194,8 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
         evento(acao.evento, acao.observacao, item.codigo, { preco_erp: erp?.precovenda ?? null, preco_programado: item.preco_programado });
       } else if (acao.tipo === "tentativa") {
         patches.push({ id: item.id, patch: { ...visto, tentativas: acao.zerar ? 0 : item.tentativas + 1, observacao: acao.observacao } });
-      } else if (erp) {
+      } else if (erp && !igual(ultimoVisto.get(item.id) ?? null, erp.precovenda)) {
+        // So regrava a leitura quando o preco mudou: em campanha grande, regravar tudo a cada hora nao cabe no tempo da execucao.
         patches.push({ id: item.id, patch: visto });
       }
     }
