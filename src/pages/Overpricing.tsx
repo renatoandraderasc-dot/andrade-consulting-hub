@@ -488,6 +488,7 @@ export default function Overpricing() {
         limite_reajuste_pct: numeroBr(cfgForm.limite), margem_minima_pct: cfgForm.min.trim() ? numeroBr(cfgForm.min) : null,
         margem_maxima_pct: cfgForm.max.trim() ? numeroBr(cfgForm.max) : null, hora_programacao: Number(cfgForm.hora),
         produtos_protegidos: lerCodigos(cfgForm.protegidos), gravacao_habilitada: cfgForm.gravacao, etiqueta_eletronica: cfgForm.etiqueta,
+        reajuste_curva: pctNumeros(),
         ...(isGlobalAdmin ? { vr_usuario_lote: /^\d{1,9}$/.test(cfgForm.usuario.trim()) && Number(cfgForm.usuario) > 0 ? Number(cfgForm.usuario) : null, vr_usuario_nome: cfgForm.usuarioNome } : {}),
       },
     });
@@ -959,6 +960,20 @@ export default function Overpricing() {
                 <div className="space-y-1"><Label className="text-xs text-muted-foreground">Margem mínima (%)</Label><Input value={cfgForm.min} onChange={(e) => setCfgForm({ ...cfgForm, min: e.target.value })} placeholder="sem mínimo" inputMode="decimal" disabled={!podeGerir} /></div>
                 <div className="space-y-1"><Label className="text-xs text-muted-foreground">Margem máxima (%)</Label><Input value={cfgForm.max} onChange={(e) => setCfgForm({ ...cfgForm, max: e.target.value })} placeholder="sem máximo" inputMode="decimal" disabled={!podeGerir} /></div>
                 <div className="space-y-1"><Label className="text-xs text-muted-foreground">Hora do envio do lote ao VR (0 a 23)</Label><Input type="number" min={0} max={23} value={cfgForm.hora} onChange={(e) => setCfgForm({ ...cfgForm, hora: e.target.value })} disabled={!podeGerir} /></div>
+              </div>
+              <div className="space-y-3 rounded-md border border-border p-3">
+                <div>
+                  <p className="text-sm font-medium">Reajuste padrão por subcurva</p>
+                  <p className="text-sm text-muted-foreground">Percentual de aumento usado nas campanhas por subcurva, de A1 (maior venda) a D4 (menor venda). Percentual 0 mantém o preço.</p>
+                </div>
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-9">
+                  {CURVAS_COM_SV.map((c) => (
+                    <div key={c} className="space-y-1">
+                      <Label className="text-xs text-muted-foreground">{c === SEM_VENDA ? "Sem venda" : c}</Label>
+                      <Input value={pctCurva[c] ?? ""} onChange={(e) => setPctCurva({ ...pctCurva, [c]: e.target.value })} className="h-8 text-right text-xs" inputMode="decimal" disabled={!podeGerir} aria-label={`Percentual padrão da curva ${c}`} />
+                    </div>
+                  ))}
+                </div>
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Produtos protegidos (códigos que nunca entram em campanha)</Label>

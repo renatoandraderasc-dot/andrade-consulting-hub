@@ -128,6 +128,7 @@ describe("familia e subcurva", () => {
   });
   it("percentuais da loja completam o que falta com o padrao", () => {
     const p = percentuaisDaLoja({ D4: 12.5, B1: -3, X9: 99 } as Record<string, number>);
+    expect(Object.keys(p)).toEqual(["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4", "SV"]);
     expect(p.D4).toBe(12.5); expect(p.B1).toBe(2); expect(p.A1).toBe(0); expect("X9" in p).toBe(false);
   });
 });
