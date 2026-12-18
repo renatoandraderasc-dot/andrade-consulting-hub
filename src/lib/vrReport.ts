@@ -32,6 +32,18 @@ export interface RelatorioResultado {
 const INDISPONIVEL = /relatorio nao encontrado|nao encontrado|nao existe|nao cadastrado|parametro ausente|parametros obrigatorios|404|ORA-\d+|illegal variable|invalid identifier|not supported/i;
 const OFFLINE = /tls handshake|handshake eof|tunnel instavel|sem conexao|connection refused|failed to fetch|timeout|ngrok|tunnel|econnrefused/i;
 
+// The store answered, but its own database cancelled the query for taking too
+// long. The bridge is online, so this must not be reported as a lost connection.
+const CONSULTA_LENTA = /statement timeout|canceling statement/i;
+
+/** Classifica a mensagem de falha devolvida pela loja. */
+export function classificarFalha(msg: string): "lenta" | "indisponivel" | "offline" | "erro" {
+  if (CONSULTA_LENTA.test(msg)) return "lenta";
+  if (INDISPONIVEL.test(msg)) return "indisponivel";
+  if (OFFLINE.test(msg)) return "offline";
+  return "erro";
+}
+
 export { pick };
 
 /** Nomes equivalentes usados pelos conectores para EAN e estoque. */
@@ -141,8 +153,9 @@ async function chamarRelatorioBase(
   }
 
   if (msg) {
-    if (INDISPONIVEL.test(msg)) return { ...vazio, indisponivel: true };
-    if (OFFLINE.test(msg)) return { ...vazio, offline: true };
+    const tipo = classificarFalha(msg);
+    if (tipo === "indisponivel") return { ...vazio, indisponivel: true };
+    if (tipo === "offline") return { ...vazio, offline: true };
     return { ...vazio, erro: msg };
   }
 
