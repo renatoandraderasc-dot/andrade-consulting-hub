@@ -12,7 +12,8 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { chamarRelatorio, pick } from "@/lib/vrReport";
 import {
   CHAVE_IMPORTACAO, COM_PRECO_ALTERADO, CONFIG_PADRAO, EM_ANDAMENTO, REGRAS_RETORNO, STATUS_CAMPANHA, STATUS_ITEM, TERMINANTES, TIPOS_REAJUSTE,
-  avisoItem, calcularPreco, diasDoMes, lerCodigos, lerPlanilha, numeroBr, r2, resumirSimulacao, simular, valeNoDia,
+  CURVAS_COM_SV, SEM_VENDA, aplicarClassificacao, aplicarPorCurva, avisoFamilia, curvaEfetiva, faltandoDasFamilias, familiasDoRascunho, igualarFamilias, membrosPorFamilia, percentuaisDaLoja,
+  avisoItem, calcularPreco, diasDoMes, lerCodigos, lerPlanilha, numeroBr, r2, resumirSimulacao, simular, valeNoDia, type Classificacao,
   type Campanha, type ConfigOverpricing, type ItemCampanha, type ItemRascunho, type PacoteImportacao, type RegraRetorno, type TipoReajuste, type UsuarioVr,
 } from "@/lib/overpricing";
 import { Card } from "@/components/ui/card";
@@ -88,6 +89,11 @@ export default function Overpricing() {
   const [salvando, setSalvando] = useState(false);
   const [recusados, setRecusados] = useState<string[]>([]);
   const [pagina, setPagina] = useState(1);
+  // Familia e curva: codigos ativos de cada familia no VR, percentual por subcurva e filtro da tabela
+  const [membros, setMembros] = useState<Record<string, string[]>>({});
+  const [pctCurva, setPctCurva] = useState<Record<string, string>>({});
+  const [filtroCurva, setFiltroCurva] = useState("todas");
+  const [classificando, setClassificando] = useState(false);
   const arquivoRef = useRef<HTMLInputElement>(null);
 
   // Detalhe e acoes
@@ -133,7 +139,9 @@ export default function Overpricing() {
       hora_programacao: Number(cfg.data.hora_programacao), produtos_protegidos: (cfg.data.produtos_protegidos ?? []).map(String),
       vr_usuario_lote: cfg.data.vr_usuario_lote === null || cfg.data.vr_usuario_lote === undefined ? null : Number(cfg.data.vr_usuario_lote),
       vr_usuario_nome: cfg.data.vr_usuario_nome ?? null, etiqueta_eletronica: cfg.data.etiqueta_eletronica === true,
+      reajuste_curva: (cfg.data.reajuste_curva && typeof cfg.data.reajuste_curva === "object" ? cfg.data.reajuste_curva : {}) as Record<string, number>,
     } : CONFIG_PADRAO;
+    setPctCurva(Object.fromEntries(Object.entries(percentuaisDaLoja(conf.reajuste_curva)).map(([k, v]) => [k, String(v).replace(".", ",")])));
     setConfig(conf);
     setCfgForm({
       limite: String(conf.limite_reajuste_pct), min: conf.margem_minima_pct === null ? "" : String(conf.margem_minima_pct),
@@ -178,11 +186,14 @@ export default function Overpricing() {
       fim: pacote.fim && pacote.fim >= (pacote.inicio ?? "") && pacote.fim >= hojeBrasilia() ? pacote.fim : base.fim,
     });
     setRascunho(pacote.itens);
+    setMembros({});
+    void classificar(pacote.itens, storeId);
     setOrigem(pacote.origem);
     setRecusados([]);
     setPagina(1);
     setAba("nova");
     toast.success(`${pacote.itens.length} produto(s) trazidos de ${pacote.origem}.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- roda uma vez por loja; classificar muda a cada render
   }, [storeId]);
 
   const chamar = async (body: Record<string, unknown>) => {
@@ -196,16 +207,14 @@ export default function Overpricing() {
   const centavos = TERMINANTES.find((t) => t.valor === form.terminante)?.centavos ?? [];
 
   // ---------- Nova programacao ----------
-  const buscarProdutos = async (pedidos: { codigo: string; preco: number | null; retorno: number | null }[], rotulo: string) => {
-    if (!pedidos.length) { toast.error("Nenhum código de produto válido encontrado."); return; }
-    setBuscando(true);
+  /** Preco, custo e cadastro dos codigos pedidos, direto do ERP da loja. */
+  const consultarPrecos = async (loja: string, pedidos: { codigo: string; preco: number | null; retorno: number | null }[]) => {
     const achados = new Map<string, ItemRascunho>();
-    let falha: string | null = null;
     for (let k = 0; k < pedidos.length; k += LOTE_CONSULTA) {
       const lote = pedidos.slice(k, k + LOTE_CONSULTA);
-      const r = await chamarRelatorio(storeId, "overpricing_precos", { itens: lote.map((p) => p.codigo).join(",") }, { forcar: true });
-      if (r.indisponivel) { falha = "A ponte desta loja ainda não tem a consulta overpricing_precos instalada."; break; }
-      if (r.erro || r.offline) { falha = r.erro ?? "Loja sem conexão com o ERP agora."; break; }
+      const r = await chamarRelatorio(loja, "overpricing_precos", { itens: lote.map((p) => p.codigo).join(",") }, { forcar: true });
+      if (r.indisponivel) return { achados, falha: "A ponte desta loja ainda não tem a consulta overpricing_precos instalada." };
+      if (r.erro || r.offline) return { achados, falha: r.erro ?? "Loja sem conexão com o ERP agora." };
       for (const l of r.dados) {
         const codigo = String(pick(l, "codigo") ?? "").trim();
         const precoAtual = numeroBr(pick(l, "precovenda"));
@@ -213,7 +222,8 @@ export default function Overpricing() {
         const custo = numeroBr(pick(l, "custo"));
         const pedido = lote.find((p) => p.codigo === codigo);
         const base = { precoAtual, custo: custo !== null && custo > 0 ? custo : null };
-        const calculado = pedido?.preco ?? calcularPreco(form.tipo === "sugestao" ? "percentual" : form.tipo, numeroBr(form.valor) ?? 0, base, centavos);
+        const tipoCalculo = form.tipo === "sugestao" || form.tipo === "curva" ? "percentual" : form.tipo;
+        const calculado = pedido?.preco ?? calcularPreco(tipoCalculo, form.tipo === "curva" ? 0 : numeroBr(form.valor) ?? 0, base, centavos);
         achados.set(codigo, {
           codigo, ean: String(pick(l, "ean") ?? ""), descricao: String(pick(l, "descricao") ?? ""),
           m1: String(pick(l, "m1") ?? ""), m2: String(pick(l, "m2") ?? ""), m3: String(pick(l, "m3") ?? ""),
@@ -222,17 +232,63 @@ export default function Overpricing() {
         });
       }
     }
+    return { achados, falha: null as string | null };
+  };
+
+  /**
+   * Busca na loja a familia e a subcurva de cada produto, inclui os outros produtos das familias
+   * e deixa cada familia com um preco so. Sem a consulta na ponte, a campanha segue sem familia e curva.
+   */
+  const classificar = async (lista: ItemRascunho[], loja: string) => {
+    if (!lista.length || !loja) return;
+    setClassificando(true);
+    const linhas: Classificacao[] = [];
+    let falha: string | null = null;
+    for (let k = 0; k < lista.length; k += LOTE_CONSULTA) {
+      const r = await chamarRelatorio(loja, "overpricing_classificar", { dias: 90, itens: lista.slice(k, k + LOTE_CONSULTA).map((i) => i.codigo).join(",") }, { forcar: true });
+      if (r.indisponivel) { falha = "A ponte desta loja ainda não tem a consulta overpricing_classificar: a campanha fica sem família e sem curva."; break; }
+      if (r.erro || r.offline) { falha = `Não consegui ler família e curva na loja: ${r.erro ?? "sem conexão"}.`; break; }
+      for (const l of r.dados) {
+        const codigo = String(pick(l, "codigo") ?? "").trim();
+        if (!codigo) continue;
+        const idFamilia = String(pick(l, "id_familia") ?? "").trim();
+        linhas.push({
+          codigo, pedido: pick(l, "pedido") === true || pick(l, "pedido") === "t", idFamilia: idFamilia && idFamilia !== "0" ? idFamilia : "",
+          familia: String(pick(l, "familia") ?? ""), curva: String(pick(l, "curva") ?? SEM_VENDA).toUpperCase(),
+          precovenda: numeroBr(pick(l, "precovenda")), custo: numeroBr(pick(l, "custo")),
+        });
+      }
+    }
+    if (falha) { setClassificando(false); toast.warning(falha); return; }
+    const faltando = faltandoDasFamilias(lista, linhas);
+    const extras = faltando.length ? await consultarPrecos(loja, faltando.map((codigo) => ({ codigo, preco: null, retorno: null }))) : { achados: new Map<string, ItemRascunho>(), falha: null };
+    setClassificando(false);
+    if (extras.falha) toast.warning(`Não consegui incluir os outros produtos das famílias: ${extras.falha}`);
+    setMembros((m) => ({ ...m, ...membrosPorFamilia(linhas) }));
+    setRascunho((atual) => {
+      const tenho = new Set(atual.map((i) => i.codigo));
+      const novos = [...extras.achados.values()].filter((i) => !tenho.has(i.codigo)).map((i) => ({ ...i, precoProgramado: i.precoAtual, pelaFamilia: true }));
+      return igualarFamilias(aplicarClassificacao([...atual, ...novos], linhas));
+    });
+    const incluidos = [...extras.achados.keys()].length;
+    if (incluidos) toast.info(`${incluidos} produto(s) incluídos por serem da mesma família de um produto escolhido.`);
+  };
+
+  const buscarProdutos = async (pedidos: { codigo: string; preco: number | null; retorno: number | null }[], rotulo: string) => {
+    if (!pedidos.length) { toast.error("Nenhum código de produto válido encontrado."); return; }
+    setBuscando(true);
+    const { achados, falha } = await consultarPrecos(storeId, pedidos);
     setBuscando(false);
     if (falha) { toast.error(falha); return; }
     const faltaram = pedidos.filter((p) => !achados.has(p.codigo)).length;
-    setRascunho((atual) => {
-      const m = new Map(atual.map((i) => [i.codigo, i]));
-      for (const [k, v] of achados) m.set(k, v);
-      return [...m.values()];
-    });
+    const m = new Map(rascunho.map((i) => [i.codigo, i]));
+    for (const [k, v] of achados) m.set(k, v);
+    const lista = [...m.values()];
+    setRascunho(lista);
     setOrigem(rotulo);
     setRecusados([]);
     toast[faltaram ? "warning" : "success"](`${achados.size} produto(s) incluídos${faltaram ? `; ${faltaram} código(s) não existem nesta loja` : ""}.`);
+    await classificar(lista, storeId);
   };
 
   const importarArquivo = async (arquivo: File | undefined) => {
@@ -248,37 +304,66 @@ export default function Overpricing() {
     }
   };
 
+  const pctNumeros = () => Object.fromEntries(CURVAS_COM_SV.map((c) => [c, Math.max(0, numeroBr(pctCurva[c] ?? "") ?? 0)]));
+
   const aplicarReajuste = () => {
+    if (form.tipo === "curva") { setRascunho((atual) => aplicarPorCurva(atual, pctNumeros(), centavos)); return; }
     if (form.tipo === "manual" || form.tipo === "sugestao") {
       // Sem regra de calculo: so ajusta o terminante dos precos ja informados.
-      setRascunho((atual) => atual.map((i) => ({ ...i, precoProgramado: calcularPreco("manual", i.precoProgramado, i, centavos) ?? i.precoProgramado })));
+      setRascunho((atual) => igualarFamilias(atual.map((i) => ({ ...i, precoProgramado: calcularPreco("manual", i.precoProgramado, i, centavos) ?? i.precoProgramado }))));
       return;
     }
     const valor = numeroBr(form.valor);
     if (valor === null) { toast.error("Informe o valor do reajuste."); return; }
     let semCusto = 0;
-    setRascunho((atual) => atual.map((i) => {
+    setRascunho((atual) => igualarFamilias(atual.map((i) => {
       const p = calcularPreco(form.tipo, valor, i, centavos);
       if (p === null) { semCusto++; return i; }
       return { ...i, precoProgramado: p };
-    }));
+    })));
     if (semCusto) toast.warning(`${semCusto} produto(s) sem custo: o preço não foi recalculado.`);
   };
 
+  const familias = useMemo(() => new Map(familiasDoRascunho(rascunho, membros).map((f) => [f.id, f])), [rascunho, membros]);
+  const mesmaFamilia = (a: ItemRascunho, b: ItemRascunho) => a.codigo === b.codigo || (!!a.idFamilia && a.idFamilia === b.idFamilia && !!familias.get(a.idFamilia)?.consistente);
+
+  /** Editar o preco de um produto muda a familia inteira (quando o cadastro dela e consistente). */
   const editarItem = (codigo: string, campo: "precoProgramado" | "precoRetorno", texto: string) => {
     const n = numeroBr(texto);
-    setRascunho((atual) => atual.map((i) => (i.codigo === codigo ? { ...i, [campo]: n !== null && n > 0 ? r2(n) : campo === "precoRetorno" ? null : i.precoProgramado } : i)));
+    const alvo = rascunho.find((i) => i.codigo === codigo);
+    if (!alvo) return;
+    setRascunho((atual) => atual.map((i) => (mesmaFamilia(alvo, i) ? { ...i, [campo]: n !== null && n > 0 ? r2(n) : campo === "precoRetorno" ? null : i.precoProgramado } : i)));
+  };
+  /** Remover um produto tira a familia inteira: familia nao entra pela metade. */
+  const removerItem = (alvo: ItemRascunho) => setRascunho((atual) => atual.filter((i) => !mesmaFamilia(alvo, i)));
+  const comAviso = (i: ItemRascunho) => avisoItem(i, config, form.regra) ?? avisoFamilia(i, familias);
+  const removerComAviso = () => setRascunho((atual) => {
+    const ruins = atual.filter((i) => comAviso(i));
+    return atual.filter((i) => !ruins.some((r) => mesmaFamilia(r, i)));
+  });
+
+  const salvarPctPadrao = async () => {
+    setAgindo(true);
+    const r = await chamar({ acao: "config", store_id: storeId, config: { reajuste_curva: pctNumeros() } });
+    setAgindo(false);
+    if (r.erro) toast.error(r.erro); else { toast.success("Percentuais por subcurva salvos como padrão da loja."); setConfig((c) => ({ ...c, reajuste_curva: pctNumeros() })); }
   };
 
-  const resumo = useMemo(() => resumirSimulacao(rascunho, config, form.regra), [rascunho, config, form.regra]);
-  const paginas = Math.max(1, Math.ceil(rascunho.length / POR_PAGINA));
-  const visiveis = rascunho.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const resumo = useMemo(() => resumirSimulacao(rascunho, config, form.regra, familias), [rascunho, config, form.regra, familias]);
+  const famRuins = useMemo(() => [...familias.values()].filter((f) => f.itens.some((i) => i.familiaInconsistente) || (!f.consistente && f.itens.length > 1)), [familias]);
+  const filtrados = useMemo(() => (filtroCurva === "todas" ? rascunho : rascunho.filter((i) => {
+    const c = curvaEfetiva(i, familias);
+    return filtroCurva.length === 1 ? c.startsWith(filtroCurva) : c === filtroCurva;
+  })), [rascunho, filtroCurva, familias]);
+  const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
+  const visiveis = filtrados.slice((Math.min(pagina, paginas) - 1) * POR_PAGINA, Math.min(pagina, paginas) * POR_PAGINA);
   const datasValidas = form.inicio >= hojeBrasilia() && form.fim >= form.inicio;
 
   const salvar = async (enviar: boolean) => {
     if (!form.nome.trim()) { toast.error("Informe o nome da campanha."); return; }
     if (!datasValidas) { toast.error("O início não pode ser antes de hoje e o término não pode ser antes do início."); return; }
     if (!rascunho.length) { toast.error("Inclua pelo menos um produto."); return; }
+    if (classificando) { toast.error("Aguarde a leitura de família e curva terminar."); return; }
     if (resumo.comAviso) { toast.error(`${resumo.comAviso} produto(s) com aviso. Corrija ou remova antes de salvar.`); return; }
     setSalvando(true);
     const r = await chamar({
@@ -287,6 +372,7 @@ export default function Overpricing() {
       itens: rascunho.map((i) => ({
         codigo: i.codigo, ean: i.ean, descricao: i.descricao, m1: i.m1, m2: i.m2, m3: i.m3, custo: i.custo,
         preco_original: i.precoAtual, preco_programado: i.precoProgramado, preco_retorno_definido: i.precoRetorno,
+        id_familia: i.idFamilia && !i.familiaInconsistente ? i.idFamilia : null, familia: i.familia || null, curva: i.curva || null,
       })),
     });
     if (r.erro || !r.campanha_id) {
@@ -333,7 +419,9 @@ export default function Overpricing() {
       codigo: i.codigo, ean: i.ean ?? "", descricao: i.descricao ?? "", m1: i.m1 ?? "", m2: i.m2 ?? "", m3: i.m3 ?? "",
       custo: i.custo === null ? null : Number(i.custo), precoAtual: Number(i.preco_original), precoProgramado: Number(i.preco_programado),
       precoRetorno: i.preco_retorno_definido === null ? null : Number(i.preco_retorno_definido),
+      idFamilia: i.id_familia ?? "", familia: i.familia ?? "", curva: i.curva ?? "",
     })));
+    setMembros({});
     setOrigem(`campanha ${c.nome}`);
     setRecusados([]);
     setPagina(1);
@@ -599,8 +687,8 @@ export default function Overpricing() {
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{form.tipo === "valor_fixo" ? "Acréscimo (R$)" : form.tipo === "margem" ? "Margem desejada (%)" : "Percentual (%)"}</Label>
-                  <Input value={form.valor} disabled={form.tipo === "manual" || form.tipo === "sugestao"} onChange={(e) => setForm({ ...form, valor: e.target.value })} inputMode="decimal" />
+                  <Label className="text-xs text-muted-foreground">{form.tipo === "valor_fixo" ? "Acréscimo (R$)" : form.tipo === "margem" ? "Margem desejada (%)" : form.tipo === "curva" ? "Percentual: ver subcurvas abaixo" : "Percentual (%)"}</Label>
+                  <Input value={form.tipo === "curva" ? "" : form.valor} disabled={form.tipo === "manual" || form.tipo === "sugestao" || form.tipo === "curva"} onChange={(e) => setForm({ ...form, valor: e.target.value })} inputMode="decimal" />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">Terminante do preço</Label>
@@ -618,6 +706,26 @@ export default function Overpricing() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">{REGRAS_RETORNO.find((x) => x.valor === form.regra)?.ajuda}</p>
+              {form.tipo === "curva" && (
+                <div className="space-y-2 rounded-md border border-border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium">Percentual de aumento por subcurva</p>
+                    <Button variant="outline" size="sm" onClick={salvarPctPadrao} disabled={agindo || !podeGerir}>Salvar como padrão da loja</Button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-9">
+                    {CURVAS_COM_SV.map((c) => (
+                      <div key={c} className="space-y-1">
+                        <Label className="text-xs text-muted-foreground">{c === SEM_VENDA ? "Sem venda" : c}</Label>
+                        <Input value={pctCurva[c] ?? ""} onChange={(e) => setPctCurva({ ...pctCurva, [c]: e.target.value })} className="h-8 text-right text-xs" inputMode="decimal" aria-label={`Percentual da curva ${c}`} />
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    A curva é a da loja nos últimos 90 dias (A1 vende mais, D4 vende menos). Percentual 0 mantém o preço, e o produto fica fora da campanha.
+                    Em uma família, vale a curva do produto que mais vende, para todos saírem com o mesmo preço. Depois de mudar os percentuais, clique em "Aplicar reajuste a todos".
+                  </p>
+                </div>
+              )}
               {datasValidas ? (
                 <p className="text-xs text-muted-foreground">
                   O Hub envia o lote ao VR em {dataBr(form.inicio)} às {config.hora_programacao}h e o lote de retorno em {dataBr(somarDias(form.fim, 1))} às {config.hora_programacao}h. Em cada um, o preço muda quando o lote for efetivado na Administração de Preço em Lote do VR.
@@ -631,7 +739,7 @@ export default function Overpricing() {
             </Card>
 
             <Card className="space-y-3 p-4">
-              <h2 className="text-sm font-semibold">Produtos</h2>
+              <h2 className="text-sm font-semibold">Produtos{classificando ? " · lendo família e curva na loja…" : ""}</h2>
               <div className="flex flex-wrap items-end gap-2">
                 <Button variant="outline" asChild><Link to="/precificacao/festas">Escolher na Oportunidade de Festas</Link></Button>
                 <Button variant="outline" asChild><Link to="/precificacao/margens">Escolher em Margens › Fim de semana</Link></Button>
@@ -659,20 +767,46 @@ export default function Overpricing() {
                   {cartao("Margem programada (média)", pct(resumo.margemProgramada))}
                   {cartao("Com aviso", String(resumo.comAviso), resumo.comAviso ? "text-destructive" : "")}
                 </div>
+                {famRuins.length > 0 && (
+                  <Card className="border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                    <p className="mb-1 font-medium">{famRuins.length} família(s) com preço ou custo diferente no cadastro do VR</p>
+                    <p className="mb-2 text-muted-foreground">Produtos da mesma família deveriam ter o mesmo custo e o mesmo preço. Nestas, cada produto segue sozinho na campanha, e os outros produtos da família não foram incluídos. Vale corrigir o cadastro no VR (ou separar a família, se forem pesos ou volumes diferentes).</p>
+                    <ul className="list-disc pl-5">
+                      {famRuins.slice(0, 12).map((f) => (
+                        <li key={f.id}>{f.nome}: {f.itens.map((i) => `${i.codigo} ${brl(i.precoAtual)}`).join(" · ")}</li>
+                      ))}
+                    </ul>
+                    {famRuins.length > 12 && <p className="mt-1 text-muted-foreground">e mais {famRuins.length - 12}.</p>}
+                  </Card>
+                )}
                 <Card className="p-0">
+                  <div className="flex flex-wrap items-center gap-1 border-b border-border p-3 text-xs">
+                    <span className="mr-1 text-muted-foreground">Curva:</span>
+                    {["todas", "A", "B", "C", "D", ...CURVAS_COM_SV].map((c) => {
+                      const n = c === "todas" ? rascunho.length : rascunho.filter((i) => { const x = curvaEfetiva(i, familias); return c.length === 1 ? x.startsWith(c) : x === c; }).length;
+                      if (c !== "todas" && n === 0) return null;
+                      return (
+                        <button key={c} onClick={() => { setFiltroCurva(c); setPagina(1); }} aria-pressed={filtroCurva === c}
+                          className={`rounded border px-2 py-0.5 ${filtroCurva === c ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}>
+                          {c === "todas" ? "Todas" : c === SEM_VENDA ? "Sem venda" : c} ({n})
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                     <p className="text-sm text-muted-foreground">Simulação{origem ? ` · origem: ${origem}` : ""} · limite de reajuste {pct(config.limite_reajuste_pct)}</p>
                     <div className="flex flex-wrap gap-2">
                       <Button variant="outline" size="sm" onClick={aplicarReajuste}>{form.tipo === "manual" || form.tipo === "sugestao" ? "Aplicar terminante a todos" : "Aplicar reajuste a todos"}</Button>
-                      <Button variant="outline" size="sm" onClick={() => setRascunho((a) => a.filter((i) => !avisoItem(i, config, form.regra)))} disabled={!resumo.comAviso}>Remover os com aviso</Button>
-                      <Button variant="outline" size="sm" onClick={() => { setRascunho([]); setOrigem(""); }}>Limpar</Button>
+                      <Button variant="outline" size="sm" onClick={removerComAviso} disabled={!resumo.comAviso}>Remover os com aviso</Button>
+                      <Button variant="outline" size="sm" onClick={() => classificar(rascunho, storeId)} disabled={classificando}>{classificando ? "Lendo…" : "Reler família e curva"}</Button>
+                      <Button variant="outline" size="sm" onClick={() => { setRascunho([]); setOrigem(""); setMembros({}); }}>Limpar</Button>
                     </div>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/50 text-muted-foreground">
                         <tr>
-                          <th className="p-2 text-left">Código</th><th className="p-2 text-left">Descrição</th><th className="p-2 text-left">Merc. 1</th>
+                          <th className="p-2 text-left">Código</th><th className="p-2 text-left">Descrição</th><th className="p-2 text-left">Merc. 1</th><th className="p-2 text-left">Família</th><th className="p-2 text-left">Curva</th>
                           <th className="p-2 text-right">Custo</th><th className="p-2 text-right">Preço atual</th><th className="p-2 text-right">Preço programado</th>
                           <th className="p-2 text-right">Aumento R$</th><th className="p-2 text-right">Aumento %</th><th className="p-2 text-right">Margem atual</th><th className="p-2 text-right">Margem programada</th>
                           {form.regra === "definido" && <th className="p-2 text-right">Preço de retorno</th>}
@@ -682,12 +816,19 @@ export default function Overpricing() {
                       <tbody>
                         {visiveis.map((i) => {
                           const s = simular(i);
-                          const aviso = avisoItem(i, config, form.regra);
+                          const aviso = comAviso(i);
+                          const fam = i.idFamilia ? familias.get(i.idFamilia) : undefined;
+                          const curvaItem = curvaEfetiva(i, familias);
                           return (
                             <tr key={i.codigo} className="border-t border-border">
                               <td className="p-2">{i.codigo}</td>
                               <td className="max-w-[280px] truncate p-2" title={i.descricao}>{i.descricao}</td>
                               <td className="p-2">{i.m1}</td>
+                              <td className="max-w-[160px] truncate p-2" title={fam ? `${fam.nome}: ${fam.itens.length} produto(s) na campanha` : ""}>
+                                {fam ? <span className={fam.consistente ? "" : "text-amber-600"}>{fam.nome}{fam.consistente ? "" : " (cadastro diferente)"}</span> : <span className="text-muted-foreground">—</span>}
+                                {i.pelaFamilia ? <span className="ml-1 text-muted-foreground">· incluído</span> : null}
+                              </td>
+                              <td className="whitespace-nowrap p-2" title={i.curva && i.curva !== curvaItem ? `curva do produto: ${i.curva}; vale a da família` : ""}>{curvaItem === SEM_VENDA ? "sem venda" : curvaItem || "—"}</td>
                               <td className="p-2 text-right">{brl(i.custo)}</td>
                               <td className="p-2 text-right">{brl(i.precoAtual)}</td>
                               <td className="p-2 text-right">
@@ -705,7 +846,7 @@ export default function Overpricing() {
                                 </td>
                               )}
                               <td className="p-2">{aviso ? <span className="text-destructive">{aviso}</span> : i.emOferta ? <span className="text-amber-600">em oferta no ERP: conferir datas</span> : <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-label="ok" />}</td>
-                              <td className="p-2"><Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Remover ${i.descricao}`} onClick={() => setRascunho((a) => a.filter((x) => x.codigo !== i.codigo))}><Trash2 className="h-4 w-4" /></Button></td>
+                              <td className="p-2"><Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Remover ${i.descricao}${fam?.consistente && fam.itens.length > 1 ? " e a família" : ""}`} title={fam?.consistente && fam.itens.length > 1 ? "Remove a família inteira" : "Remover"} onClick={() => removerItem(i)}><Trash2 className="h-4 w-4" /></Button></td>
                             </tr>
                           );
                         })}
@@ -714,8 +855,8 @@ export default function Overpricing() {
                   </div>
                   {paginas > 1 && (
                     <div className="flex items-center justify-end gap-2 border-t border-border p-2 text-sm">
-                      <Button variant="outline" size="sm" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</Button>
-                      <span>Página {pagina} de {paginas}</span>
+                      <Button variant="outline" size="sm" disabled={pagina <= 1} onClick={() => setPagina(Math.min(pagina, paginas) - 1)}>Anterior</Button>
+                      <span>Página {Math.min(pagina, paginas)} de {paginas}</span>
                       <Button variant="outline" size="sm" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Próxima</Button>
                     </div>
                   )}

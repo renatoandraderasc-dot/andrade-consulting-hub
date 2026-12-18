@@ -212,7 +212,8 @@ export interface FiltrosFds { busca: string; departamentos: string[]; niveis: st
 export function filtrarFds(linhas: LinhaFds[], f: FiltrosFds): LinhaFds[] {
   return linhas.filter((i) =>
     (f.departamentos.length === 0 || f.departamentos.includes(i.departamento))
-    && (f.niveis.length === 0 || f.niveis.includes(i.nivel))
+    // O filtro aceita a letra (B, C, D) ou a subcurva exata (B1 ... D4).
+    && (f.niveis.length === 0 || f.niveis.includes(i.nivel) || f.niveis.includes(i.curva))
     && (f.status.length === 0 || f.status.includes(i.status))
     && contemBusca(f.busca, i.descricao, i.codigo, i.ean));
 }

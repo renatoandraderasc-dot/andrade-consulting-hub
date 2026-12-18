@@ -2,7 +2,7 @@
 // tabelas overpricing_* e toda gravacao passa pela funcao "overpricing", que confere as regras de novo.
 // O preco so muda no VR quando alguem efetiva o lote que o Hub enviou a Administracao de Preco em Lote.
 
-export type TipoReajuste = "percentual" | "valor_fixo" | "manual" | "margem" | "sugestao";
+export type TipoReajuste = "percentual" | "valor_fixo" | "manual" | "margem" | "sugestao" | "curva";
 export type RegraRetorno = "original" | "atual" | "definido";
 export type StatusCampanha =
   | "rascunho" | "aguardando_aprovacao" | "programada" | "em_execucao" | "ativa" | "encerrando"
@@ -22,6 +22,7 @@ export interface Campanha {
 export interface ItemCampanha {
   id: string; campanha_id: string; codigo: string; ean: string | null; descricao: string | null;
   m1: string | null; m2: string | null; m3: string | null; custo: number | null;
+  id_familia: string | null; familia: string | null; curva: string | null;
   preco_original: number; preco_programado: number; preco_retorno_definido: number | null;
   preco_erp_antes: number | null; preco_retorno_aplicado: number | null; preco_erp_ultimo: number | null;
   status: StatusItem; observacao: string | null; conferido_em: string | null;
@@ -33,12 +34,14 @@ export interface ConfigOverpricing {
   vr_usuario_lote: number | null; vr_usuario_nome: string | null;
   /** a loja inteira tem etiqueta eletronica de gondola */
   etiqueta_eletronica: boolean;
+  /** percentual de reajuste padrao da loja para cada subcurva (A1 a D4 e SV) */
+  reajuste_curva: Record<string, number>;
 }
 /** Usuario do VR devolvido pela consulta da loja, com quantos produtos ele tem hoje na fila do lote. */
 export interface UsuarioVr { codigo: number; nome: string; nome_completo: string; na_fila: number }
 export const CONFIG_PADRAO: ConfigOverpricing = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null, margem_maxima_pct: null, hora_programacao: 6, produtos_protegidos: [],
-  vr_usuario_lote: null, vr_usuario_nome: null, etiqueta_eletronica: false,
+  vr_usuario_lote: null, vr_usuario_nome: null, etiqueta_eletronica: false, reajuste_curva: {},
 };
 
 /** Produto na montagem da campanha (antes de salvar). */
@@ -46,6 +49,12 @@ export interface ItemRascunho {
   codigo: string; ean: string; descricao: string; m1: string; m2: string; m3: string;
   custo: number | null; precoAtual: number; precoProgramado: number; precoRetorno: number | null;
   emOferta?: boolean;
+  /** familia do VR ("" = sem familia) e subcurva ABCD da loja (A1 a D4, SV = sem venda); vem da classificacao */
+  idFamilia?: string; familia?: string; curva?: string;
+  /** entrou sozinho por ser da mesma familia de um produto escolhido */
+  pelaFamilia?: boolean;
+  /** no cadastro do VR a familia tem produtos com preco ou custo diferente (erro de cadastro): cada produto segue sozinho */
+  familiaInconsistente?: boolean;
 }
 
 export const STATUS_CAMPANHA: Record<StatusCampanha, { rotulo: string; tom: "neutro" | "aviso" | "ok" | "erro" | "info" }> = {
@@ -78,6 +87,7 @@ export const COM_PRECO_ALTERADO: StatusItem[] = ["ativo", "divergente", "retorno
 
 export const TIPOS_REAJUSTE: { valor: TipoReajuste; rotulo: string }[] = [
   { valor: "percentual", rotulo: "Aumento percentual" },
+  { valor: "curva", rotulo: "Percentual por subcurva (A1 a D4)" },
   { valor: "valor_fixo", rotulo: "Acréscimo em reais" },
   { valor: "margem", rotulo: "Margem desejada" },
   { valor: "manual", rotulo: "Preço manual por produto" },
@@ -96,6 +106,25 @@ export const TERMINANTES: { valor: string; rotulo: string; centavos: number[] }[
   { valor: "festas", rotulo: ",49 ,69 ,79 ou ,99", centavos: [49, 69, 79, 99] },
   { valor: "9", rotulo: "Final 9 (,09 ,19 ... ,99)", centavos: [9, 19, 29, 39, 49, 59, 69, 79, 89, 99] },
 ];
+
+/** As 16 faixas da curva ABCD da consultoria, da que mais vende para a que menos vende; SV = sem venda no periodo. */
+export const CURVAS = ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4"] as const;
+export const SEM_VENDA = "SV";
+export const CURVAS_COM_SV = [...CURVAS, SEM_VENDA];
+/** Posicao da curva na ordem (A1 = 0 ... D4 = 15, SV = 16, desconhecida = 17). */
+export const ordemCurva = (c: string | undefined | null) => {
+  const i = (CURVAS_COM_SV as string[]).indexOf(String(c ?? "").toUpperCase());
+  return i < 0 ? CURVAS_COM_SV.length : i;
+};
+/** Percentuais iniciais quando a loja ainda nao definiu os seus: nada na curva A, crescendo ate a D. */
+export const REAJUSTE_CURVA_PADRAO: Record<string, number> = {
+  A1: 0, A2: 0, A3: 0, A4: 0, B1: 2, B2: 2, B3: 3, B4: 3, C1: 4, C2: 4, C3: 5, C4: 5, D1: 6, D2: 7, D3: 8, D4: 10, SV: 10,
+};
+export const percentuaisDaLoja = (cfg: Record<string, number> | undefined | null): Record<string, number> => {
+  const saida = { ...REAJUSTE_CURVA_PADRAO };
+  for (const c of CURVAS_COM_SV) { const v = Number(cfg?.[c]); if (cfg && c in cfg && Number.isFinite(v) && v >= 0) saida[c] = v; }
+  return saida;
+};
 
 export const r2 = (v: number) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 
@@ -117,12 +146,127 @@ export function aplicarTerminante(preco: number, centavos: number[]): number {
 /** Preco programado a partir do tipo de reajuste. Devolve null quando nao da para calcular. */
 export function calcularPreco(tipo: TipoReajuste, valor: number, base: { precoAtual: number; custo: number | null }, centavos: number[] = []): number | null {
   let bruto: number | null = null;
-  if (tipo === "percentual") bruto = base.precoAtual * (1 + valor / 100);
+  if (tipo === "percentual" || tipo === "curva") bruto = base.precoAtual * (1 + valor / 100);
   else if (tipo === "valor_fixo") bruto = base.precoAtual + valor;
   else if (tipo === "margem") bruto = base.custo !== null && base.custo > 0 && valor < 100 ? base.custo / (1 - valor / 100) : null;
   else if (tipo === "manual") bruto = valor;
   if (bruto === null || !Number.isFinite(bruto) || !(bruto > 0)) return null;
+  // Percentual zero (curva que nao sobe) mantem o preco: o terminante nao pode criar um aumento sozinho.
+  if ((tipo === "percentual" || tipo === "curva") && valor === 0) return r2(base.precoAtual);
   return aplicarTerminante(bruto, centavos);
+}
+
+// ---------------- Familia e curva ----------------
+
+/** Linha da consulta overpricing_classificar. */
+export interface Classificacao { codigo: string; pedido: boolean; idFamilia: string; familia: string; curva: string; precovenda: number | null; custo: number | null }
+
+export interface Familia {
+  id: string; nome: string; itens: ItemRascunho[];
+  /** todos os produtos com o mesmo preco de venda e o mesmo custo no cadastro */
+  consistente: boolean;
+  /** curva da familia = a do produto que mais vende; e ela que define o percentual de todos */
+  curva: string;
+  /** codigos ativos da familia no VR que nao estao na campanha */
+  faltando: string[];
+}
+
+const mesmoValor = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < 0.005);
+
+/** Junta os produtos da campanha por familia. `membros` = codigos ativos de cada familia no VR. */
+export function familiasDoRascunho(itens: ItemRascunho[], membros: Record<string, string[]> = {}): Familia[] {
+  const mapa = new Map<string, Familia>();
+  for (const i of itens) {
+    if (!i.idFamilia) continue;
+    let f = mapa.get(i.idFamilia);
+    if (!f) { f = { id: i.idFamilia, nome: i.familia || `Família ${i.idFamilia}`, itens: [], consistente: true, curva: SEM_VENDA, faltando: [] }; mapa.set(i.idFamilia, f); }
+    f.itens.push(i);
+  }
+  for (const f of mapa.values()) {
+    const p = f.itens[0];
+    f.consistente = !f.itens.some((i) => i.familiaInconsistente) && f.itens.every((i) => mesmoValor(i.precoAtual, p.precoAtual) && mesmoValor(i.custo === null ? null : r2(i.custo), p.custo === null ? null : r2(p.custo)));
+    f.curva = [...f.itens].sort((a, b) => ordemCurva(a.curva) - ordemCurva(b.curva))[0]?.curva || SEM_VENDA;
+    const naCampanha = new Set(f.itens.map((i) => i.codigo));
+    f.faltando = f.consistente ? (membros[f.id] ?? []).filter((c) => !naCampanha.has(c)) : [];
+  }
+  return [...mapa.values()];
+}
+
+/** Curva que vale para o preco do produto: a da familia quando ela e consistente, senao a do proprio produto. */
+export function curvaEfetiva(item: ItemRascunho, familias: Map<string, Familia>): string {
+  const f = item.idFamilia ? familias.get(item.idFamilia) : undefined;
+  return (f && f.consistente ? f.curva : item.curva) || SEM_VENDA;
+}
+
+/**
+ * Deixa todos os produtos de cada familia consistente com o mesmo preco programado (o maior entre eles)
+ * e o mesmo preco de retorno. Familia inconsistente (cadastro com preco ou custo diferente) nao e tocada.
+ */
+export function igualarFamilias(itens: ItemRascunho[]): ItemRascunho[] {
+  const alvo = new Map<string, { preco: number; retorno: number | null }>();
+  for (const f of familiasDoRascunho(itens)) {
+    if (!f.consistente || f.itens.length < 2) continue;
+    alvo.set(f.id, { preco: Math.max(...f.itens.map((i) => i.precoProgramado)), retorno: f.itens.find((i) => i.precoRetorno !== null)?.precoRetorno ?? null });
+  }
+  return itens.map((i) => {
+    const a = i.idFamilia ? alvo.get(i.idFamilia) : undefined;
+    return a ? { ...i, precoProgramado: a.preco, precoRetorno: a.retorno } : i;
+  });
+}
+
+/** Recalcula o preco de todos pelo percentual da subcurva (a da familia, quando consistente) e iguala as familias. */
+export function aplicarPorCurva(itens: ItemRascunho[], pct: Record<string, number>, centavos: number[]): ItemRascunho[] {
+  const fams = new Map(familiasDoRascunho(itens).map((f) => [f.id, f]));
+  return igualarFamilias(itens.map((i) => {
+    const p = calcularPreco("curva", pct[curvaEfetiva(i, fams)] ?? 0, i, centavos);
+    return p === null ? i : { ...i, precoProgramado: p };
+  }));
+}
+
+/** Familias em que os produtos ativos do VR nao tem todos o mesmo preco de venda e o mesmo custo. */
+export function familiasInconsistentes(linhas: Classificacao[]): Set<string> {
+  const primeiro = new Map<string, Classificacao>();
+  const ruins = new Set<string>();
+  for (const l of linhas) {
+    if (!l.idFamilia) continue;
+    const p = primeiro.get(l.idFamilia);
+    if (!p) { primeiro.set(l.idFamilia, l); continue; }
+    if (!mesmoValor(l.precovenda, p.precovenda) || !mesmoValor(l.custo === null ? null : r2(l.custo), p.custo === null ? null : r2(p.custo))) ruins.add(l.idFamilia);
+  }
+  return ruins;
+}
+
+/** Coloca familia e curva nos produtos a partir da classificacao da loja. */
+export function aplicarClassificacao(itens: ItemRascunho[], linhas: Classificacao[]): ItemRascunho[] {
+  const mapa = new Map(linhas.map((l) => [l.codigo, l]));
+  const ruins = familiasInconsistentes(linhas);
+  return itens.map((i) => {
+    const c = mapa.get(i.codigo);
+    return c ? { ...i, idFamilia: c.idFamilia, familia: c.familia, curva: c.curva, familiaInconsistente: !!c.idFamilia && ruins.has(c.idFamilia) } : i;
+  });
+}
+
+/** Codigos de familia consistente que estao no VR e ainda nao estao na campanha (para incluir sozinho). */
+export function faltandoDasFamilias(itens: ItemRascunho[], linhas: Classificacao[]): string[] {
+  const ruins = familiasInconsistentes(linhas);
+  const tenho = new Set(itens.map((i) => i.codigo));
+  return [...new Set(linhas.filter((l) => l.idFamilia && !ruins.has(l.idFamilia) && !tenho.has(l.codigo)).map((l) => l.codigo))];
+}
+
+/** Codigos ativos de cada familia, como a consulta devolveu. */
+export function membrosPorFamilia(linhas: Classificacao[]): Record<string, string[]> {
+  const saida: Record<string, string[]> = {};
+  for (const l of linhas) if (l.idFamilia) (saida[l.idFamilia] ??= []).push(l.codigo);
+  return saida;
+}
+
+/** Problema de familia que impede salvar; null = tudo certo. Familia inconsistente gera aviso a parte, nao bloqueia. */
+export function avisoFamilia(item: ItemRascunho, familias: Map<string, Familia>): string | null {
+  const f = item.idFamilia ? familias.get(item.idFamilia) : undefined;
+  if (!f || !f.consistente) return null;
+  if (f.faltando.length) return `faltam ${f.faltando.length} produto(s) da família ${f.nome}`;
+  if (f.itens.some((i) => Math.abs(i.precoProgramado - item.precoProgramado) >= 0.005)) return `família ${f.nome} com preços programados diferentes`;
+  return null;
 }
 
 export interface Simulacao {
@@ -153,14 +297,14 @@ export function avisoItem(i: ItemRascunho, cfg: ConfigOverpricing, regra: RegraR
 
 export interface ResumoSimulacao { produtos: number; reajusteMedio: number; margemOriginal: number | null; margemProgramada: number | null; comAviso: number }
 /** Medias simples da simulacao (sem volume de vendas nao ha como ponderar). */
-export function resumirSimulacao(itens: ItemRascunho[], cfg: ConfigOverpricing, regra: RegraRetorno): ResumoSimulacao {
+export function resumirSimulacao(itens: ItemRascunho[], cfg: ConfigOverpricing, regra: RegraRetorno, familias: Map<string, Familia> = new Map()): ResumoSimulacao {
   let somaPct = 0, somaMo = 0, nMo = 0, somaMp = 0, nMp = 0, comAviso = 0;
   for (const i of itens) {
     const s = simular(i);
     somaPct += s.aumentoPct;
     if (s.margemOriginal !== null) { somaMo += s.margemOriginal; nMo++; }
     if (s.margemProgramada !== null) { somaMp += s.margemProgramada; nMp++; }
-    if (avisoItem(i, cfg, regra)) comAviso++;
+    if (avisoItem(i, cfg, regra) || avisoFamilia(i, familias)) comAviso++;
   }
   return { produtos: itens.length, reajusteMedio: itens.length ? somaPct / itens.length : 0, margemOriginal: nMo ? somaMo / nMo : null, margemProgramada: nMp ? somaMp / nMp : null, comAviso };
 }

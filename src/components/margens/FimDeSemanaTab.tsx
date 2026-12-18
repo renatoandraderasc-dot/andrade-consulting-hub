@@ -47,6 +47,7 @@ export default function FimDeSemanaTab({ storeId, nomeLoja, ativa }: { storeId: 
 
   const itens = useMemo(() => (rel.dados ? normalizarFds(rel.dados).filter((i) => permiteDept(i.departamento)) : null), [rel.dados, permiteDept]);
   const linhas = useMemo(() => (itens ?? []).map((i) => calcularFds(i, parametros)), [itens, parametros]);
+  const subcurvas = useMemo(() => [...new Set(linhas.map((i) => i.curva).filter((c) => c.length === 2))].sort(), [linhas]);
   const departamentos = useMemo(() => [...new Set(linhas.map((i) => i.departamento))].sort((a, b) => a.localeCompare(b, "pt-BR")), [linhas]);
   const filtrados = useMemo(() => filtrarFds(linhas, filtros), [linhas, filtros]);
   // Só conta como selecionado o que está marcado nos departamentos deixados no filtro.
@@ -140,7 +141,7 @@ export default function FimDeSemanaTab({ storeId, nomeLoja, ativa }: { storeId: 
                 </div>
               </div>
               <FiltroMulti rotulo="Departamento" opcoes={departamentos} valor={filtros.departamentos} aoMudar={(v) => setFiltros((f) => ({ ...f, departamentos: v }))} largura="w-[220px]" />
-              <FiltroMulti rotulo="Nível da curva" opcoes={[...NIVEIS]} valor={filtros.niveis} aoMudar={(v) => setFiltros((f) => ({ ...f, niveis: v }))} largura="w-[150px]" />
+              <FiltroMulti rotulo="Curva" opcoes={[...NIVEIS, ...subcurvas]} valor={filtros.niveis} aoMudar={(v) => setFiltros((f) => ({ ...f, niveis: v }))} largura="w-[150px]" />
               <FiltroMulti rotulo="Status" opcoes={[...STATUS_FDS]} valor={filtros.status} aoMudar={(v) => setFiltros((f) => ({ ...f, status: v }))} />
             </div>
           </Card>
