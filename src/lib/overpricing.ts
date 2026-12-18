@@ -36,12 +36,22 @@ export interface ConfigOverpricing {
   etiqueta_eletronica: boolean;
   /** percentual de reajuste padrao da loja para cada subcurva (A1 a D4 e SV) */
   reajuste_curva: Record<string, number>;
+  /** como o preco entra no VR: "lote" (alguem efetiva o lote) ou "vespera" (preco do dia seguinte; o VR aplica na virada) */
+  modo_aplicacao: ModoAplicacao;
+  /** hora da noite em que o modo vespera grava o preco do dia seguinte (12 a 23) */
+  hora_vespera: number;
 }
+export type ModoAplicacao = "lote" | "vespera";
+export const MODOS_APLICACAO: { valor: ModoAplicacao; rotulo: string }[] = [
+  { valor: "lote", rotulo: "Lote: alguém efetiva na Administração de Preço em Lote do VR" },
+  { valor: "vespera", rotulo: "Automático: o VR troca o preço na virada do dia" },
+];
 /** Usuario do VR devolvido pela consulta da loja, com quantos produtos ele tem hoje na fila do lote. */
 export interface UsuarioVr { codigo: number; nome: string; nome_completo: string; na_fila: number }
 export const CONFIG_PADRAO: ConfigOverpricing = {
   gravacao_habilitada: false, limite_reajuste_pct: 15, margem_minima_pct: null, margem_maxima_pct: null, hora_programacao: 6, produtos_protegidos: [],
   vr_usuario_lote: null, vr_usuario_nome: null, etiqueta_eletronica: false, reajuste_curva: {},
+  modo_aplicacao: "lote", hora_vespera: 20,
 };
 
 /** Produto na montagem da campanha (antes de salvar). */
@@ -82,6 +92,12 @@ export const STATUS_ITEM: Record<StatusItem, { rotulo: string; tom: "neutro" | "
   erro_retorno: { rotulo: "Erro no retorno", tom: "erro" },
   cancelado: { rotulo: "Cancelado", tom: "neutro" },
 };
+/** Rotulo do status do produto conforme a forma de aplicar da loja (no modo automatico nao ha lote a efetivar). */
+export const rotuloItem = (status: StatusItem, modo: ModoAplicacao): string =>
+  modo === "vespera" && status === "programado" ? "Gravado: troca na virada do dia"
+    : modo === "vespera" && status === "retorno_programado" ? "Retorno gravado: volta na virada do dia"
+      : STATUS_ITEM[status].rotulo;
+
 export const EM_ANDAMENTO: StatusCampanha[] = ["programada", "em_execucao", "ativa", "encerrando"];
 export const COM_PRECO_ALTERADO: StatusItem[] = ["ativo", "divergente", "retorno_programado"];
 

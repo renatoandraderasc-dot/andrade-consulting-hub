@@ -3,12 +3,16 @@
 // muda quando alguem efetiva o lote na tela do VR; o motor confere e acompanha. Usado pela execucao
 // agendada (overpricing-executar) e pelas acoes da tela (cancelar, tentar de novo, conferir agora).
 //
+// Modo "vespera" (configuracao da loja): em vez do lote, grava o preco do dia seguinte no VR e o proprio
+// VR aplica na virada do dia; ninguem efetiva nada. Consultas da ponte: overpricing_precos_dia,
+// overpricing_dia_seguinte_gravar e overpricing_dia_seguinte_desfazer.
+//
 // Seguro para repetir: o produto so entra na fila se o preco de venda for o esperado, reenviar nao
 // duplica a linha, e cada campanha tem uma trava de execucao (executando_ate).
 // deno-lint-ignore-file no-explicit-any
 import {
-  MAX_TENTATIVAS, TERMINAIS, agoraBrasilia, decidir, janelaAplicar, lerGravados, lerPrecos, montarGravacao, statusCampanha,
-  type Acao, type CampanhaMotor, type ConfigMotor, type ItemMotor, type PrecoErp, type StatusCampanha, type StatusItem,
+  HORA_VESPERA_PADRAO, MAX_TENTATIVAS, TERMINAIS, agoraBrasilia, decidir, janelaAplicar, lerGravados, lerPrecos, montarGravacao, prazoPerdido, statusCampanha,
+  type Acao, type CampanhaMotor, type ConfigMotor, type ItemMotor, type ModoAplicacao, type PrecoErp, type StatusCampanha, type StatusItem,
 } from "./overpricingRegras.ts";
 
 export const STATUS_EM_ANDAMENTO: StatusCampanha[] = ["programada", "em_execucao", "ativa", "encerrando"];
@@ -30,6 +34,7 @@ export const CONFIG_PADRAO = {
   margem_maxima_pct: null as number | null, hora_programacao: 6, produtos_protegidos: [] as string[],
   vr_usuario_lote: null as number | null, vr_usuario_nome: null as string | null, etiqueta_eletronica: false,
   reajuste_curva: {} as Record<string, number>,
+  modo_aplicacao: "lote" as ModoAplicacao, hora_vespera: HORA_VESPERA_PADRAO,
 };
 
 export async function carregarConfig(service: any, storeId: string) {
@@ -45,6 +50,8 @@ export async function carregarConfig(service: any, storeId: string) {
     vr_usuario_nome: data?.vr_usuario_nome == null ? null : String(data.vr_usuario_nome),
     etiqueta_eletronica: data?.etiqueta_eletronica === true,
     reajuste_curva: (data?.reajuste_curva && typeof data.reajuste_curva === "object" ? data.reajuste_curva : {}) as Record<string, number>,
+    modo_aplicacao: (data?.modo_aplicacao === "vespera" ? "vespera" : "lote") as ModoAplicacao,
+    hora_vespera: Number(data?.hora_vespera ?? CONFIG_PADRAO.hora_vespera),
   };
 }
 
@@ -98,7 +105,11 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
     const abertos = itens.filter((i) => !TERMINAIS.includes(i.status));
 
     const cfgLoja = await carregarConfig(service, camp.store_id);
-    const cfg: ConfigMotor = { limite_reajuste_pct: cfgLoja.limite_reajuste_pct, hora_programacao: cfgLoja.hora_programacao, produtos_protegidos: cfgLoja.produtos_protegidos };
+    const cfg: ConfigMotor = { limite_reajuste_pct: cfgLoja.limite_reajuste_pct, hora_programacao: cfgLoja.hora_programacao, produtos_protegidos: cfgLoja.produtos_protegidos, modo: cfgLoja.modo_aplicacao, hora_vespera: cfgLoja.hora_vespera };
+    const vespera = cfgLoja.modo_aplicacao === "vespera";
+    const REL = vespera
+      ? { ler: "overpricing_precos_dia", gravar: "overpricing_dia_seguinte_gravar", retirar: "overpricing_dia_seguinte_desfazer" }
+      : { ler: "overpricing_precos", gravar: "overpricing_lote_enviar", retirar: "overpricing_lote_retirar" };
 
     if (!abertos.length) {
       const st = statusCampanha(camp.status, itens, camp);
@@ -107,7 +118,7 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
       return { ok: true, status: st, gravados: 0, alterados: 0 };
     }
     // Nada a fazer antes do inicio: nem consulta o ERP.
-    if (!camp.cancelado_em && abertos.every((i) => i.status === "pendente") && !janelaAplicar(camp, hoje, hora, cfg) && hoje <= camp.data_fim) {
+    if (!camp.cancelado_em && abertos.every((i) => i.status === "pendente") && !janelaAplicar(camp, hoje, hora, cfg) && !prazoPerdido(camp, hoje, cfg)) {
       await fechar({});
       return { ok: true, status: camp.status, gravados: 0, alterados: 0 };
     }
@@ -120,12 +131,14 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
 
     const usuarioVr = cfgLoja.vr_usuario_lote;
     const quem = cfgLoja.vr_usuario_nome ? `${cfgLoja.vr_usuario_nome} (${usuarioVr})` : `usuario ${usuarioVr}`;
+    // No modo vespera as consultas nao usam usuario do VR.
+    const comUsuario = (p: Record<string, unknown>, u: number | null) => (vespera ? p : { ...p, usuario: u });
 
     // 1) Leitura dos precos e da fila do lote no ERP
     const precos = new Map<string, PrecoErp>();
     for (const lote of lotes(abertos.map((i) => i.codigo), LOTE_LEITURA)) {
-      const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: "overpricing_precos", cfg: conexao, timeoutMs: 60000, params: { loja, usuario: usuarioVr ?? 0, itens: lote.join(",") } });
-      if (!r.ok) return await falha(faltaConsulta(r.erro) ? "a ponte desta loja ainda nao tem a consulta overpricing_precos instalada" : `o ERP nao respondeu a leitura de precos: ${r.erro ?? "sem resposta"}`);
+      const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: REL.ler, cfg: conexao, timeoutMs: 60000, params: comUsuario({ loja, itens: lote.join(",") }, usuarioVr ?? 0) });
+      if (!r.ok) return await falha(faltaConsulta(r.erro) ? `a ponte desta loja ainda nao tem a consulta ${REL.ler} instalada` : `o ERP nao respondeu a leitura de precos: ${r.erro ?? "sem resposta"}`);
       for (const [k, v] of lerPrecos(r.dados)) precos.set(k, v);
     }
 
@@ -154,19 +167,20 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
       }
     }
 
-    // 3) Envio para a fila do lote no VR (e retirada do que foi cancelado ou venceu sem ser efetivado)
+    // 3) Envio para a fila do lote no VR (e retirada do que foi cancelado ou venceu sem ser efetivado).
+    //    No modo vespera: grava (ou desfaz) o preco do dia seguinte.
     let gravados = 0;
     let erroGravacao: string | null = null;
     if ((gravar.length || retirar.length) && !cfgLoja.gravacao_habilitada) {
-      erroGravacao = "envio de lote ao ERP desabilitado para esta loja (Configuracoes do Overpricing)";
-    } else if ((gravar.length || retirar.length) && !usuarioVr) {
+      erroGravacao = vespera ? "gravacao no ERP desabilitada para esta loja (Configuracoes do Overpricing)" : "envio de lote ao ERP desabilitado para esta loja (Configuracoes do Overpricing)";
+    } else if ((gravar.length || retirar.length) && !vespera && !usuarioVr) {
       erroGravacao = "falta escolher o usuario do VR que recebe o lote (Configuracoes do Overpricing)";
     } else {
       for (const lote of lotes(retirar, LOTE_GRAVACAO)) {
         const texto = montarGravacao(lote.map((g) => ({ codigo: g.item.codigo, preco: g.acao.preco, esperado: g.acao.preco })));
-        const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: "overpricing_lote_retirar", cfg: conexao, timeoutMs: 60000, params: { loja, usuario: usuarioVr, itens: texto } });
+        const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: REL.retirar, cfg: conexao, timeoutMs: 60000, params: comUsuario({ loja, itens: texto }, usuarioVr) });
         if (!r.ok) {
-          erroGravacao = faltaConsulta(r.erro) ? "a ponte desta loja ainda nao tem a consulta overpricing_lote_retirar instalada" : `o ERP nao confirmou a retirada do lote: ${r.erro ?? "sem resposta"}`;
+          erroGravacao = faltaConsulta(r.erro) ? `a ponte desta loja ainda nao tem a consulta ${REL.retirar} instalada` : `o ERP nao confirmou ${vespera ? "o desfazimento do preco do dia seguinte" : "a retirada do lote"}: ${r.erro ?? "sem resposta"}`;
           break;
         }
         const ok = lerGravados(r.dados);
@@ -179,9 +193,9 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
       }
       for (const lote of erroGravacao ? [] : lotes(gravar, LOTE_GRAVACAO)) {
         const texto = montarGravacao(lote.map((g) => ({ codigo: g.item.codigo, preco: g.acao.preco, esperado: g.acao.esperado })));
-        const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: "overpricing_lote_enviar", cfg: conexao, timeoutMs: 60000, params: { loja, usuario: usuarioVr, itens: texto } });
+        const r = await consultarRelatorioLoja({ supabaseUrl, serviceKey, storeId: camp.store_id, relatorio: REL.gravar, cfg: conexao, timeoutMs: 60000, params: comUsuario({ loja, itens: texto }, usuarioVr) });
         if (!r.ok) {
-          erroGravacao = faltaConsulta(r.erro) ? "a ponte desta loja ainda nao tem a consulta overpricing_lote_enviar instalada" : `o ERP nao confirmou o envio do lote: ${r.erro ?? "sem resposta"}`;
+          erroGravacao = faltaConsulta(r.erro) ? `a ponte desta loja ainda nao tem a consulta ${REL.gravar} instalada` : `o ERP nao confirmou ${vespera ? "a gravacao do preco do dia seguinte" : "o envio do lote"}: ${r.erro ?? "sem resposta"}`;
           break;
         }
         const ok = lerGravados(r.dados);
@@ -192,20 +206,24 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
             const t = item.tentativas + 1;
             const esgotou = t >= MAX_TENTATIVAS;
             const st: StatusItem = esgotou ? (acao.etapa === "aplicar" ? "erro" : "erro_retorno") : item.status;
-            const obs = "o VR nao aceitou o produto no lote: o preco de venda mudou durante a operacao ou o usuario do lote nao existe";
+            const obs = vespera
+              ? "o VR nao aceitou a gravacao: o preco de venda mudou durante a operacao ou ja ha outra troca de preco para amanha"
+              : "o VR nao aceitou o produto no lote: o preco de venda mudou durante a operacao ou o usuario do lote nao existe";
             patches.push({ id: item.id, patch: { ...base, tentativas: t, observacao: obs, status: st, ...(esgotou ? { encerrado_em: agoraIso } : {}) } });
             if (esgotou) { item.status = st; evento(acao.etapa === "aplicar" ? "item_erro" : "item_erro_retorno", obs, item.codigo); }
             continue;
           }
           gravados++;
           if (acao.etapa === "aplicar") {
-            patches.push({ id: item.id, patch: { ...base, status: "programado", preco_erp_antes: acao.antes, programado_em: agoraIso, tentativas: 0, observacao: `preco ${acao.preco.toFixed(2)} enviado ao lote do VR (${quem}); aguardando efetivacao` } });
+            patches.push({ id: item.id, patch: { ...base, status: "programado", preco_erp_antes: acao.antes, programado_em: agoraIso, tentativas: 0, observacao: vespera ? `preco ${acao.preco.toFixed(2)} gravado no VR para o dia seguinte; o VR aplica na virada` : `preco ${acao.preco.toFixed(2)} enviado ao lote do VR (${quem}); aguardando efetivacao` } });
             item.status = "programado";
-            evento("lote_enviado", `enviado ao lote do VR (${quem}): ${acao.preco.toFixed(2)} (preco de venda ${acao.esperado.toFixed(2)})`, item.codigo, { de: acao.esperado, para: acao.preco, usuario_vr: usuarioVr });
+            if (vespera) evento("dia_seguinte_gravado", `gravado no VR para o dia seguinte: ${acao.preco.toFixed(2)} (preco de venda ${acao.esperado.toFixed(2)})`, item.codigo, { de: acao.esperado, para: acao.preco });
+            else evento("lote_enviado", `enviado ao lote do VR (${quem}): ${acao.preco.toFixed(2)} (preco de venda ${acao.esperado.toFixed(2)})`, item.codigo, { de: acao.esperado, para: acao.preco, usuario_vr: usuarioVr });
           } else {
-            patches.push({ id: item.id, patch: { ...base, status: "retorno_programado", preco_retorno_aplicado: acao.preco, retorno_programado_em: agoraIso, tentativas: 0, observacao: `retorno para ${acao.preco.toFixed(2)} enviado ao lote do VR (${quem}); aguardando efetivacao` } });
+            patches.push({ id: item.id, patch: { ...base, status: "retorno_programado", preco_retorno_aplicado: acao.preco, retorno_programado_em: agoraIso, tentativas: 0, observacao: vespera ? `retorno para ${acao.preco.toFixed(2)} gravado no VR para o dia seguinte; o VR aplica na virada` : `retorno para ${acao.preco.toFixed(2)} enviado ao lote do VR (${quem}); aguardando efetivacao` } });
             item.status = "retorno_programado";
-            evento("lote_retorno_enviado", `retorno enviado ao lote do VR (${quem}): ${acao.preco.toFixed(2)} (preco de venda ${acao.esperado.toFixed(2)})`, item.codigo, { de: acao.esperado, para: acao.preco, usuario_vr: usuarioVr });
+            if (vespera) evento("dia_seguinte_retorno_gravado", `retorno gravado no VR para o dia seguinte: ${acao.preco.toFixed(2)} (preco de venda ${acao.esperado.toFixed(2)})`, item.codigo, { de: acao.esperado, para: acao.preco });
+            else evento("lote_retorno_enviado", `retorno enviado ao lote do VR (${quem}): ${acao.preco.toFixed(2)} (preco de venda ${acao.esperado.toFixed(2)})`, item.codigo, { de: acao.esperado, para: acao.preco, usuario_vr: usuarioVr });
           }
         }
       }
@@ -224,12 +242,15 @@ export async function processarCampanha(amb: Ambiente, campanhaId: string, autor
       return { ok: false, status: st, gravados, alterados: patches.length, erro: erroGravacao };
     }
     // Lote parado na fila do VR ha horas: a campanha depende de alguem efetivar. Vira aviso na tela.
+    // Vespera: esperar a noite e normal; o aviso so aparece se a virada passou e o VR nao aplicou o preco.
     const limite = agora.getTime() - HORAS_AVISO_ESPERA * 3600000;
-    const parados = itens.filter((i) => (i.status === "programado" && i.programado_em && Date.parse(i.programado_em) < limite)
-      || (i.status === "retorno_programado" && i.retorno_programado_em && Date.parse(i.retorno_programado_em) < limite));
-    const aviso = parados.length
-      ? `${parados.length} produto(s) aguardando ha mais de ${HORAS_AVISO_ESPERA}h a efetivacao do lote${parados.some((i) => i.status === "retorno_programado") ? " de retorno" : ""} na Administracao de Preco em Lote do VR (${quem})`
-      : null;
+    const diaDe = (iso: string) => agoraBrasilia(new Date(iso)).hoje;
+    const atrasado = (iso: string | null) => !!iso && (vespera ? diaDe(iso) < hoje && hora >= 2 : Date.parse(iso) < limite);
+    const parados = itens.filter((i) => (i.status === "programado" && atrasado(i.programado_em)) || (i.status === "retorno_programado" && atrasado(i.retorno_programado_em)));
+    const deRetorno = parados.some((i) => i.status === "retorno_programado") ? " de retorno" : "";
+    const aviso = !parados.length ? null : vespera
+      ? `${parados.length} produto(s) com preco${deRetorno} gravado para o dia seguinte que o VR nao aplicou na virada (confira a rotina de encerramento do VR)`
+      : `${parados.length} produto(s) aguardando ha mais de ${HORAS_AVISO_ESPERA}h a efetivacao do lote${deRetorno} na Administracao de Preco em Lote do VR (${quem})`;
     await fechar({ status: st, ultimo_erro: aviso, falhas_seguidas: 0 });
     return { ok: true, status: st, gravados, alterados: patches.length };
   } catch (e) {

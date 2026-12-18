@@ -7,6 +7,13 @@
 //   - a cada hora confere se o lote foi efetivado e acompanha os precos;
 //   - no dia seguinte ao termino (a partir de hora_programacao) envia o lote de retorno;
 //   - a cada hora confere se o retorno foi efetivado.
+//
+// Modo "vespera" (loja em que o VR aplica sozinho o preco do dia seguinte na rotina de encerramento):
+// o Hub grava produtocomplemento.precodiaseguinte na noite anterior e o proprio VR troca o preco de
+// venda na virada do dia (VREncerramento), gravando o log de preco. Ninguem efetiva lote. Entao:
+//   - na vespera do inicio (a partir de hora_vespera) grava o preco da campanha para o dia seguinte;
+//   - no ultimo dia (a partir de hora_vespera) grava o preco de retorno para o dia seguinte;
+//   - "programado" e "retorno_programado" passam a significar "gravado, aguardando a virada".
 
 export type StatusItem =
   | "pendente" | "programado" | "ativo" | "divergente" | "conflito"
@@ -38,11 +45,20 @@ export interface CampanhaMotor {
   cancelado_em: string | null;
 }
 
+export type ModoAplicacao = "lote" | "vespera";
+
 export interface ConfigMotor {
   limite_reajuste_pct: number;
   hora_programacao: number;
   produtos_protegidos: string[];
+  /** "lote" (padrao): fila da Administracao de Preco em Lote. "vespera": preco do dia seguinte, aplicado pelo VR na virada. */
+  modo?: ModoAplicacao;
+  /** hora da noite em que o modo vespera grava o preco do dia seguinte */
+  hora_vespera?: number;
 }
+export const HORA_VESPERA_PADRAO = 20;
+const ehVespera = (cfg: ConfigMotor) => cfg.modo === "vespera";
+const horaVespera = (cfg: ConfigMotor) => cfg.hora_vespera ?? HORA_VESPERA_PADRAO;
 
 /** Leitura do ERP para um produto (relatorio overpricing_precos). */
 export interface PrecoErp {
@@ -53,6 +69,8 @@ export interface PrecoErp {
   naFila: boolean;
   /** o produto esta na fila de lote de outro usuario do VR (alguem da loja esta mexendo no preco) */
   filaOutros: boolean;
+  /** preco gravado no VR para o dia seguinte (so vem na leitura do modo vespera) */
+  diaSeguinte?: number | null;
 }
 
 export const MAX_TENTATIVAS = 6;
@@ -113,6 +131,7 @@ export function lerPrecos(dados: Record<string, unknown>[]): Map<string, PrecoEr
     m.set(String(cod), {
       precovenda: r2(venda), ofertaInicio: dataDe(l.oferta_inicio), ofertaTermino: dataDe(l.oferta_termino),
       naFila: verdadeiro(l.na_fila), filaOutros: verdadeiro(l.fila_outros),
+      ...("precodiaseguinte" in l ? { diaSeguinte: numero(l.precodiaseguinte) === null ? null : r2(numero(l.precodiaseguinte) as number) } : {}),
     });
   }
   return m;
@@ -131,12 +150,22 @@ export function lerGravados(dados: Record<string, unknown>[]): Set<string> {
 /** Ja pode enviar o lote da campanha? (do dia de inicio, depois da hora combinada, ate o ultimo dia) */
 export function janelaAplicar(c: CampanhaMotor, hoje: string, hora: number, cfg: ConfigMotor): boolean {
   if (c.cancelado_em) return false;
+  if (ehVespera(cfg)) {
+    // Da vespera do inicio ate a vespera do ultimo dia: gravar no ultimo dia so valeria depois do termino.
+    const vespera = somarDias(c.data_inicio, -1);
+    if (hoje < vespera || hoje >= c.data_fim) return false;
+    return hoje > vespera || hora >= horaVespera(cfg);
+  }
   if (hoje < c.data_inicio || hoje > c.data_fim) return false;
   return hoje > c.data_inicio || hora >= cfg.hora_programacao;
 }
+/** Passou a ultima chance de aplicar a campanha? */
+export const prazoPerdido = (c: CampanhaMotor, hoje: string, cfg: ConfigMotor) => (ehVespera(cfg) ? hoje >= c.data_fim : hoje > c.data_fim);
 /** Ja pode enviar o lote de retorno? (dia seguinte ao termino, depois da hora combinada) */
 export function janelaRetorno(c: CampanhaMotor, hoje: string, hora: number, cfg: ConfigMotor): boolean {
   if (c.cancelado_em) return true;
+  // Vespera: grava na noite do ultimo dia, para o preco voltar na virada.
+  if (ehVespera(cfg)) return hoje > c.data_fim || (hoje === c.data_fim && hora >= horaVespera(cfg));
   const volta = somarDias(c.data_fim, 1);
   return hoje > volta || (hoje === volta && hora >= cfg.hora_programacao);
 }
@@ -156,13 +185,21 @@ export function decidir(
   item: ItemMotor, c: CampanhaMotor, cfg: ConfigMotor, erp: PrecoErp | undefined, hoje: string, hora: number,
 ): Acao {
   const cancelada = !!c.cancelado_em;
+  const vespera = ehVespera(cfg);
   const alvo = r2(item.preco_programado);
+  // Vespera: "na fila" = o preco do dia seguinte no VR ainda e o que o Hub gravou;
+  // "de outro" = ja existe no VR uma troca de preco para amanha que nao foi o Hub que gravou.
+  const aguardando = (e: PrecoErp, preco: number | null) => (vespera ? igual(e.diaSeguinte, preco) : e.naFila);
+  const trocaDeOutro = (e: PrecoErp) => (vespera ? !igual(e.diaSeguinte, e.precovenda) : e.filaOutros);
   const retornoAlvo = (): number | null =>
     c.regra_retorno === "definido" && item.preco_retorno_definido ? r2(item.preco_retorno_definido) : item.preco_erp_antes;
   const enviarRetorno = (e: PrecoErp): Acao => {
     const volta = retornoAlvo();
     if (volta === null || !(volta > 0)) return { tipo: "status", status: "erro_retorno", observacao: "sem preco de retorno registrado", evento: "item_erro_retorno" };
     if (igual(volta, e.precovenda)) return { tipo: "status", status: "encerrado", observacao: "o preco de retorno ja e o preco atual", evento: "item_encerrado" };
+    if (vespera && trocaDeOutro(e) && !igual(e.diaSeguinte, volta)) {
+      return { tipo: "status", status: "conflito", observacao: `ja existe no VR uma troca de preco para amanha (${e.diaSeguinte == null ? "sem valor" : e.diaSeguinte.toFixed(2)}); o retorno nao foi gravado para nao sobrescrever`, evento: "item_conflito" };
+    }
     return { tipo: "gravar", preco: r2(volta), esperado: e.precovenda, etapa: "retorno" };
   };
 
@@ -172,7 +209,7 @@ export function decidir(
     if (item.status === "pendente") {
       return cancelada
         ? { tipo: "status", status: "cancelado", observacao: "campanha cancelada antes de enviar o lote", evento: "item_cancelado" }
-        : janelaAplicar(c, hoje, hora, cfg) || hoje > c.data_fim
+        : janelaAplicar(c, hoje, hora, cfg) || prazoPerdido(c, hoje, cfg)
           ? { tipo: "status", status: "erro", observacao: "produto nao encontrado nesta loja no ERP", evento: "item_erro" }
           : { tipo: "nada" };
     }
@@ -182,7 +219,7 @@ export function decidir(
   switch (item.status) {
     case "pendente": {
       if (cancelada) return { tipo: "status", status: "cancelado", observacao: "campanha cancelada antes de enviar o lote", evento: "item_cancelado" };
-      if (hoje > c.data_fim) return { tipo: "status", status: "erro", observacao: "o lote nao foi enviado a tempo: a campanha terminou", evento: "item_erro" };
+      if (prazoPerdido(c, hoje, cfg)) return { tipo: "status", status: "erro", observacao: vespera ? "o preco nao foi gravado a tempo: no ultimo dia a troca so valeria depois do termino" : "o lote nao foi enviado a tempo: a campanha terminou", evento: "item_erro" };
       if (!janelaAplicar(c, hoje, hora, cfg)) return { tipo: "nada" };
       if (cfg.produtos_protegidos.includes(item.codigo)) {
         return { tipo: "status", status: "conflito", observacao: "produto protegido nas configuracoes", evento: "item_conflito" };
@@ -190,8 +227,8 @@ export function decidir(
       if (erp.ofertaTermino && erp.ofertaInicio && erp.ofertaInicio <= c.data_fim && erp.ofertaTermino >= hoje) {
         return { tipo: "status", status: "conflito", observacao: `produto em oferta no ERP de ${erp.ofertaInicio} a ${erp.ofertaTermino}`, evento: "item_conflito" };
       }
-      if (erp.filaOutros) {
-        return { tipo: "status", status: "conflito", observacao: "o produto ja esta em um lote de preco de outro usuario no VR", evento: "item_conflito" };
+      if (trocaDeOutro(erp)) {
+        return { tipo: "status", status: "conflito", observacao: vespera ? "ja existe no VR uma troca de preco para o dia seguinte neste produto" : "o produto ja esta em um lote de preco de outro usuario no VR", evento: "item_conflito" };
       }
       if (alvo <= erp.precovenda) {
         return { tipo: "status", status: "conflito", observacao: `preco atual no ERP (${erp.precovenda.toFixed(2)}) ja e igual ou maior que o programado`, evento: "item_conflito" };
@@ -207,19 +244,21 @@ export function decidir(
     case "programado": {
       if (igual(erp.precovenda, alvo)) {
         // Efetivado. Se a campanha ja acabou ou foi cancelada, emenda o retorno na mesma passada.
-        return janelaRetorno(c, hoje, hora, cfg) ? enviarRetorno(erp) : { tipo: "status", status: "ativo", observacao: "lote efetivado no VR: preco aplicado", evento: "item_ativo" };
+        return janelaRetorno(c, hoje, hora, cfg) ? enviarRetorno(erp) : { tipo: "status", status: "ativo", observacao: vespera ? "preco aplicado pelo VR na virada do dia" : "lote efetivado no VR: preco aplicado", evento: "item_ativo" };
       }
-      if (cancelada) return { tipo: "retirar", preco: alvo, status: "cancelado", observacao: "campanha cancelada: produto retirado do lote antes de ser efetivado", evento: "item_cancelado" };
+      // Lote: saiu da fila sem o preco mudar (alguem tirou o produto do lote no VR).
+      // Vespera: o preco do dia seguinte no VR nao e mais o que o Hub gravou. Confirma em mais uma leitura.
+      const fora = (): Acao => item.tentativas + 1 >= LEITURAS_FORA_DA_FILA
+        ? { tipo: "status", status: cancelada ? "cancelado" : "conflito", observacao: vespera ? "o preco do dia seguinte foi alterado no VR antes da virada" : "produto retirado do lote no VR sem ser efetivado", evento: cancelada ? "item_cancelado" : "item_conflito" }
+        : { tipo: "tentativa", observacao: vespera ? "o preco do dia seguinte no VR nao e mais o gravado pelo Hub; conferindo de novo" : "produto nao esta mais na fila do lote; conferindo de novo" };
+      // Na vespera nao ha o que desfazer se o valor gravado ja nao esta la; no lote a ordem original e mantida.
+      if (vespera && !aguardando(erp, alvo)) return fora();
+      if (cancelada) return { tipo: "retirar", preco: alvo, status: "cancelado", observacao: vespera ? "campanha cancelada: troca de preco desfeita antes da virada" : "campanha cancelada: produto retirado do lote antes de ser efetivado", evento: "item_cancelado" };
       if (janelaRetorno(c, hoje, hora, cfg)) {
-        return { tipo: "retirar", preco: alvo, status: "erro", observacao: "o lote nao foi efetivado no VR durante a vigencia; produto retirado da fila", evento: "item_erro" };
+        return { tipo: "retirar", preco: alvo, status: "erro", observacao: vespera ? "o VR nao aplicou o preco na virada durante a vigencia; troca desfeita" : "o lote nao foi efetivado no VR durante a vigencia; produto retirado da fila", evento: "item_erro" };
       }
-      if (!erp.naFila) {
-        // Saiu da fila sem o preco mudar: alguem tirou o produto do lote no VR. Confirma em mais uma leitura.
-        return item.tentativas + 1 >= LEITURAS_FORA_DA_FILA
-          ? { tipo: "status", status: "conflito", observacao: "produto retirado do lote no VR sem ser efetivado", evento: "item_conflito" }
-          : { tipo: "tentativa", observacao: "produto nao esta mais na fila do lote; conferindo de novo" };
-      }
-      return item.tentativas > 0 ? { tipo: "tentativa", observacao: "lote enviado, aguardando efetivacao no VR", zerar: true } : { tipo: "nada" };
+      if (!vespera && !aguardando(erp, alvo)) return fora();
+      return item.tentativas > 0 ? { tipo: "tentativa", observacao: vespera ? "preco gravado, aguardando a virada do dia no VR" : "lote enviado, aguardando efetivacao no VR", zerar: true } : { tipo: "nada" };
     }
 
     case "ativo": {
@@ -242,13 +281,13 @@ export function decidir(
     // Lote de retorno enviado, aguardando alguem efetivar na tela do VR.
     case "retorno_programado": {
       const volta = item.preco_retorno_aplicado;
-      if (igual(erp.precovenda, volta)) return { tipo: "status", status: "encerrado", observacao: "lote de retorno efetivado no VR", evento: "item_encerrado" };
-      if (!erp.naFila) {
+      if (igual(erp.precovenda, volta)) return { tipo: "status", status: "encerrado", observacao: vespera ? "preco de retorno aplicado pelo VR na virada do dia" : "lote de retorno efetivado no VR", evento: "item_encerrado" };
+      if (!aguardando(erp, volta)) {
         return item.tentativas + 1 >= LEITURAS_FORA_DA_FILA
-          ? { tipo: "status", status: "erro_retorno", observacao: `produto retirado do lote de retorno no VR sem ser efetivado; o preco continua em ${erp.precovenda.toFixed(2)}`, evento: "item_erro_retorno" }
-          : { tipo: "tentativa", observacao: "produto nao esta mais na fila do lote de retorno; conferindo de novo" };
+          ? { tipo: "status", status: "erro_retorno", observacao: vespera ? `o preco de retorno gravado para o dia seguinte foi alterado no VR; o preco continua em ${erp.precovenda.toFixed(2)}` : `produto retirado do lote de retorno no VR sem ser efetivado; o preco continua em ${erp.precovenda.toFixed(2)}`, evento: "item_erro_retorno" }
+          : { tipo: "tentativa", observacao: vespera ? "o preco de retorno no VR nao e mais o gravado pelo Hub; conferindo de novo" : "produto nao esta mais na fila do lote de retorno; conferindo de novo" };
       }
-      return item.tentativas > 0 ? { tipo: "tentativa", observacao: "lote de retorno enviado, aguardando efetivacao no VR", zerar: true } : { tipo: "nada" };
+      return item.tentativas > 0 ? { tipo: "tentativa", observacao: vespera ? "retorno gravado, aguardando a virada do dia no VR" : "lote de retorno enviado, aguardando efetivacao no VR", zerar: true } : { tipo: "nada" };
     }
   }
   return { tipo: "nada" };

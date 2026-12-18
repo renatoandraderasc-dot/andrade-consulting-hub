@@ -4,7 +4,7 @@ import { familiasCustoDistante, familiasInconsistentes,
   familiasDoRascunho, igualarFamilias, lerCodigos, lerPlanilha, membrosPorFamilia, numeroBr, ordemCurva, percentuaisDaLoja, proximoFimDeSemana, simular,
   type Classificacao, type ItemRascunho,
 } from "@/lib/overpricing";
-import {
+import { prazoPerdido,
   decidir, janelaAplicar, janelaRetorno, lerGravados, lerPrecos, montarGravacao, periodosCruzam, recusaItem, somarDias, statusCampanha,
   type CampanhaMotor, type ConfigMotor, type ItemMotor, type PrecoErp,
 } from "../../supabase/functions/_shared/overpricingRegras";
@@ -130,6 +130,25 @@ describe("familia e subcurva", () => {
     const p = percentuaisDaLoja({ D4: 12.5, B1: -3, X9: 99 } as Record<string, number>);
     expect(Object.keys(p)).toEqual(["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4", "SV"]);
     expect(p.D4).toBe(12.5); expect(p.B1).toBe(2); expect(p.A1).toBe(0); expect("X9" in p).toBe(false);
+  });
+});
+
+describe("motor - janelas do modo vespera", () => {
+  const v: ConfigMotor = { ...cfg, modo: "vespera", hora_vespera: 20 };
+  it("grava da noite da vespera ate a vespera do ultimo dia", () => {
+    expect(janelaAplicar(camp, "2026-12-19", 19, v)).toBe(false);
+    expect(janelaAplicar(camp, "2026-12-19", 20, v)).toBe(true);
+    expect(janelaAplicar(camp, "2026-12-30", 3, v)).toBe(true);
+    expect(janelaAplicar(camp, "2026-12-31", 3, v)).toBe(false);  // gravar no ultimo dia so valeria depois do termino
+    expect(prazoPerdido(camp, "2026-12-30", v)).toBe(false);
+    expect(prazoPerdido(camp, "2026-12-31", v)).toBe(true);
+    expect(prazoPerdido(camp, "2026-12-31", cfg)).toBe(false);    // no lote ainda da tempo no ultimo dia
+  });
+  it("grava o retorno na noite do ultimo dia", () => {
+    expect(janelaRetorno(camp, "2026-12-31", 19, v)).toBe(false);
+    expect(janelaRetorno(camp, "2026-12-31", 20, v)).toBe(true);
+    expect(janelaRetorno(camp, "2027-01-01", 0, v)).toBe(true);
+    expect(janelaRetorno({ ...camp, cancelado_em: "x" }, "2026-12-21", 3, v)).toBe(true);
   });
 });
 
