@@ -1,3 +1,6 @@
+# Oportunidade Festas — Ribeirão Bonito
+- [ ] Ajustar o tempo limite da consulta `oportunidade_festas` na ponte local e testar o período completo no app; o arquivo da consulta não está neste projeto.
+
 # Encarte automático (kit de 17/12/2026)
 - [x] Banco, módulos do kit sem alteração, histórico (528 linhas) e regras do Duminduim (116 linhas dos encartes de dezembro) instalados.
 - [x] Sugestão com histórico de promoções, preço último praticado e clube, não repetir rígido, regras de produto, capa por giro e categorias obrigatórias; encarte de sexta a domingo do Duminduim conferido (sem sal, polvilho, fígado, acém e suíno; com sabão em pó, molho de tomate e leite condensado; nada dos encartes de 18 a 24/12).
