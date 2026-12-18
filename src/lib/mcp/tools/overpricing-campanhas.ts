@@ -1,13 +1,7 @@
-import { createClient } from "@supabase/supabase-js";
-import { defineTool, type ToolContext } from "@lovable.dev/mcp-js";
+import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { supabaseForUser, comErroVisivel } from "../supabase";
 
-function supabaseForUser(ctx: ToolContext) {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
 
 export default defineTool({
   name: "overpricing_campanhas",
@@ -20,7 +14,7 @@ export default defineTool({
     limit: z.number().int().min(1).max(100).optional().describe("Máximo de campanhas (default 30), das mais recentes para as mais antigas."),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ loja, status, limit }, ctx) => {
+  handler: comErroVisivel(async ({ loja, status, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "Não autenticado" }], isError: true };
     const sb = supabaseForUser(ctx);
@@ -45,5 +39,5 @@ export default defineTool({
       configuracoes: (configs ?? []).map((c) => ({ ...c, loja: nome.get(c.store_id) ?? null })),
     };
     return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
-  },
+  }),
 });

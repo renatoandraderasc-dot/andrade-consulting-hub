@@ -3,10 +3,10 @@
 // supabase function: mcp
 // Bundled from src/lib/mcp/index.ts by @lovable.dev/mcp-js.
 // src/lib/mcp/index.ts
-import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.7.1";
 
 // src/lib/mcp/tools/whoami.ts
-import { defineTool } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool } from "npm:@lovable.dev/mcp-js@3.7.1";
 var whoami_default = defineTool({
   name: "whoami",
   title: "Quem sou eu",
@@ -25,15 +25,33 @@ var whoami_default = defineTool({
 });
 
 // src/lib/mcp/tools/list-produtos.ts
-import { createClient } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z } from "npm:zod@^4.6.5";
+
+// src/lib/mcp/supabase.ts
+import { createClient } from "npm:@supabase/supabase-js@2.120.1";
 function supabaseForUser(ctx) {
-  return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+  const url = process.env.SUPABASE_URL;
+  const chave = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!url) throw new Error("Configura\xE7\xE3o ausente na fun\xE7\xE3o mcp: SUPABASE_URL");
+  if (!chave) throw new Error("Configura\xE7\xE3o ausente na fun\xE7\xE3o mcp: SUPABASE_PUBLISHABLE_KEY ou SUPABASE_ANON_KEY");
+  return createClient(url, chave, {
     global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
     auth: { persistSession: false, autoRefreshToken: false }
   });
 }
+function comErroVisivel(fn) {
+  return async (input, ctx) => {
+    try {
+      return await fn(input, ctx);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return { content: [{ type: "text", text: `Falha na consulta: ${msg}` }], isError: true };
+    }
+  };
+}
+
+// src/lib/mcp/tools/list-produtos.ts
 var list_produtos_default = defineTool2({
   name: "list_produtos",
   title: "Listar produtos",
@@ -43,7 +61,7 @@ var list_produtos_default = defineTool2({
     limit: z.number().int().min(1).max(50).optional().describe("M\xE1ximo de resultados (default 20, teto 50).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ search, limit }, ctx) => {
+  handler: comErroVisivel(async ({ search, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
     const sb = supabaseForUser(ctx);
@@ -59,19 +77,12 @@ var list_produtos_default = defineTool2({
       content: [{ type: "text", text: JSON.stringify(data ?? []) }],
       structuredContent: { produtos: data ?? [] }
     };
-  }
+  })
 });
 
 // src/lib/mcp/tools/list-encartes.ts
-import { createClient as createClient2 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z2 } from "npm:zod@^4.6.5";
-function supabaseForUser2(ctx) {
-  return createClient2(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-}
 var list_encartes_default = defineTool3({
   name: "list_encartes",
   title: "Listar encartes",
@@ -80,10 +91,10 @@ var list_encartes_default = defineTool3({
     limit: z2.number().int().min(1).max(50).optional().describe("M\xE1ximo de resultados (default 20).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ limit }, ctx) => {
+  handler: comErroVisivel(async ({ limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
-    const sb = supabaseForUser2(ctx);
+    const sb = supabaseForUser(ctx);
     const { data, error } = await sb.from("encartes").select("*").order("created_at", { ascending: false }).limit(limit ?? 20);
     if (error)
       return { content: [{ type: "text", text: error.message }], isError: true };
@@ -91,19 +102,12 @@ var list_encartes_default = defineTool3({
       content: [{ type: "text", text: JSON.stringify(data ?? []) }],
       structuredContent: { encartes: data ?? [] }
     };
-  }
+  })
 });
 
 // src/lib/mcp/tools/list-vendas-padaria.ts
-import { createClient as createClient3 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z3 } from "npm:zod@^4.6.5";
-function supabaseForUser3(ctx) {
-  return createClient3(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-}
 var list_vendas_padaria_default = defineTool4({
   name: "list_vendas_padaria",
   title: "Listar vendas da padaria",
@@ -115,10 +119,10 @@ var list_vendas_padaria_default = defineTool4({
     limit: z3.number().int().min(1).max(100).optional().describe("M\xE1ximo de resultados (default 31).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ ano, mes, loja, limit }, ctx) => {
+  handler: comErroVisivel(async ({ ano, mes, loja, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
-    const sb = supabaseForUser3(ctx);
+    const sb = supabaseForUser(ctx);
     let q = sb.from("vendas_padaria").select("*").order("data", { ascending: true }).limit(limit ?? 31);
     if (ano !== void 0) q = q.eq("ano", ano);
     if (mes !== void 0) q = q.eq("mes", mes);
@@ -130,19 +134,12 @@ var list_vendas_padaria_default = defineTool4({
       content: [{ type: "text", text: JSON.stringify(data ?? []) }],
       structuredContent: { vendas: data ?? [] }
     };
-  }
+  })
 });
 
 // src/lib/mcp/tools/overpricing-campanhas.ts
-import { createClient as createClient4 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool5 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z4 } from "npm:zod@^4.6.5";
-function supabaseForUser4(ctx) {
-  return createClient4(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-}
 var overpricing_campanhas_default = defineTool5({
   name: "overpricing_campanhas",
   title: "Campanhas do Overpricing",
@@ -153,10 +150,10 @@ var overpricing_campanhas_default = defineTool5({
     limit: z4.number().int().min(1).max(100).optional().describe("M\xE1ximo de campanhas (default 30), das mais recentes para as mais antigas.")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ loja, status, limit }, ctx) => {
+  handler: comErroVisivel(async ({ loja, status, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
-    const sb = supabaseForUser4(ctx);
+    const sb = supabaseForUser(ctx);
     const { data: lojas, error: e1 } = await sb.from("stores").select("id, name").limit(500);
     if (e1) return { content: [{ type: "text", text: e1.message }], isError: true };
     const sem = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -174,19 +171,12 @@ var overpricing_campanhas_default = defineTool5({
       configuracoes: (configs ?? []).map((c) => ({ ...c, loja: nome.get(c.store_id) ?? null }))
     };
     return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
-  }
+  })
 });
 
 // src/lib/mcp/tools/overpricing-itens.ts
-import { createClient as createClient5 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool6 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z5 } from "npm:zod@^4.6.5";
-function supabaseForUser5(ctx) {
-  return createClient5(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-}
 var COLUNAS = ["codigo", "descricao", "status", "preco_original", "preco_programado", "preco_erp_antes", "preco_erp_ultimo", "preco_retorno_aplicado", "custo", "id_familia", "curva", "tentativas", "observacao"];
 var overpricing_itens_default = defineTool6({
   name: "overpricing_itens",
@@ -199,10 +189,10 @@ var overpricing_itens_default = defineTool6({
     limit: z5.number().int().min(1).max(1e3).optional().describe("M\xE1ximo de produtos nesta p\xE1gina (default 500, teto 1000).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ campanha_id, status, offset, limit }, ctx) => {
+  handler: comErroVisivel(async ({ campanha_id, status, offset, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
-    const sb = supabaseForUser5(ctx);
+    const sb = supabaseForUser(ctx);
     const porStatus = {};
     let total = 0;
     for (let de = 0; de < 2e4; de += 1e3) {
@@ -223,19 +213,12 @@ var overpricing_itens_default = defineTool6({
     const linhas = (itens ?? []).map((i) => COLUNAS.map((c) => i[c] ?? null));
     const saida = { campanha_id, total_na_campanha: total, por_status: porStatus, filtro_status: status ?? null, offset: inicio, devolvidos: linhas.length, colunas: [...COLUNAS], linhas };
     return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
-  }
+  })
 });
 
 // src/lib/mcp/tools/overpricing-eventos.ts
-import { createClient as createClient6 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool7 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z6 } from "npm:zod@^4.6.5";
-function supabaseForUser6(ctx) {
-  return createClient6(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-}
 var overpricing_eventos_default = defineTool7({
   name: "overpricing_eventos",
   title: "Hist\xF3rico de uma campanha do Overpricing",
@@ -247,21 +230,21 @@ var overpricing_eventos_default = defineTool7({
     limit: z6.number().int().min(1).max(500).optional().describe("M\xE1ximo de eventos (default 100).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ campanha_id, tipo, codigo, limit }, ctx) => {
+  handler: comErroVisivel(async ({ campanha_id, tipo, codigo, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
-    const sb = supabaseForUser6(ctx);
+    const sb = supabaseForUser(ctx);
     let q = sb.from("overpricing_eventos").select("*").eq("campanha_id", campanha_id).order("created_at", { ascending: false }).limit(limit ?? 100);
     if (tipo) q = q.eq("tipo", tipo);
     if (codigo) q = q.eq("codigo", codigo);
     const { data, error } = await q;
     if (error) return { content: [{ type: "text", text: error.message }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(data ?? []) }], structuredContent: { eventos: data ?? [] } };
-  }
+  })
 });
 
 // src/lib/mcp/tools/hub-tabelas.ts
-import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z7 } from "npm:zod@^4.6.5";
 
 // src/lib/mcp/hub-tabelas.ts
@@ -423,15 +406,8 @@ var hub_tabelas_default = defineTool8({
 });
 
 // src/lib/mcp/tools/hub-consultar.ts
-import { createClient as createClient7 } from "npm:@supabase/supabase-js@^2.117.1";
-import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@3.0.2";
+import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@3.7.1";
 import { z as z8 } from "npm:zod@^4.6.5";
-function supabaseForUser7(ctx) {
-  return createClient7(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-}
 var OPERADORES = ["eq", "neq", "gt", "gte", "lt", "lte", "ilike", "in", "is_null", "not_null"];
 var erro = (text) => ({ content: [{ type: "text", text }], isError: true });
 var hub_consultar_default = defineTool9({
@@ -452,7 +428,7 @@ var hub_consultar_default = defineTool9({
     offset: z8.number().int().min(0).optional().describe("Quantas linhas pular (default 0).")
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ tabela, colunas, filtros, ordenar_por, decrescente, limit, offset }, ctx) => {
+  handler: comErroVisivel(async ({ tabela, colunas, filtros, ordenar_por, decrescente, limit, offset }, ctx) => {
     if (!ctx.isAuthenticated()) return erro("N\xE3o autenticado");
     const liberadas = Object.prototype.hasOwnProperty.call(HUB_TABELAS, tabela) ? HUB_TABELAS[tabela] : null;
     if (!liberadas) return erro(`Tabela "${tabela}" n\xE3o est\xE1 liberada para consulta. Use hub_tabelas para ver as dispon\xEDveis.`);
@@ -460,7 +436,7 @@ var hub_consultar_default = defineTool9({
     const usadas = [...cols, ...(filtros ?? []).map((f) => f.coluna), ...ordenar_por ? [ordenar_por] : []];
     const fora = usadas.filter((c) => !liberadas.includes(c));
     if (fora.length) return erro(`Coluna n\xE3o liberada ou inexistente em ${tabela}: ${[...new Set(fora)].join(", ")}`);
-    const sb = supabaseForUser7(ctx);
+    const sb = supabaseForUser(ctx);
     let q = sb.from(tabela).select(cols.join(", "), { count: "exact" });
     for (const f of filtros ?? []) {
       const v = f.valor;
@@ -482,7 +458,7 @@ var hub_consultar_default = defineTool9({
     const linhas = (data ?? []).map((l) => cols.map((c) => l[c] ?? null));
     const saida = { tabela, total_no_filtro: count ?? null, offset: inicio, devolvidas: linhas.length, colunas: cols, linhas };
     return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
-  }
+  })
 });
 
 // src/lib/mcp/index.ts
@@ -500,5 +476,5 @@ var mcp_default = defineMcp({
 });
 
 // lovable-mcp-supabase-entry.ts
-import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.0.2/stacks/supabase";
+import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.7.1/stacks/supabase";
 Deno.serve(createSupabaseHandler(mcp_default, { functionName: "mcp" }));

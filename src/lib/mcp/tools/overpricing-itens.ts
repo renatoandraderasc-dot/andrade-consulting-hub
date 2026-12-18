@@ -1,13 +1,7 @@
-import { createClient } from "@supabase/supabase-js";
-import { defineTool, type ToolContext } from "@lovable.dev/mcp-js";
+import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { supabaseForUser, comErroVisivel } from "../supabase";
 
-function supabaseForUser(ctx: ToolContext) {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
 
 const COLUNAS = ["codigo", "descricao", "status", "preco_original", "preco_programado", "preco_erp_antes", "preco_erp_ultimo", "preco_retorno_aplicado", "custo", "id_familia", "curva", "tentativas", "observacao"] as const;
 
@@ -23,7 +17,7 @@ export default defineTool({
     limit: z.number().int().min(1).max(1000).optional().describe("Máximo de produtos nesta página (default 500, teto 1000)."),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ campanha_id, status, offset, limit }, ctx) => {
+  handler: comErroVisivel(async ({ campanha_id, status, offset, limit }, ctx) => {
     if (!ctx.isAuthenticated())
       return { content: [{ type: "text", text: "Não autenticado" }], isError: true };
     const sb = supabaseForUser(ctx);
@@ -46,5 +40,5 @@ export default defineTool({
     const linhas: Celula[][] = ((itens ?? []) as unknown as Record<string, Celula | undefined>[]).map((i) => COLUNAS.map((c) => i[c] ?? null));
     const saida = { campanha_id, total_na_campanha: total, por_status: porStatus, filtro_status: status ?? null, offset: inicio, devolvidos: linhas.length, colunas: [...COLUNAS], linhas };
     return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
-  },
+  }),
 });
