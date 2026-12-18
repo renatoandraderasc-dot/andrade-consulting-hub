@@ -10,9 +10,9 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
-import { consultarComCache, gravarUltimaLeitura, lerUltimaLeitura, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
+import { consultarComCache, gravarUltimaLeitura, lerUltimaLeitura, ontemBrasilia, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
 import { diario } from "../_shared/hubDados.ts";
-import { fatiasDoPeriodo, montarOportunidadeFestas } from "./festas.ts";
+import { fatiasDoPeriodo, inicioVendaRecente, montarOportunidadeFestas } from "./festas.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -99,11 +99,11 @@ Deno.serve(async (req) => {
         if (u) return json({ ok: true, relatorio, dados: u.dados, origem: "cache", cache_em: u.atualizado_em, aviso: "dados da ultima atualizacao" });
         return json({ erro: msg, dados: [] }, 200);
       };
-      const vendasDe = async (inicio: string, fim: string) => {
+      const vendasDe = async (inicio: string, fim: string, fatia = 31) => {
         const linhas: Record<string, unknown>[] = [];
         // Lojas com limite de dias por consulta recebem fatias desse tamanho.
         const limiteLoja = Number((cfgRow as { max_dias_consulta?: number | null } | null)?.max_dias_consulta ?? 0);
-        for (const f of fatiasDoPeriodo(inicio, fim, limiteLoja > 0 ? Math.min(31, limiteLoja) : 31)) {
+        for (const f of fatiasDoPeriodo(inicio, fim, limiteLoja > 0 ? Math.min(fatia, limiteLoja) : fatia)) {
           const r = await ler("ranking_produtos", { inicio: f.inicio, fim: f.fim, limite: 100000 });
           if (!r.ok) return { erro: r.erro ?? "consulta nao concluida", linhas };
           for (const l of r.dados) linhas.push({ id_produto: l.id_produto ?? l.codigo, volume: l.volume, vendas: l.vendas, cmv: l.cmv });
@@ -126,6 +126,11 @@ Deno.serve(async (req) => {
       if (base.erro) return await falhar("ranking_produtos", base.erro);
       const festas = await vendasDe(p.inicio_festivo, p.fim_festivo);
       if (festas.erro) return await falhar("ranking_produtos", festas.erro);
+      // Venda dos ultimos 6 meses (ate ontem): produto parado sai da lista. Fatias de 92 dias,
+      // o mesmo tamanho que as pontes ja respondem no ranking de 90 dias das outras telas.
+      const ontem = ontemBrasilia();
+      const recentes = await vendasDe(inicioVendaRecente(ontem), ontem, 92);
+      if (recentes.erro) return await falhar("ranking_produtos", recentes.erro);
       // Opcional: familia, oferta de hoje, venda em oferta e itens fora de linha.
       const apoio = await ler("oportunidade_festas_apoio", { inicio: p.inicio_base, fim: p.fim_base });
       if (!apoio.ok) console.warn("vr-proxy festas sem apoio", JSON.stringify({ store_id, erro: apoio.erro }));
@@ -134,6 +139,7 @@ Deno.serve(async (req) => {
         loja: cfg.codigo_loja ?? (p.loja as string | number | undefined) ?? 0,
         inicioBase: p.inicio_base, fimBase: p.fim_base, inicioFestivo: p.inicio_festivo, fimFestivo: p.fim_festivo,
         produtos, estoque, vendasBase: base.linhas, vendasFestas: festas.linhas,
+        vendasRecentes: recentes.linhas,
         apoio: apoio.ok ? apoio.dados : null,
       });
       const em = await gravarUltimaLeitura({ supabaseUrl, serviceKey, storeId: store_id, relatorio, params: p, dados, origem: "proxy" });

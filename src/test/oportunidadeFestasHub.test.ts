@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  fatiasDoPeriodo, montarOportunidadeFestas, precoComFinal, termoEstrategico,
+  fatiasDoPeriodo, inicioVendaRecente, montarOportunidadeFestas, precoComFinal, termoEstrategico,
 } from "../../supabase/functions/vr-proxy/festas";
 
 const periodo = { loja: 1, inicioBase: "2025-11-08", fimBase: "2025-11-19", inicioFestivo: "2025-12-20", fimFestivo: "2025-12-31" };
@@ -83,6 +83,38 @@ describe("Oportunidade de Festas montada no Hub", () => {
     expect(linhas[1].prioridade_analise).toBe("ANALISAR");
     expect(linhas[1].itens_familia).toBe(2);
     expect(linhas[1].precos_distintos_familia).toBe(2);
+  });
+
+  it("tira da lista o produto sem venda nos ultimos 6 meses, mesmo com estoque ou venda nas festas", () => {
+    const entrada = {
+      ...periodo,
+      produtos: [
+        prod(1, "ASSADEIRA ALUMINIO"),         // estrategico, cresceu e vendeu ha pouco
+        prod(2, "GUARDANAPO FOLHA SIMPLES"),   // estrategico com estoque, parado
+        prod(3, "CREME DE LEITE 200G"),        // cresceu nas festas passadas, parado
+        prod(9, "CREME DE LEITE LIGHT 200G"),  // parado, mesma familia do 11
+        prod(11, "CREME DE LEITE ZERO 200G"),  // cresceu e vendeu ha pouco
+      ],
+      estoque: [{ id_produto: 2, estoque: 12 }],
+      vendasBase: [venda(1, 2), venda(3, 100), venda(11, 100)],
+      vendasFestas: [venda(1, 55), venda(3, 200), venda(11, 200)],
+      apoio: [{ id_produto: 9, id_familia: 77, familia: "CREME DE LEITE" }, { id_produto: 11, id_familia: 77, familia: "CREME DE LEITE" }],
+    };
+    const filtrado = montarOportunidadeFestas({ ...entrada, vendasRecentes: [venda(1, 4), venda(11, 30), venda(2, 0)] });
+    expect(filtrado.map((l) => l.id_produto)).toEqual([1, 11, 9]);
+    const por = Object.fromEntries(filtrado.map((l) => [l.id_produto, l]));
+    expect(por[1].quantidade_6m).toBe(4);
+    expect(por[9].classificacao_produto).toBe("FAMILIA DE ITEM SELECIONADO");
+    expect(por[9].quantidade_6m).toBe(0);
+    // sem a leitura de venda recente nada e filtrado
+    const semFiltro = montarOportunidadeFestas(entrada);
+    expect(semFiltro.map((l) => l.id_produto).sort()).toEqual([1, 11, 2, 3, 9].sort());
+    expect(semFiltro[0].quantidade_6m).toBeNull();
+  });
+
+  it("a janela de venda recente tem 183 dias contando o ultimo", () => {
+    expect(inicioVendaRecente("2026-12-17")).toBe("2026-06-18");
+    expect(fatiasDoPeriodo("2026-06-18", "2026-12-17", 92)).toHaveLength(2);
   });
 
   it("divide periodos longos em fatias seguidas, sem repetir nem pular dia", () => {
