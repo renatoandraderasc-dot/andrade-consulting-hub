@@ -98,6 +98,7 @@ export default function Overpricing() {
 
   // Detalhe e acoes
   const [aberta, setAberta] = useState<Campanha | null>(null);
+  const [manutencaoAberta, setManutencaoAberta] = useState(false);
   const [itensAberta, setItensAberta] = useState<ItemCampanha[] | null>(null);
   const [agindo, setAgindo] = useState(false);
   const [confirmar, setConfirmar] = useState<{ acao: string; titulo: string; texto: string; campanha: Campanha } | null>(null);
@@ -522,6 +523,7 @@ export default function Overpricing() {
     };
   }, [campanhas, resumoItens]);
   const comProblema = campanhas.filter((c) => c.ultimo_erro || ["erro_integracao", "erro_retorno", "executada_parcialmente"].includes(c.status));
+  const campanhasManutencao = campanhas.filter((c) => comProblema.includes(c) || (resumoItens[c.id]?.porStatus.erro ?? 0) > 0 || (resumoItens[c.id]?.porStatus.erro_retorno ?? 0) > 0);
 
   const dias = useMemo(() => diasDoMes(Number(mes.slice(0, 4)), Number(mes.slice(5, 7))), [mes]);
   const noCalendario = campanhas.filter((c) => !["cancelada", "rascunho"].includes(c.status));
@@ -556,6 +558,9 @@ export default function Overpricing() {
             </div>
             <Button variant="outline" onClick={() => carregar(storeId)} disabled={carregando || !storeId}>
               <RefreshCw className={`mr-2 h-4 w-4 ${carregando ? "animate-spin" : ""}`} /> Atualizar
+            </Button>
+            <Button variant="outline" onClick={() => setManutencaoAberta(true)} disabled={carregando || !storeId}>
+              <AlertTriangle className="mr-2 h-4 w-4" /> Manutenção dos produtos que deram erro
             </Button>
           </div>
         </div>
@@ -1045,6 +1050,26 @@ export default function Overpricing() {
       </div>
 
       {/* ---------------- Detalhe da campanha ---------------- */}
+      <Dialog open={manutencaoAberta} onOpenChange={setManutencaoAberta}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Manutenção dos produtos que deram erro</DialogTitle>
+            <DialogDescription>Selecione a campanha para consultar os produtos, o motivo do erro e as ações disponíveis.</DialogDescription>
+          </DialogHeader>
+          {campanhasManutencao.map((c) => (
+            <Card key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+              <div className="min-w-0 space-y-1">
+                <p className="font-medium">{c.nome}</p>
+                <p className="text-sm text-muted-foreground">{c.ultimo_erro ?? "Há produtos com falha na aplicação ou no retorno do preço."}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => { setManutencaoAberta(false); void abrir(c); }}>Ver produtos</Button>
+            </Card>
+          ))}
+          {!campanhasManutencao.length && (
+            <p className="py-4 text-center text-sm text-muted-foreground">Nenhuma campanha com produtos em erro na leitura atual desta loja.</p>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!aberta} onOpenChange={(v) => { if (!v) setAberta(null); }}>
         <DialogContent className="max-h-[90vh] max-w-6xl overflow-y-auto">
           {aberta && (
