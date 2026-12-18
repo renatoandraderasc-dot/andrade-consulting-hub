@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Download, Info, Plus, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Download, Info, Plus, RefreshCw, Search, ShieldAlert, Trash2, Upload, Wrench } from "lucide-react";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import ClientLayout from "@/components/ClientLayout";
@@ -16,6 +16,7 @@ import {
   avisoItem, calcularPreco, diasDoMes, lerCodigos, lerPlanilha, numeroBr, r2, resumirSimulacao, simular, valeNoDia, type Classificacao,
   type Campanha, type ConfigOverpricing, type ItemCampanha, type ItemRascunho, type PacoteImportacao, type RegraRetorno, type TipoReajuste, type UsuarioVr,
 } from "@/lib/overpricing";
+import { FILTRO_VAZIO, departamentosDoRascunho, filtrarRascunho, precoPermitido, type FiltroRascunho } from "@/lib/overpricingFiltros";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,7 +93,9 @@ export default function Overpricing() {
   // Familia e curva: codigos ativos de cada familia no VR, percentual por subcurva e filtro da tabela
   const [membros, setMembros] = useState<Record<string, string[]>>({});
   const [pctCurva, setPctCurva] = useState<Record<string, string>>({});
-  const [filtroCurva, setFiltroCurva] = useState("todas");
+  const [filtro, setFiltro] = useState<FiltroRascunho>(FILTRO_VAZIO);
+  // Codigos mostrados no popup de correcao: a lista fica parada enquanto o popup esta aberto
+  const [arrumar, setArrumar] = useState<string[] | null>(null);
   const [classificando, setClassificando] = useState(false);
   const arquivoRef = useRef<HTMLInputElement>(null);
 
@@ -353,10 +356,36 @@ export default function Overpricing() {
   const resumo = useMemo(() => resumirSimulacao(rascunho, config, form.regra, familias), [rascunho, config, form.regra, familias]);
   const famRuins = useMemo(() => [...familias.values()].filter((f) => f.itens.some((i) => i.familiaInconsistente) || (!f.consistente && f.itens.length > 1)), [familias]);
   const famCusto = useMemo(() => familiasCustoDistante(rascunho), [rascunho]);
-  const filtrados = useMemo(() => (filtroCurva === "todas" ? rascunho : rascunho.filter((i) => {
-    const c = curvaEfetiva(i, familias);
-    return filtroCurva.length === 1 ? c.startsWith(filtroCurva) : c === filtroCurva;
-  })), [rascunho, filtroCurva, familias]);
+  const departamentos = useMemo(() => departamentosDoRascunho(rascunho), [rascunho]);
+  const filtrados = useMemo(
+    () => filtrarRascunho(rascunho, familias, filtro, (i) => avisoItem(i, config, form.regra) ?? avisoFamilia(i, familias)),
+    [rascunho, familias, filtro, config, form.regra],
+  );
+  const filtroAtivo = !!(filtro.busca.trim() || filtro.departamento || filtro.classes.length || filtro.subcurva || filtro.soComAviso);
+  const mudarFiltro = (parte: Partial<FiltroRascunho>) => { setFiltro((f) => ({ ...f, ...parte })); setPagina(1); };
+  const alternarClasse = (c: string) => mudarFiltro({ classes: filtro.classes.includes(c) ? filtro.classes.filter((x) => x !== c) : [...filtro.classes, c] });
+
+  // ---------- Arrumar os produtos com aviso ----------
+  const itensArrumar = useMemo(() => (arrumar ? rascunho.filter((i) => arrumar.includes(i.codigo)) : []), [arrumar, rascunho]);
+  const abrirArrumar = () => setArrumar(rascunho.filter((i) => comAviso(i)).map((i) => i.codigo));
+  const usarPrecoPermitido = (i: ItemRascunho) => {
+    const p = precoPermitido(i, config);
+    if (p !== null) editarItem(i.codigo, "precoProgramado", String(p));
+  };
+  /** Ajusta de uma vez todo preco que tem conserto pelas regras da loja e iguala as familias. */
+  const arrumarTodos = () => {
+    let ajustados = 0;
+    const novos = igualarFamilias(rascunho.map((i) => {
+      const p = precoPermitido(i, config);
+      if (p === null) return i;
+      ajustados++;
+      return { ...i, precoProgramado: p };
+    }));
+    setRascunho(novos);
+    const fams = new Map(familiasDoRascunho(novos, membros).map((f) => [f.id, f]));
+    const restam = novos.filter((i) => avisoItem(i, config, form.regra) ?? avisoFamilia(i, fams)).length;
+    toast[restam ? "warning" : "success"](`${ajustados} preço(s) ajustado(s)${restam ? `; ${restam} produto(s) ainda com aviso` : "; nenhum produto com aviso"}.`);
+  };
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const visiveis = filtrados.slice((Math.min(pagina, paginas) - 1) * POR_PAGINA, Math.min(pagina, paginas) * POR_PAGINA);
   const datasValidas = form.inicio >= hojeBrasilia() && form.fim >= form.inicio;
@@ -799,26 +828,63 @@ export default function Overpricing() {
                   </Card>
                 )}
                 <Card className="p-0">
-                  <div className="flex flex-wrap items-center gap-1 border-b border-border p-3 text-xs">
-                    <span className="mr-1 text-muted-foreground">Curva:</span>
-                    {["todas", "A", "B", "C", "D", ...CURVAS_COM_SV].map((c) => {
-                      const n = c === "todas" ? rascunho.length : rascunho.filter((i) => { const x = curvaEfetiva(i, familias); return c.length === 1 ? x.startsWith(c) : x === c; }).length;
-                      if (c !== "todas" && n === 0) return null;
-                      return (
-                        <button key={c} onClick={() => { setFiltroCurva(c); setPagina(1); }} aria-pressed={filtroCurva === c}
-                          className={`rounded border px-2 py-0.5 ${filtroCurva === c ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}>
-                          {c === "todas" ? "Todas" : c === SEM_VENDA ? "Sem venda" : c} ({n})
-                        </button>
-                      );
-                    })}
+                  <div className="grid grid-cols-1 gap-4 border-b border-border p-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto]">
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor="op-busca" className="text-xs text-muted-foreground">Buscar</label>
+                      <div className="relative">
+                        <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input id="op-busca" className="h-8 pl-8 text-xs" placeholder="Código, descrição ou barras" value={filtro.busca} onChange={(e) => mudarFiltro({ busca: e.target.value })} />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-xs text-muted-foreground">Departamento</div>
+                      <Select value={filtro.departamento || "__all__"} onValueChange={(v) => mudarFiltro({ departamento: v === "__all__" ? "" : v })}>
+                        <SelectTrigger aria-label="Departamento" className="h-8 w-full text-xs xl:w-[220px]"><SelectValue /></SelectTrigger>
+                        <SelectContent className="bg-popover">
+                          <SelectItem value="__all__">Todos os departamentos</SelectItem>
+                          {departamentos.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-xs text-muted-foreground">Classificação ABC</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap gap-1">
+                          {["A", "B", "C", "D"].map((c) => (
+                            <Button key={c} size="sm" variant={filtro.classes.includes(c) ? "default" : "secondary"} aria-pressed={filtro.classes.includes(c)} aria-label={`Curva ${c}`}
+                              className="h-7 w-8 text-[11px]" onClick={() => alternarClasse(c)}>{c}</Button>
+                          ))}
+                        </div>
+                        <Select value={filtro.subcurva || "__all__"} onValueChange={(v) => mudarFiltro({ subcurva: v === "__all__" ? "" : v })}>
+                          <SelectTrigger aria-label="Subclasse" className="h-7 w-[140px] text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent className="bg-popover">
+                            <SelectItem value="__all__">Subclasse: todas</SelectItem>
+                            {CURVAS_COM_SV.map((c) => <SelectItem key={c} value={c}>{c === SEM_VENDA ? "Sem venda" : c}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="op-so-aviso" className="text-xs text-muted-foreground">Somente com aviso</label>
+                      <div className="flex h-7 items-center">
+                        <Switch id="op-so-aviso" checked={filtro.soComAviso} onCheckedChange={(v) => mudarFiltro({ soComAviso: v })} />
+                      </div>
+                    </div>
                   </div>
+                  {filtroAtivo && (
+                    <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+                      <span>Mostrando {filtrados.length.toLocaleString("pt-BR")} de {rascunho.length.toLocaleString("pt-BR")} produto(s). Os filtros só mudam o que aparece: a campanha continua com todos.</span>
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => { setFiltro(FILTRO_VAZIO); setPagina(1); }}>Limpar filtros</Button>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
                     <p className="text-sm text-muted-foreground">Simulação{origem ? ` · origem: ${origem}` : ""} · limite de reajuste {pct(config.limite_reajuste_pct)}</p>
                     <div className="flex flex-wrap gap-2">
                       <Button variant="outline" size="sm" onClick={aplicarReajuste}>{form.tipo === "manual" || form.tipo === "sugestao" ? "Aplicar terminante a todos" : "Aplicar reajuste a todos"}</Button>
+                      <Button variant="outline" size="sm" onClick={abrirArrumar} disabled={!resumo.comAviso}><Wrench className="mr-2 h-4 w-4" /> Arrumar os com aviso{resumo.comAviso ? ` (${resumo.comAviso})` : ""}</Button>
                       <Button variant="outline" size="sm" onClick={removerComAviso} disabled={!resumo.comAviso}>Remover os com aviso</Button>
                       <Button variant="outline" size="sm" onClick={() => classificar(rascunho, storeId)} disabled={classificando}>{classificando ? "Lendo…" : "Reler família e curva"}</Button>
-                      <Button variant="outline" size="sm" onClick={() => { setRascunho([]); setOrigem(""); setMembros({}); }}>Limpar</Button>
+                      <Button variant="outline" size="sm" onClick={() => { setRascunho([]); setOrigem(""); setMembros({}); setFiltro(FILTRO_VAZIO); }}>Limpar</Button>
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -869,6 +935,7 @@ export default function Overpricing() {
                             </tr>
                           );
                         })}
+                        {!visiveis.length && <tr><td colSpan={form.regra === "definido" ? 15 : 14} className="p-8 text-center text-muted-foreground">Nenhum produto com os filtros escolhidos.</td></tr>}
                       </tbody>
                     </table>
                   </div>
@@ -1050,6 +1117,86 @@ export default function Overpricing() {
       </div>
 
       {/* ---------------- Detalhe da campanha ---------------- */}
+      {/* Arrumar os produtos com aviso da Nova Programacao */}
+      <Dialog open={arrumar !== null} onOpenChange={(v) => { if (!v) setArrumar(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Arrumar os produtos com aviso</DialogTitle>
+            <DialogDescription>
+              Corrija o preço de cada produto ou tire-o da campanha. O ajuste automático leva o preço para o mais próximo que as regras da loja aceitam
+              (acima do atual, até {pct(config.limite_reajuste_pct)} de reajuste e dentro da margem configurada). Depois dele, vale aplicar o terminante de novo.
+            </DialogDescription>
+          </DialogHeader>
+          {(() => {
+            const pendentes = itensArrumar.filter((i) => comAviso(i));
+            const comConserto = pendentes.filter((i) => precoPermitido(i, config) !== null).length;
+            const faltaFamilia = pendentes.some((i) => !avisoItem(i, config, form.regra) && (avisoFamilia(i, familias) ?? "").startsWith("faltam"));
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-muted-foreground">
+                    {pendentes.length ? `${pendentes.length} produto(s) ainda com aviso` : "Nenhum produto com aviso nesta lista."}
+                    {itensArrumar.length > pendentes.length ? ` · ${itensArrumar.length - pendentes.length} arrumado(s)` : ""}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={arrumarTodos} disabled={!comConserto}>Ajustar preços automaticamente{comConserto ? ` (${comConserto})` : ""}</Button>
+                    {faltaFamilia && <Button variant="outline" size="sm" onClick={() => classificar(rascunho, storeId)} disabled={classificando}>{classificando ? "Lendo a loja…" : "Incluir os produtos que faltam das famílias"}</Button>}
+                    <Button variant="outline" size="sm" disabled={!pendentes.length} onClick={() => { const ruins = pendentes; setRascunho((atual) => atual.filter((i) => !ruins.some((r) => mesmaFamilia(r, i)))); }}>Remover os que restam</Button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground">
+                      <tr>
+                        <th className="p-2 text-left">Código</th><th className="p-2 text-left">Descrição</th><th className="p-2 text-right">Custo</th><th className="p-2 text-right">Preço atual</th>
+                        <th className="p-2 text-right">Preço programado</th>
+                        {form.regra === "definido" && <th className="p-2 text-right">Preço de retorno</th>}
+                        <th className="p-2 text-right">Aumento %</th><th className="p-2 text-left">Aviso</th><th className="p-2 text-left">Sugestão</th><th className="p-2" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itensArrumar.slice(0, 300).map((i) => {
+                        const aviso = comAviso(i);
+                        const sugerido = aviso ? precoPermitido(i, config) : null;
+                        return (
+                          <tr key={i.codigo} className="border-t border-border">
+                            <td className="p-2">{i.codigo}</td>
+                            <td className="max-w-[240px] truncate p-2" title={i.descricao}>{i.descricao}</td>
+                            <td className="p-2 text-right">{brl(i.custo)}</td>
+                            <td className="p-2 text-right">{brl(i.precoAtual)}</td>
+                            <td className="p-2 text-right">
+                              <Input key={`a-${i.codigo}-${i.precoProgramado}`} defaultValue={i.precoProgramado.toFixed(2).replace(".", ",")} onBlur={(e) => editarItem(i.codigo, "precoProgramado", e.target.value)}
+                                className="ml-auto h-7 w-24 text-right text-xs" inputMode="decimal" aria-label={`Corrigir preço programado de ${i.descricao}`} />
+                            </td>
+                            {form.regra === "definido" && (
+                              <td className="p-2 text-right">
+                                <Input key={`a-${i.codigo}-r-${i.precoRetorno}`} defaultValue={i.precoRetorno === null ? "" : i.precoRetorno.toFixed(2).replace(".", ",")} onBlur={(e) => editarItem(i.codigo, "precoRetorno", e.target.value)}
+                                  className="ml-auto h-7 w-24 text-right text-xs" inputMode="decimal" aria-label={`Corrigir preço de retorno de ${i.descricao}`} />
+                              </td>
+                            )}
+                            <td className="p-2 text-right">{pct(simular(i).aumentoPct)}</td>
+                            <td className="p-2">{aviso ? <span className="text-destructive">{aviso}</span> : <span className="inline-flex items-center gap-1 text-emerald-600"><CheckCircle2 className="h-4 w-4" /> arrumado</span>}</td>
+                            <td className="p-2">
+                              {sugerido !== null
+                                ? <Button variant="outline" size="sm" className="h-7 whitespace-nowrap text-xs" onClick={() => usarPrecoPermitido(i)}>Usar {brl(sugerido)}</Button>
+                                : aviso ? <span className="text-muted-foreground">{avisoItem(i, config, form.regra) ? (avisoItem(i, config, "original") ? "sem preço possível: remover" : "informar o retorno") : "ver família"}</span> : null}
+                            </td>
+                            <td className="p-2"><Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Tirar ${i.descricao} da campanha`} title="Tirar da campanha (a família sai junto)" onClick={() => removerItem(i)}><Trash2 className="h-4 w-4" /></Button></td>
+                          </tr>
+                        );
+                      })}
+                      {!itensArrumar.length && <tr><td colSpan={form.regra === "definido" ? 10 : 9} className="p-6 text-center text-muted-foreground">Os produtos com aviso foram retirados da campanha.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                {itensArrumar.length > 300 && <p className="text-xs text-muted-foreground">Mostrando os 300 primeiros de {itensArrumar.length}. O ajuste automático vale para todos.</p>}
+                <div className="flex justify-end"><Button variant="outline" onClick={() => setArrumar(null)}>Fechar</Button></div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={manutencaoAberta} onOpenChange={setManutencaoAberta}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
