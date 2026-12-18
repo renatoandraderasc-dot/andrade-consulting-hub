@@ -4248,6 +4248,7 @@ export type Database = {
           margem_maxima_pct: number | null
           margem_minima_pct: number | null
           produtos_protegidos: string[]
+          reajuste_curva: NonNullable<Json>
           store_id: string
           updated_at: string
           updated_by: string | null
@@ -4263,6 +4264,7 @@ export type Database = {
           margem_maxima_pct?: number | null
           margem_minima_pct?: number | null
           produtos_protegidos?: string[]
+          reajuste_curva?: NonNullable<Json>
           store_id: string
           updated_at?: string
           updated_by?: string | null
@@ -4277,6 +4279,7 @@ export type Database = {
           margem_maxima_pct?: number | null
           margem_minima_pct?: number | null
           produtos_protegidos?: string[]
+          reajuste_curva?: NonNullable<Json>
           store_id?: string
           updated_at?: string
           updated_by?: string | null
@@ -4357,11 +4360,14 @@ export type Database = {
           codigo: string
           conferido_em: string | null
           confirmado_em: string | null
+          curva: string | null
           custo: number | null
           descricao: string | null
           ean: string | null
           encerrado_em: string | null
+          familia: string | null
           id: string
+          id_familia: string | null
           m1: string | null
           m2: string | null
           m3: string | null
@@ -4384,11 +4390,14 @@ export type Database = {
           codigo: string
           conferido_em?: string | null
           confirmado_em?: string | null
+          curva?: string | null
           custo?: number | null
           descricao?: string | null
           ean?: string | null
           encerrado_em?: string | null
+          familia?: string | null
           id?: string
+          id_familia?: string | null
           m1?: string | null
           m2?: string | null
           m3?: string | null
@@ -4410,11 +4419,14 @@ export type Database = {
           codigo?: string
           conferido_em?: string | null
           confirmado_em?: string | null
+          curva?: string | null
           custo?: number | null
           descricao?: string | null
           ean?: string | null
           encerrado_em?: string | null
+          familia?: string | null
           id?: string
+          id_familia?: string | null
           m1?: string | null
           m2?: string | null
           m3?: string | null

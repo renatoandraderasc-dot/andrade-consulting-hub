@@ -736,6 +736,13 @@
       "when": 1797528452328,
       "tag": "0104_overpricing_etiqueta_eletronica",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1797588628540,
+      "tag": "0105_overpricing_familia_curva",
+      "breakpoints": true
     }
   ]
 }
