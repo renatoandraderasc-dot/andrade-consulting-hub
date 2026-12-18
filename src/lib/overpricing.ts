@@ -53,7 +53,7 @@ export interface ItemRascunho {
   idFamilia?: string; familia?: string; curva?: string;
   /** entrou sozinho por ser da mesma familia de um produto escolhido */
   pelaFamilia?: boolean;
-  /** no cadastro do VR a familia tem produtos com preco ou custo diferente (erro de cadastro): cada produto segue sozinho */
+  /** no cadastro do VR a familia tem produtos com preco de venda diferente: cada produto segue sozinho */
   familiaInconsistente?: boolean;
 }
 
@@ -163,7 +163,7 @@ export interface Classificacao { codigo: string; pedido: boolean; idFamilia: str
 
 export interface Familia {
   id: string; nome: string; itens: ItemRascunho[];
-  /** todos os produtos com o mesmo preco de venda e o mesmo custo no cadastro */
+  /** todos os produtos com o mesmo preco de venda no cadastro (o custo varia a cada compra e nao desfaz a familia) */
   consistente: boolean;
   /** curva da familia = a do produto que mais vende; e ela que define o percentual de todos */
   curva: string;
@@ -184,7 +184,7 @@ export function familiasDoRascunho(itens: ItemRascunho[], membros: Record<string
   }
   for (const f of mapa.values()) {
     const p = f.itens[0];
-    f.consistente = !f.itens.some((i) => i.familiaInconsistente) && f.itens.every((i) => mesmoValor(i.precoAtual, p.precoAtual) && mesmoValor(i.custo === null ? null : r2(i.custo), p.custo === null ? null : r2(p.custo)));
+    f.consistente = !f.itens.some((i) => i.familiaInconsistente) && f.itens.every((i) => mesmoValor(i.precoAtual, p.precoAtual));
     f.curva = [...f.itens].sort((a, b) => ordemCurva(a.curva) - ordemCurva(b.curva))[0]?.curva || SEM_VENDA;
     const naCampanha = new Set(f.itens.map((i) => i.codigo));
     f.faltando = f.consistente ? (membros[f.id] ?? []).filter((c) => !naCampanha.has(c)) : [];
@@ -200,7 +200,7 @@ export function curvaEfetiva(item: ItemRascunho, familias: Map<string, Familia>)
 
 /**
  * Deixa todos os produtos de cada familia consistente com o mesmo preco programado (o maior entre eles)
- * e o mesmo preco de retorno. Familia inconsistente (cadastro com preco ou custo diferente) nao e tocada.
+ * e o mesmo preco de retorno. Familia inconsistente (cadastro com preco de venda diferente) nao e tocada.
  */
 export function igualarFamilias(itens: ItemRascunho[]): ItemRascunho[] {
   const alvo = new Map<string, { preco: number; retorno: number | null }>();
@@ -223,7 +223,7 @@ export function aplicarPorCurva(itens: ItemRascunho[], pct: Record<string, numbe
   }));
 }
 
-/** Familias em que os produtos ativos do VR nao tem todos o mesmo preco de venda e o mesmo custo. */
+/** Familias em que os produtos ativos do VR nao tem todos o mesmo preco de venda. */
 export function familiasInconsistentes(linhas: Classificacao[]): Set<string> {
   const primeiro = new Map<string, Classificacao>();
   const ruins = new Set<string>();
@@ -231,9 +231,31 @@ export function familiasInconsistentes(linhas: Classificacao[]): Set<string> {
     if (!l.idFamilia) continue;
     const p = primeiro.get(l.idFamilia);
     if (!p) { primeiro.set(l.idFamilia, l); continue; }
-    if (!mesmoValor(l.precovenda, p.precovenda) || !mesmoValor(l.custo === null ? null : r2(l.custo), p.custo === null ? null : r2(p.custo))) ruins.add(l.idFamilia);
+    if (!mesmoValor(l.precovenda, p.precovenda)) ruins.add(l.idFamilia);
   }
   return ruins;
+}
+
+/** Distancia do custo para a mediana da familia a partir da qual o produto e apontado (so aviso). */
+export const CUSTO_DISTANTE_PCT = 30;
+
+/**
+ * Familias de preco igual em que algum produto tem o custo muito longe da mediana da familia.
+ * Nao muda nada na campanha: serve para apontar produto na familia errada ou custo errado no cadastro.
+ */
+export function familiasCustoDistante(itens: ItemRascunho[]): { id: string; nome: string; mediana: number; fora: ItemRascunho[] }[] {
+  const saida: { id: string; nome: string; mediana: number; fora: ItemRascunho[] }[] = [];
+  for (const f of familiasDoRascunho(itens)) {
+    if (!f.consistente) continue;
+    const comCusto = f.itens.filter((i) => i.custo !== null && i.custo > 0);
+    if (comCusto.length < 2) continue;
+    const ord = comCusto.map((i) => i.custo as number).sort((a, b) => a - b);
+    const meio = Math.floor(ord.length / 2);
+    const mediana = ord.length % 2 ? ord[meio] : (ord[meio - 1] + ord[meio]) / 2;
+    const fora = comCusto.filter((i) => (Math.abs((i.custo as number) - mediana) / mediana) * 100 > CUSTO_DISTANTE_PCT);
+    if (fora.length) saida.push({ id: f.id, nome: f.nome, mediana, fora });
+  }
+  return saida;
 }
 
 /** Coloca familia e curva nos produtos a partir da classificacao da loja. */

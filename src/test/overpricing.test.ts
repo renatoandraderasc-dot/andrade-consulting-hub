@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { familiasCustoDistante, familiasInconsistentes,
   aplicarClassificacao, aplicarPorCurva, aplicarTerminante, avisoFamilia, avisoItem, calcularPreco, CONFIG_PADRAO, curvaEfetiva, faltandoDasFamilias,
   familiasDoRascunho, igualarFamilias, lerCodigos, lerPlanilha, membrosPorFamilia, numeroBr, ordemCurva, percentuaisDaLoja, proximoFimDeSemana, simular,
   type Classificacao, type ItemRascunho,
@@ -109,6 +109,22 @@ describe("familia e subcurva", () => {
     expect(r.filter((i) => i.idFamilia === "7").map((i) => i.precoProgramado)).toEqual([1.69, 1.69, 1.69]); // 1,49 + 10% = 1,639 -> 1,69
     expect(r.find((i) => i.codigo === "10")!.precoProgramado).toBe(8.39);  // 6,99 + 20% = 8,388 -> 8,39
     expect(r.find((i) => i.codigo === "20")!.precoProgramado).toBe(39.9);  // curva A com 0%: preco mantido, mesmo com terminante
+  });
+  it("custo diferente nao desfaz a familia; custo muito distante so e apontado", () => {
+    // Familia 9: mesmo preco, custos de compra diferentes (2,00 / 2,11) e um produto que nao e dela (custo 8,21)
+    const l9 = [cl("50", "9", "B1", 2.69, 2.0), cl("51", "9", "C1", 2.69, 2.11), cl("52", "9", "D2", 2.69, 8.21, false)];
+    expect(familiasInconsistentes(l9).size).toBe(0);
+    const itens = aplicarClassificacao([it0("50", 2.69, { custo: 2.0 }), it0("51", 2.69, { custo: 2.11 })], l9);
+    expect(itens.every((i) => !i.familiaInconsistente)).toBe(true);
+    expect(faltandoDasFamilias(itens, l9)).toEqual(["52"]);
+    const todos = [...itens, { ...it0("52", 2.69, { custo: 8.21 }), idFamilia: "9", familia: "FAM 9", curva: "D2" }];
+    const [f] = familiasDoRascunho(todos, membrosPorFamilia(l9));
+    expect(f.consistente).toBe(true); expect(f.curva).toBe("B1"); expect(f.faltando).toEqual([]);
+    const r = aplicarPorCurva(todos, { ...percentuaisDaLoja({}), B1: 10 }, []);
+    expect(r.map((i) => i.precoProgramado)).toEqual([2.96, 2.96, 2.96]);
+    const longe = familiasCustoDistante(todos);
+    expect(longe.map((x) => [x.id, x.mediana, x.fora.map((i) => i.codigo)])).toEqual([["9", 2.11, ["52"]]]);
+    expect(familiasCustoDistante(todos.slice(0, 2))).toEqual([]);
   });
   it("percentuais da loja completam o que falta com o padrao", () => {
     const p = percentuaisDaLoja({ D4: 12.5, B1: -3, X9: 99 } as Record<string, number>);

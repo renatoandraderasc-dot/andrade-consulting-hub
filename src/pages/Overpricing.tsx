@@ -12,7 +12,7 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { chamarRelatorio, pick } from "@/lib/vrReport";
 import {
   CHAVE_IMPORTACAO, COM_PRECO_ALTERADO, CONFIG_PADRAO, EM_ANDAMENTO, REGRAS_RETORNO, STATUS_CAMPANHA, STATUS_ITEM, TERMINANTES, TIPOS_REAJUSTE,
-  CURVAS_COM_SV, SEM_VENDA, aplicarClassificacao, aplicarPorCurva, avisoFamilia, curvaEfetiva, faltandoDasFamilias, familiasDoRascunho, igualarFamilias, membrosPorFamilia, percentuaisDaLoja,
+  CURVAS_COM_SV, SEM_VENDA, aplicarClassificacao, aplicarPorCurva, avisoFamilia, curvaEfetiva, faltandoDasFamilias, familiasDoRascunho, familiasCustoDistante, CUSTO_DISTANTE_PCT, igualarFamilias, membrosPorFamilia, percentuaisDaLoja,
   avisoItem, calcularPreco, diasDoMes, lerCodigos, lerPlanilha, numeroBr, r2, resumirSimulacao, simular, valeNoDia, type Classificacao,
   type Campanha, type ConfigOverpricing, type ItemCampanha, type ItemRascunho, type PacoteImportacao, type RegraRetorno, type TipoReajuste, type UsuarioVr,
 } from "@/lib/overpricing";
@@ -351,6 +351,7 @@ export default function Overpricing() {
 
   const resumo = useMemo(() => resumirSimulacao(rascunho, config, form.regra, familias), [rascunho, config, form.regra, familias]);
   const famRuins = useMemo(() => [...familias.values()].filter((f) => f.itens.some((i) => i.familiaInconsistente) || (!f.consistente && f.itens.length > 1)), [familias]);
+  const famCusto = useMemo(() => familiasCustoDistante(rascunho), [rascunho]);
   const filtrados = useMemo(() => (filtroCurva === "todas" ? rascunho : rascunho.filter((i) => {
     const c = curvaEfetiva(i, familias);
     return filtroCurva.length === 1 ? c.startsWith(filtroCurva) : c === filtroCurva;
@@ -769,14 +770,26 @@ export default function Overpricing() {
                 </div>
                 {famRuins.length > 0 && (
                   <Card className="border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                    <p className="mb-1 font-medium">{famRuins.length} família(s) com preço ou custo diferente no cadastro do VR</p>
-                    <p className="mb-2 text-muted-foreground">Produtos da mesma família deveriam ter o mesmo custo e o mesmo preço. Nestas, cada produto segue sozinho na campanha, e os outros produtos da família não foram incluídos. Vale corrigir o cadastro no VR (ou separar a família, se forem pesos ou volumes diferentes).</p>
+                    <p className="mb-1 font-medium">{famRuins.length} família(s) com preço de venda diferente no cadastro do VR</p>
+                    <p className="mb-2 text-muted-foreground">Produtos da mesma família deveriam ter o mesmo preço de venda. Nestas, cada produto segue sozinho na campanha, e os outros produtos da família não foram incluídos. Vale corrigir o cadastro no VR (ou separar a família, se forem pesos ou volumes diferentes).</p>
                     <ul className="list-disc pl-5">
                       {famRuins.slice(0, 12).map((f) => (
                         <li key={f.id}>{f.nome}: {f.itens.map((i) => `${i.codigo} ${brl(i.precoAtual)}`).join(" · ")}</li>
                       ))}
                     </ul>
                     {famRuins.length > 12 && <p className="mt-1 text-muted-foreground">e mais {famRuins.length - 12}.</p>}
+                  </Card>
+                )}
+                {famCusto.length > 0 && (
+                  <Card className="border-border bg-muted/40 p-3 text-sm">
+                    <p className="mb-1 font-medium">{famCusto.length} família(s) com custo muito distante entre os produtos</p>
+                    <p className="mb-2 text-muted-foreground">O preço é igual e a família segue junta na campanha. O custo destes produtos está mais de {CUSTO_DISTANTE_PCT}% longe da mediana da família, o que costuma indicar produto na família errada ou custo errado no cadastro do VR.</p>
+                    <ul className="list-disc pl-5">
+                      {famCusto.slice(0, 12).map((f) => (
+                        <li key={f.id}>{f.nome} (custo mediano {brl(f.mediana)}): {f.fora.map((i) => `${i.codigo} ${i.custo === null ? "" : brl(i.custo)}`).join(" · ")}</li>
+                      ))}
+                    </ul>
+                    {famCusto.length > 12 && <p className="mt-1 text-muted-foreground">e mais {famCusto.length - 12}.</p>}
                   </Card>
                 )}
                 <Card className="p-0">
