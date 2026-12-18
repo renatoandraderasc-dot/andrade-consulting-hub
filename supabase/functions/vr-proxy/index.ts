@@ -101,7 +101,9 @@ Deno.serve(async (req) => {
       };
       const vendasDe = async (inicio: string, fim: string) => {
         const linhas: Record<string, unknown>[] = [];
-        for (const f of fatiasDoPeriodo(inicio, fim)) {
+        // Lojas com limite de dias por consulta recebem fatias desse tamanho.
+        const limiteLoja = Number((cfgRow as { max_dias_consulta?: number | null } | null)?.max_dias_consulta ?? 0);
+        for (const f of fatiasDoPeriodo(inicio, fim, limiteLoja > 0 ? Math.min(31, limiteLoja) : 31)) {
           const r = await ler("ranking_produtos", { inicio: f.inicio, fim: f.fim, limite: 100000 });
           if (!r.ok) return { erro: r.erro ?? "consulta nao concluida", linhas };
           for (const l of r.dados) linhas.push({ id_produto: l.id_produto ?? l.codigo, volume: l.volume, vendas: l.vendas, cmv: l.cmv });
