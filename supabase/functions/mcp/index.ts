@@ -261,7 +261,7 @@ var overpricing_eventos_default = defineTool7({
 });
 
 // src/lib/mcp/tools/hub-tabelas.ts
-import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@3.0.2";
 import { z as z7 } from "npm:zod@^4.6.5";
 
 // src/lib/mcp/hub-tabelas.ts
@@ -423,8 +423,8 @@ var hub_tabelas_default = defineTool8({
 });
 
 // src/lib/mcp/tools/hub-consultar.ts
-import { createClient as createClient7 } from "npm:@supabase/supabase-js@2.120.1";
-import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { createClient as createClient7 } from "npm:@supabase/supabase-js@^2.117.1";
+import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@3.0.2";
 import { z as z8 } from "npm:zod@^4.6.5";
 function supabaseForUser7(ctx) {
   return createClient7(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
