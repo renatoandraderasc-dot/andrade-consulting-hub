@@ -1,14 +1,8 @@
-import { createClient } from "@supabase/supabase-js";
-import { defineTool, type ToolContext } from "@lovable.dev/mcp-js";
+import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
+import { supabaseForUser, comErroVisivel } from "../supabase";
 import { HUB_TABELAS } from "../hub-tabelas";
 
-function supabaseForUser(ctx: ToolContext) {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
-    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
 
 const OPERADORES = ["eq", "neq", "gt", "gte", "lt", "lte", "ilike", "in", "is_null", "not_null"] as const;
 type Celula = string | number | boolean | null;
@@ -36,7 +30,7 @@ export default defineTool({
     offset: z.number().int().min(0).optional().describe("Quantas linhas pular (default 0)."),
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-  handler: async ({ tabela, colunas, filtros, ordenar_por, decrescente, limit, offset }, ctx) => {
+  handler: comErroVisivel(async ({ tabela, colunas, filtros, ordenar_por, decrescente, limit, offset }, ctx) => {
     if (!ctx.isAuthenticated()) return erro("Não autenticado");
     const liberadas = Object.prototype.hasOwnProperty.call(HUB_TABELAS, tabela) ? HUB_TABELAS[tabela] : null;
     if (!liberadas) return erro(`Tabela "${tabela}" não está liberada para consulta. Use hub_tabelas para ver as disponíveis.`);
@@ -68,5 +62,5 @@ export default defineTool({
     const linhas = ((data ?? []) as Record<string, Json | undefined>[]).map((l) => cols.map((c) => l[c] ?? null));
     const saida = { tabela, total_no_filtro: count ?? null, offset: inicio, devolvidas: linhas.length, colunas: cols, linhas };
     return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida as { [k: string]: Json } };
-  },
+  }),
 });
