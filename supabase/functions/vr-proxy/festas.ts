@@ -58,6 +58,13 @@ const COMMODITY = /^(ARROZ|FEIJAO|LEITE|ACUCAR|OLEO|CAFE|CERV|REFRIG|PANET|CHOCO
 export const CRESCIMENTO_MINIMO = 30;
 export const VOLUME_MINIMO = 10;
 export const BASE_MINIMA = 5;
+/** Produto sem venda nesta janela (ate ontem) nao entra na lista por conta propria. */
+export const DIAS_VENDA_RECENTE = 183;
+
+/** Primeiro dia da janela de venda recente que termina em `fim`. */
+export function inicioVendaRecente(fim: string, dias = DIAS_VENDA_RECENTE): string {
+  return new Date(Date.parse(`${fim}T00:00:00Z`) - (dias - 1) * 86400000).toISOString().slice(0, 10);
+}
 
 type Linha = Record<string, unknown>;
 
@@ -168,6 +175,11 @@ export interface EntradaFestas {
   vendasFestas: Linha[];
   /** Linhas de oportunidade_festas_apoio; null quando a ponte ainda nao tem o relatorio. */
   apoio: Linha[] | null;
+  /**
+   * Vendas dos ultimos DIAS_VENDA_RECENTE dias (ranking_produtos). Quando informado, produto parado
+   * nesse periodo so entra como familia de um item selecionado; sem ele, nada e filtrado.
+   */
+  vendasRecentes?: Linha[] | null;
 }
 
 export function montarOportunidadeFestas(e: EntradaFestas): Linha[] {
@@ -175,6 +187,7 @@ export function montarOportunidadeFestas(e: EntradaFestas): Linha[] {
   const diasFestivo = diasDoPeriodo(e.inicioFestivo, e.fimFestivo);
   const base = somarVendas(e.vendasBase);
   const festas = somarVendas(e.vendasFestas);
+  const recentes = e.vendasRecentes ? somarVendas(e.vendasRecentes) : null;
 
   const estoque = new Map<string, number>();
   for (const l of e.estoque) {
@@ -190,6 +203,7 @@ export function montarOportunidadeFestas(e: EntradaFestas): Linha[] {
   interface Item {
     id: string; idNum: number; ean: string; descricao: string; m1: string; m2: string; m3: string;
     idFamilia: string; familia: string; estoque: number; preco: number; custo: number;
+    qr: number | null;
     precoOferta: number | null; ofertaAte: string | null;
     qb: number; qbOferta: number; qf: number; fb: number; ff: number; cb: number; cf: number;
     termo: string | null; statusHistorico: string; crescVolume: number | null;
@@ -228,7 +242,10 @@ export function montarOportunidadeFestas(e: EntradaFestas): Linha[] {
       : qbOferta > qb * 0.5 ? "BASE EM OFERTA"
       : "COMPARAVEL";
     const estrategico = termo !== null;
-    const ordemDireta = estrategico && oportunidade ? 1
+    const qr = recentes ? recentes.get(id)?.quantidade ?? 0 : null;
+    const parado = qr !== null && !(qr > 0);
+    const ordemDireta = parado ? null
+      : estrategico && oportunidade ? 1
       : estrategico && (qb > 0 || qf > 0 || est > 0) ? 2
       : !estrategico && oportunidade && !commodity && !deptoExcluido ? 3
       : null;
@@ -243,7 +260,7 @@ export function montarOportunidadeFestas(e: EntradaFestas): Linha[] {
       idFamilia, familia: idFamilia ? txt(ap?.familia) : "", estoque: est, preco, custo: num(campo(p, "custo", "custocomimposto")),
       precoOferta, ofertaAte: ap && ap.oferta_ate ? String(ap.oferta_ate).slice(0, 10) : null,
       qb, qbOferta, qf, fb: vb?.faturamento ?? 0, ff: vf?.faturamento ?? 0, cb: vb?.custo ?? 0, cf: vf?.custo ?? 0,
-      termo, statusHistorico, crescVolume, mediaBase, mediaFestiva, ordemDireta,
+      termo, statusHistorico, crescVolume, mediaBase, mediaFestiva, ordemDireta, qr,
     });
   }
 
@@ -284,6 +301,7 @@ export function montarOportunidadeFestas(e: EntradaFestas): Linha[] {
       status_historico: i.statusHistorico,
       quantidade_base: arredondar(i.qb, 3),
       quantidade_festiva: arredondar(i.qf, 3),
+      quantidade_6m: i.qr === null ? null : arredondar(i.qr, 3),
       media_diaria_base: i.mediaBase,
       media_diaria_festiva: i.mediaFestiva,
       crescimento_volume: i.crescVolume,
