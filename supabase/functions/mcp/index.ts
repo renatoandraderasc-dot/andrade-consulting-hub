@@ -260,18 +260,243 @@ var overpricing_eventos_default = defineTool7({
   }
 });
 
+// src/lib/mcp/tools/hub-tabelas.ts
+import { defineTool as defineTool8 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { z as z7 } from "npm:zod@^4.6.5";
+
+// src/lib/mcp/hub-tabelas.ts
+var HUB_TABELAS = {
+  analise_anual: ["ano", "created_at", "faturamento", "id", "lucro", "mes", "store_id", "volume"],
+  backup_embu_20260731: ["created_at", "date", "department", "id", "meta_lucro", "meta_margem_pct", "meta_vendas", "meta_volume", "projecao_lucro", "projecao_margem_pct", "projecao_vendas", "projecao_volume", "realizado_lucro", "realizado_margem_pct", "realizado_vendas", "realizado_volume", "store_id", "tipo_dia"],
+  book_carga_historica: ["atualizado_em", "id", "mensagem", "mes", "status", "store_id"],
+  book_fechamentos: ["aprovado_em", "aprovado_por", "atualizado_em", "enviado_em", "gerado_em", "id", "insights", "mes", "plano_de_acao", "status", "store_id"],
+  book_insights: ["atualizado_em", "atualizado_por", "id", "mes", "pagina", "store_id", "texto"],
+  book_kpis_mensais: ["atualizado_em", "compras", "cupons", "departamento", "id", "itens_ativos", "itens_sem_estoque", "mes", "mix_itens", "ruptura_pct", "store_id", "volume"],
+  book_produtos_mensais: ["atualizado_em", "codigo", "departamento", "descricao", "ean", "estoque_fim_mes", "id", "mes", "quantidade", "store_id", "valor"],
+  book_sync_status: ["atualizado_em", "erro", "id", "linhas", "mes", "relatorio", "status", "store_id"],
+  calendario_promocional: ["agv_pct", "created_at", "data_fim", "data_inicio", "destaque", "id", "nome", "store_id", "updated_at"],
+  checklist_answers: ["checked", "created_at", "id", "photo_url", "question_id", "score", "submission_id"],
+  checklist_questions: ["created_at", "department_id", "id", "points", "requires_photo", "sort_order", "text"],
+  checklist_submissions: ["completed_at", "department_id", "id", "store_id", "user_id"],
+  cliente_concorrentes: ["apelido", "ativo", "created_at", "id", "prioridade", "site_concorrente_id", "store_id", "updated_at"],
+  compras_alcada_config: ["departamento", "id", "limite_dentro_dias", "limite_fora_dias", "limite_variacao_pct", "store_id", "updated_at", "updated_by"],
+  compras_config: ["ano", "hist_fim", "hist_inicio", "id", "mes", "meta_venda_mes", "parcelas_excesso", "store_id"],
+  compras_departamento: ["ativo", "departamento", "id", "store_id", "tx_perdas", "tx_recuperacao"],
+  compras_historico: ["ano", "atualizado_em", "cmv", "compra", "departamento", "id", "mes", "store_id", "venda"],
+  compras_meta: ["ano", "cmv_hist", "cmv_pct", "compra_hist", "compra_sobre_venda", "departamento", "excesso_hist", "gerado_em", "id", "mes", "meta_compra", "meta_lucro", "meta_pagamentos", "meta_venda", "parcela_excesso", "participacao", "store_id", "venda_hist"],
+  concorrentes: ["ativo", "cep_referencia", "created_at", "host", "id", "nome", "plataforma", "praca_esperada", "region_id", "sales_channel", "seller_id", "seller_nome", "updated_at"],
+  controladoria_conta: ["created_at", "id", "nome", "store_id", "tipo", "updated_at"],
+  cotacao_convites: ["bloqueado_ate", "cotacao_id", "created_at", "fornecedor_id", "id", "primeiro_acesso_em", "respondido_em", "tentativas"],
+  cotacao_fornecedores: ["ativo", "codigo_erp", "contato", "created_at", "created_by", "email", "id", "nome", "store_id", "telefone"],
+  cotacao_itens: ["categoria", "codigo", "cotacao_id", "descricao", "ean", "id", "ordem", "quantidade", "unidade"],
+  cotacao_loja_itens: ["categoria", "codigo", "created_at", "created_by", "created_nome", "descricao", "ean", "id", "quantidade", "store_id", "sugestao"],
+  cotacao_loja_parametros: ["cobertura_dias", "lead_time_dias", "seguranca_dias", "store_id", "updated_at", "updated_by"],
+  cotacao_pedido_itens: ["cotacao_id", "id", "item_id", "parametros", "pedido_id", "preco", "quantidade", "sugestao"],
+  cotacao_pedidos: ["aprovado_em", "aprovado_nome", "aprovado_por", "convite_id", "cotacao_id", "dias_cobertura", "erp_enviado_em", "erp_erro", "erp_pedido", "id", "total"],
+  cotacao_precos: ["convite_id", "id", "item_id", "observacao", "preco", "updated_at"],
+  cotacoes: ["created_at", "created_by", "created_nome", "encerrada_em", "id", "observacao", "prazo", "status", "store_id", "titulo"],
+  demo_workspaces: ["data", "enabled", "store_name", "updated_at", "user_id"],
+  departments: ["created_at", "id", "name", "sort_order"],
+  encarte_agenda_loja: ["ativo", "calendario_id", "created_at", "dia_semana_fim", "dia_semana_inicio", "id", "modelo_id", "nome", "store_id", "ultima_geracao", "ultimo_erro", "updated_at"],
+  encarte_calendario: ["agressivo", "agv_pct", "created_at", "dia_fim", "dia_inicio", "id", "modelo_id", "nome", "ordem", "tipo_faixa", "updated_at"],
+  encarte_categoria: ["amarelo", "created_at", "departamento", "id", "neutro", "nome", "ordem", "termos", "updated_at", "vermelho"],
+  encarte_categoria_map: ["categoria_id", "created_at", "grupo", "id", "secao", "store_id", "subgrupo"],
+  encarte_categoria_obrigatoria: ["ativo", "created_at", "departamento", "exceto", "id", "nome", "quantidade", "store_id", "termos", "updated_at"],
+  encarte_config_loja: ["capa_giro_top_pct", "carga_tributaria_pct", "created_at", "estoque_dinamico_alto_dias", "estoque_dinamico_janela_dias", "estoque_dinamico_modo", "familia_criterio", "familia_escopo", "familia_sem_opcao", "fecha_domingo", "gerar_automatico", "gerar_dias_antes", "id", "janela_nao_repetir_semanas", "margem_minima_pct", "nao_repetir_criterio", "nao_repetir_futuros", "nao_repetir_rigido", "preco_modo", "prioridade_promocao_dias", "promo_janela_dias", "split_capa", "split_verso", "store_id", "total_itens", "updated_at", "usa_preco_clube", "variacao_max_pct", "venda_minima_periodo"],
+  encarte_gerado: ["agenda_id", "agv_pct", "calendario_id", "criado_em", "criado_por", "data_fim", "data_inicio", "diagnostico", "gerado_automatico", "id", "lista_manual_id", "modelo_id", "nome", "promocao_itens", "promocao_programada_em", "promocao_programada_por", "status", "store_id", "tipo_faixa", "updated_at"],
+  encarte_item: ["alerta", "aprovado", "categoria", "ciente", "codigo", "created_at", "custo", "departamento", "descricao", "ean", "encarte_id", "estoque", "face", "giro_90d", "id", "indice_elast", "margem_atual", "margem_clube", "margem_oferta", "motivo", "motivo_escolha", "nivel_relaxamento", "observacao", "ordem", "origem", "pmz", "posicao", "preco_clube", "preco_oferta", "regra_posicao_id", "score", "tipo_faixa", "travado", "venda_atual", "volume_30d"],
+  encarte_itens: ["created_at", "destaque", "encarte_id", "id", "observacao", "ordem", "preco_de", "preco_oferta", "produto_id"],
+  encarte_manual_item: ["codigo", "codigo_digitado", "created_at", "custo", "descricao", "descricao_encarte", "ean", "encontrado", "estoque", "grupo", "id", "lista_id", "margem_clube_pct", "margem_encarte_pct", "margem_pct", "observacao", "ordem", "posicao", "preco_clube", "preco_encarte", "preco_venda", "secao", "snapshot"],
+  encarte_manual_lista: ["created_at", "criado_por", "data_referencia", "id", "nome", "store_id", "updated_at"],
+  encarte_modelo: ["created_at", "id", "nome", "padrao", "store_id", "updated_at"],
+  encarte_modelo_slot: ["categoria", "created_at", "departamento", "face", "id", "modelo_id", "posicao", "tipo_faixa"],
+  encarte_posicao_regra: ["ativo", "categoria_id", "codigo", "created_at", "departamento", "descricao", "ean", "fixo", "id", "observacao", "posicao", "prioridade", "slot_preferido", "store_id", "tipo_alvo", "tipo_faixa", "updated_at", "vigencia_fim", "vigencia_inicio"],
+  encarte_promo_evento: ["codigo", "created_at", "data_fim", "data_inicio", "descricao", "id", "nome_encarte", "observacao", "origem", "preco_clube", "preco_oferta", "store_id"],
+  encarte_regra_faixa: ["desconto_max_pct", "id", "janela_giro_dias", "margem_minima_pct", "peso_concorrente", "peso_estoque", "peso_giro", "peso_margem", "peso_promo", "tipo_faixa", "updated_at"],
+  encarte_regra_produto: ["acao", "ativo", "created_at", "departamento", "exceto", "face", "id", "nome", "observacao", "store_id", "termos", "updated_at"],
+  encartes: ["colunas", "created_at", "formato", "id", "loja_endereco", "loja_logo_url", "loja_nome", "loja_telefone", "nome", "tema", "titulo", "updated_at", "validade_ate", "validade_de"],
+  escala2_ausencias: ["created_at", "fim", "id", "inicio", "observacao", "pessoa_id", "store_id", "tipo"],
+  escala2_dias: ["data", "fim", "id", "inicio", "intervalo_min", "manual", "mes_id", "pessoa_id", "store_id", "tipo", "travado", "updated_at", "updated_by"],
+  escala2_feriados: ["created_at", "data", "id", "loja_abre", "nome", "store_id"],
+  escala2_meses: ["alertas", "ano", "created_at", "erros", "gerada_em", "gerada_por", "id", "justificativa", "mes", "parecer_ia", "publicada_em", "publicada_por", "status", "store_id", "updated_at"],
+  escala2_pessoas: ["admissao", "aprendiz", "ativo", "carga_semanal", "cargo", "created_at", "desligamento", "domingo_quinzenal", "folga_fixa", "id", "nascimento", "nome", "setor", "store_id", "turno", "updated_at"],
+  escala2_regras: ["instrucoes_ia", "regras", "store_id", "updated_at", "updated_by"],
+  escala_alocacoes: ["data", "fim", "funcionario_id", "id", "inicio", "intervalo_inicio", "intervalo_min", "observacao", "origem", "periodo_id", "status", "store_id", "travado", "turno_id", "updated_at", "updated_by"],
+  escala_ausencias: ["created_at", "fim", "funcionario_id", "id", "inicio", "observacao", "store_id", "tipo"],
+  escala_cobertura: ["departamento", "dia_semana", "id", "minimo", "store_id", "turno_id"],
+  escala_config_loja: ["acordo_compensacao", "cct_referencia", "cct_vigencia_fim", "domingo_folga_cada_semanas", "feriado_autorizado_cct", "horario_funcionamento", "intervalo_min_minutos", "max_dias_consecutivos", "preferir_folgas_seguidas", "regime", "semana_inicia", "store_id", "updated_at", "updated_by"],
+  escala_datas: ["created_at", "data", "id", "loja_abre", "nome", "store_id", "tipo"],
+  escala_funcionarios: ["admissao", "aprendiz", "ativo", "carga_semanal_contratual", "cargo", "celular", "created_at", "data_nascimento", "departamento", "desligamento", "domingo_quinzenal", "folga_preferida", "folgas_preferidas", "id", "matricula", "nome", "store_id", "turno_padrao_id", "updated_at"],
+  escala_marcos: ["base_legal", "created_at", "folgas_semanais", "horas_semanais", "id", "rotulo", "store_id", "vigencia_inicio"],
+  escala_periodos: ["alertas", "ano", "created_at", "erros", "gerado_em", "gerado_por", "id", "justificativa_publicacao", "mes", "publicado_em", "publicado_por", "status", "store_id", "updated_at", "versao"],
+  escala_turnos: ["ativo", "codigo", "cor", "created_at", "departamento", "fim", "id", "inicio", "intervalo_min", "nome", "store_id"],
+  historico_aplicacao_preco: ["applied_at", "applied_by", "custo_referencia", "descricao", "ean", "fornecedor", "id", "id_produto", "id_usuario_vr", "margem_meta", "modo", "pesquisa_origem", "preco_anterior", "preco_aplicado", "preco_pesquisa", "preco_sugerido", "propagou_familia", "qtd_produtos_afetados", "store_id", "vigencia"],
+  jornada_checklist_itens: ["created_at", "execucao_id", "feito", "feito_em", "feito_por", "id", "ordem", "texto"],
+  jornada_execucoes: ["avulsa", "concluida_em", "created_at", "id", "iniciada_em", "observacoes", "perfil_id", "periodo_ref", "responsavel", "status", "store_id", "template_id", "updated_at"],
+  jornada_perfil_usuario: ["perfil_id", "user_id"],
+  jornada_perfis: ["ativo", "chave", "cor", "created_at", "descricao", "icone", "id", "nome", "ordem", "store_id"],
+  jornada_template_loja: ["created_at", "store_id", "template_id"],
+  jornada_templates: ["ativo", "cadencia", "checklist_padrao", "created_at", "criado_por", "descricao", "id", "ordem", "perfil_id", "rota_hub", "titulo", "updated_at"],
+  lancamentos: ["classificacao_manual", "competencia_ano", "competencia_mes", "created_at", "data", "descricao", "id", "id_tipo", "observacao", "origem", "origem_ref", "status", "store_id", "subtipo", "tipo", "tipo_entrada", "updated_at", "user_id", "valor"],
+  lancamentos_bkp_sta_izabel_20261006: ["classificacao_manual", "competencia_ano", "competencia_mes", "created_at", "data", "descricao", "id", "id_tipo", "observacao", "origem", "origem_ref", "status", "store_id", "subtipo", "tipo", "tipo_entrada", "updated_at", "user_id", "valor"],
+  lista_cega_itens: ["codproduto", "contado_em", "contado_por", "descricao", "ean", "id", "qtd_contada", "recebimento_id", "rodada", "seq_vinculado", "vinculo_websac"],
+  margens_padrao: ["created_at", "created_by", "id", "margem_max", "margem_min", "margem_pct", "observacao", "referencia_id", "referencia_nome", "store_id", "tipo", "updated_at"],
+  meta_mix: ["ano", "base_trimestre", "department", "gerado_em", "id", "mes", "meta_mix", "pct_reducao", "store_id"],
+  meta_taxas: ["department", "id", "store_id", "tipo", "tx_margem", "tx_venda", "tx_volume"],
+  mix_base_12m: ["atualizado_em", "descricao", "dias", "ean", "grupo", "ini_acum", "lucro", "secao", "store_id", "venda_secao", "vendas", "volume"],
+  mix_cadastro: ["codigo", "descricao", "ean", "grupo", "secao", "store_id"],
+  overpricing_campanhas: ["aprovado_em", "aprovado_nome", "aprovado_por", "cancelado_em", "cancelado_por", "created_at", "data_fim", "data_inicio", "descricao", "executando_ate", "falhas_seguidas", "id", "nome", "regra_retorno", "responsavel", "responsavel_nome", "status", "store_id", "tipo_reajuste", "ultima_execucao", "ultimo_erro", "updated_at"],
+  overpricing_config: ["etiqueta_eletronica", "gravacao_habilitada", "hora_programacao", "limite_reajuste_pct", "margem_maxima_pct", "margem_minima_pct", "produtos_protegidos", "reajuste_curva", "store_id", "updated_at", "updated_by", "vr_usuario_lote", "vr_usuario_nome"],
+  overpricing_eventos: ["campanha_id", "campanha_nome", "codigo", "created_at", "detalhe", "id", "mensagem", "store_id", "tipo", "usuario", "usuario_nome"],
+  overpricing_itens: ["campanha_id", "codigo", "conferido_em", "confirmado_em", "curva", "custo", "descricao", "ean", "encerrado_em", "familia", "id", "id_familia", "m1", "m2", "m3", "observacao", "preco_erp_antes", "preco_erp_ultimo", "preco_original", "preco_programado", "preco_retorno_aplicado", "preco_retorno_definido", "programado_em", "retorno_programado_em", "status", "store_id", "tentativas"],
+  painel_mensal: ["ano", "atualizado_em", "dados", "id", "mes", "store_id"],
+  painel_periodo_cache: ["ate", "atualizado_em", "dados", "de", "departamento", "relatorio", "store_id"],
+  plataformas_detectadas: ["coletor_disponivel", "corrigida_manualmente", "detectada_em", "evidencia", "host", "id", "plataforma", "plataforma_corrigida", "provedor", "site_concorrente_id", "suporta_regiao"],
+  precos_concorrente: ["arvore_categoria", "categoria", "cep_referencia", "colecoes", "coletado_em", "concorrente_id", "created_at", "disponivel", "ean", "em_promocao", "id", "imagem_url", "job_id", "lojista", "marca", "nome", "preco", "preco_auditoria", "preco_de", "produto_id", "promocao_multipla", "region_id", "sales_channel", "seller_id", "seller_nome", "site_concorrente_id", "sku", "updated_at", "url"],
+  premiacao_config: ["atingimento_minimo", "comprador", "created_at", "foto_arrecadacao", "foto_cabecalho", "foto_faturamento", "foto_mix", "foto_rodape", "foto_volume", "fotos_departamentos", "id", "mostrar_valores", "peso_arrecadacao", "peso_faturamento", "peso_mix", "peso_volume", "store_id", "updated_at", "valor_premiacao", "valores_departamentos"],
+  produtos: ["categoria", "codigo_interno", "created_at", "descricao", "ean", "id", "imagem_url", "preco_regular", "secao", "subcategoria", "unidade", "updated_at"],
+  produtos_descricao_encarte: ["codigo", "descricao", "id", "store_id", "updated_at", "user_id"],
+  produtos_fora_mix: ["categoria", "codigo", "created_at", "descricao", "ean", "id", "produto_chave", "store_id", "user_id", "user_nome"],
+  produtos_gestao_cientes: ["categoria", "codigo", "created_at", "descricao", "ean", "id", "mes", "produto_chave", "store_id", "tipo", "user_id", "user_nome"],
+  produtos_gestao_cotacoes: ["categoria", "codigo", "created_at", "data_envio", "descricao", "ean", "estoque", "id", "media_vol", "mes", "produto_chave", "store_id", "tipo", "user_id", "user_nome", "vr_data", "vr_enviado_em"],
+  profiles: ["blocked", "created_at", "full_name", "id", "user_id"],
+  recebimento_config: ["atualizado_em", "dias_max_emissao", "entrada_automatica", "exigir_pedido", "recontagens", "store_id", "tolerancia_prazo", "tolerancia_preco", "tolerancia_qtd", "usa_pedido", "xml_origem"],
+  recebimento_criterios: ["avaliado_em", "ciente_em", "ciente_por", "criterio", "detalhe", "justificativa", "nome", "recebimento_id", "resultado"],
+  recebimento_eventos: ["criado_em", "detalhe", "evento", "id", "recebimento_id", "usuario_id"],
+  recebimento_itens: ["codproduto", "cprod", "descricao_produto", "descricao_xml", "ean", "eans_cadastro", "fator", "id", "preco_pedido", "preco_xml", "qtd_pedido", "qtd_unidades", "qtd_xml", "recebimento_id", "ref_cadastro", "seq_xml", "situacao_pedido", "un_xml"],
+  recebimentos: ["atualizado_em", "chave", "cnpj_emitente", "codfornec", "data_emissao", "entrada_confirmada_em", "entrada_iniciada_em", "estado", "id", "idnfeestabelec", "idnotafiscal_entrada", "iniciado_em", "iniciado_por", "justificativa", "liberado_em", "liberado_por", "nome_emitente", "numero_nf", "numpedido", "pedido_origem", "serie", "store_id", "total_nf", "xml_nfe", "xml_resumo"],
+  rede_metricas_mensais: ["arrecadacao", "atualizado_em", "cmv", "compras", "cupons", "faturamento", "margem_pct", "mes", "pct_compras_vendas", "store_id", "ticket_medio", "volume"],
+  relatorio_cache: ["atualizado_em", "dados", "fim", "id", "linhas", "origem", "params", "params_chave", "relatorio", "store_id"],
+  scrape_jobs: ["categorias_erro", "categorias_incompletas", "cep_referencia", "competitor_name", "competitor_url", "concorrente_id", "created_at", "error_message", "fila", "finished_at", "firecrawl_crawl_id", "host", "id", "log_lines", "lojista_detectado", "pages_crawled", "products_found", "products_json", "progress_pct", "rate_limit_hits", "region_id", "sales_channel", "seller_esperado", "site_concorrente_id", "skus_indisponiveis", "skus_sem_ean", "skus_validos", "status", "total_pages", "total_urls_found", "ultima_atividade", "updated_at"],
+  site_content: ["data", "id", "updated_at"],
+  sites_concorrentes: ["ativo", "cep_referencia", "coletor_disponivel", "created_at", "deteccao_evidencia", "host", "id", "loja_externa_id", "loja_externa_param", "nome", "plataforma", "praca_esperada", "provedor", "region_id", "sc", "status_ultima_coleta", "ultima_coleta", "updated_at"],
+  store_daily_metrics: ["created_at", "date", "department", "dia_ativo", "id", "meta_base_margem_pct", "meta_base_mix", "meta_base_vendas", "meta_base_volume", "meta_lucro", "meta_margem_pct", "meta_mix", "meta_vendas", "meta_volume", "projecao_lucro", "projecao_margem_pct", "projecao_mix", "projecao_vendas", "projecao_volume", "realizado_lucro", "realizado_margem_pct", "realizado_mix", "realizado_vendas", "realizado_volume", "store_id", "tipo_dia"],
+  store_department_metrics: ["created_at", "department", "faturamento", "faturamento_promocao", "id", "margem", "month", "store_id", "year"],
+  store_group_members: ["group_store_id", "member_store_id"],
+  store_metrics: ["clientes", "created_at", "faturamento", "id", "margem", "meta_faturamento", "month", "store_id", "ticket_medio", "updated_at", "year"],
+  store_product_metrics: ["category", "created_at", "id", "month", "product_name", "store_id", "vendas_valor", "vendas_volume", "year"],
+  store_sync_jobs: ["current_report", "d1", "failed", "finished_at", "id", "last_error", "lease_id", "lease_until", "processed", "started_at", "status", "store_id", "succeeded", "tasks", "total", "unavailable", "updated_at"],
+  store_vr_config: ["api_url", "codigo_loja", "created_at", "enabled", "health_error", "id_usuario_vr", "last_check_at", "last_error", "last_sync_at", "latency_ms", "max_dias_consulta", "modo_sync", "online", "sistema", "store_id"],
+  stores: ["area_m2", "colaboradores", "created_at", "id", "name"],
+  temperatura_equipamentos: ["ativo", "created_at", "department_id", "exige_foto", "id", "nome", "ordem", "store_id", "temp_max", "temp_min", "tipo", "turnos", "updated_at"],
+  temperatura_registros: ["conforme", "created_at", "data", "equipamento_id", "id", "observacao", "photo_url", "store_id", "temperatura", "turno", "updated_at", "user_id"],
+  titulo_planejamento: ["categoria", "created_at", "data_prevista", "documento", "fornecedor", "id", "observacao", "prioridade", "responsavel", "situacao", "store_id", "titulo_ref", "updated_at", "updated_by", "valor", "vencimento"],
+  tv_itens: ["ativo", "config", "created_at", "duracao_seg", "id", "midia_path", "ordem", "tela_id", "tipo", "titulo"],
+  tv_telas: ["altura_m", "ativa", "colunas", "created_at", "id", "largura_m", "linhas", "nome", "resolucao_altura", "resolucao_largura", "store_id"],
+  user_department_access: ["created_at", "department", "id", "user_id"],
+  user_module_access: ["allowed", "created_at", "id", "module", "user_id"],
+  user_roles: ["id", "role", "user_id"],
+  user_store_access: ["approved", "created_at", "id", "store_id", "user_id"],
+  vendas_padaria: ["ano", "created_at", "data", "dia_sem", "id", "loja", "lucro", "lucro_meta", "margem_meta", "margem_realizada", "mes", "mes_nome", "part_percent", "ranking_dia_semana", "tipo", "updated_at", "vendas_meta", "vendas_realizada", "volume"],
+  vr_calendario: ["data", "dia_sem", "editado", "id", "semana", "store_id", "tipo"],
+  vr_lancamento_map: ["created_at", "descricao_vr", "id", "id_tipo", "store_id", "subtipo", "tipo", "updated_at"],
+  vr_secao_departamento: ["department", "id", "secao_vr", "store_id"],
+  websac_relatorios: ["atualizado_em", "descricao", "nome", "sql"],
+  whatsapp_campanhas: ["agendado_para", "contato_ids", "created_at", "created_by", "id", "imagens", "mensagem", "status", "titulo"],
+  whatsapp_contatos: ["ativo", "aviso_nota", "created_at", "grupo", "id", "nome", "relatorios", "status_itens", "store_id", "telefone"],
+  whatsapp_envios: ["campanha_id", "contato_id", "created_at", "enviado_em", "erro", "id", "imagens", "status", "telefone"],
+  whatsapp_print_config: ["aba", "altura_pagina", "corte_base", "corte_dir", "corte_esq", "corte_topo", "formato", "largura", "nome", "qualidade", "relatorio_id", "rota", "updated_at"],
+  whatsapp_produtos_diarios: ["codigo", "created_at", "descricao", "id", "store_id"],
+  whatsapp_status_envios: ["atualizado_em", "chave", "contato_id", "created_at", "dia", "erro", "id", "mensagem", "status", "store_id", "tentativas", "tipo"]
+};
+
+// src/lib/mcp/tools/hub-tabelas.ts
+var hub_tabelas_default = defineTool8({
+  name: "hub_tabelas",
+  title: "Tabelas do Hub",
+  description: "Lista as tabelas do Hub que podem ser consultadas com hub_consultar e as colunas de cada uma. Cobre todos os m\xF3dulos (compras, cota\xE7\xE3o, encartes, escala, jornada, book, overpricing, recebimento, whatsapp, m\xE9tricas das lojas etc.). Use `busca` para filtrar pelo nome. Somente leitura.",
+  inputSchema: {
+    busca: z7.string().optional().describe("Parte do nome da tabela ou de uma coluna (ex: 'cotacao', 'escala', 'store_id'). Opcional.")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: ({ busca }, ctx) => {
+    if (!ctx.isAuthenticated())
+      return { content: [{ type: "text", text: "N\xE3o autenticado" }], isError: true };
+    const b = (busca ?? "").trim().toLowerCase();
+    const tabelas = {};
+    for (const [nome, colunas] of Object.entries(HUB_TABELAS)) {
+      if (!b || nome.includes(b) || colunas.some((c) => c.includes(b))) tabelas[nome] = colunas;
+    }
+    const saida = { total: Object.keys(tabelas).length, tabelas };
+    return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
+  }
+});
+
+// src/lib/mcp/tools/hub-consultar.ts
+import { createClient as createClient7 } from "npm:@supabase/supabase-js@2.120.1";
+import { defineTool as defineTool9 } from "npm:@lovable.dev/mcp-js@3.7.1";
+import { z as z8 } from "npm:zod@^4.6.5";
+function supabaseForUser7(ctx) {
+  return createClient7(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+    global: { headers: { Authorization: `Bearer ${ctx.getToken()}` } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+}
+var OPERADORES = ["eq", "neq", "gt", "gte", "lt", "lte", "ilike", "in", "is_null", "not_null"];
+var erro = (text) => ({ content: [{ type: "text", text }], isError: true });
+var hub_consultar_default = defineTool9({
+  name: "hub_consultar",
+  title: "Consultar uma tabela do Hub",
+  description: "L\xEA linhas de qualquer tabela do Hub listada em hub_tabelas, com colunas, filtros, ordena\xE7\xE3o e pagina\xE7\xE3o. S\xF3 leitura: n\xE3o grava, n\xE3o apaga, n\xE3o dispara nada. Vale a permiss\xE3o do usu\xE1rio conectado (as mesmas lojas e m\xF3dulos que ele v\xEA no Hub). Devolve tamb\xE9m o total de linhas que atendem ao filtro. Colunas de senha, token e chave de API n\xE3o s\xE3o devolvidas.",
+  inputSchema: {
+    tabela: z8.string().describe("Nome da tabela (veja hub_tabelas)."),
+    colunas: z8.array(z8.string()).max(60).optional().describe("Colunas a devolver. Sem isso, v\xEAm todas as liberadas."),
+    filtros: z8.array(z8.object({
+      coluna: z8.string(),
+      operador: z8.enum(OPERADORES),
+      valor: z8.union([z8.string(), z8.number(), z8.boolean(), z8.array(z8.union([z8.string(), z8.number()])).max(300)]).optional().describe("Valor do filtro. Para 'in' uma lista; para 'ilike' o texto com % (ex: %uniao%); sem valor em is_null e not_null.")
+    })).max(12).optional().describe("Filtros, todos combinados com E."),
+    ordenar_por: z8.string().optional().describe("Coluna para ordenar."),
+    decrescente: z8.boolean().optional().describe("true = do maior para o menor."),
+    limit: z8.number().int().min(1).max(1e3).optional().describe("M\xE1ximo de linhas (default 100, teto 1000)."),
+    offset: z8.number().int().min(0).optional().describe("Quantas linhas pular (default 0).")
+  },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  handler: async ({ tabela, colunas, filtros, ordenar_por, decrescente, limit, offset }, ctx) => {
+    if (!ctx.isAuthenticated()) return erro("N\xE3o autenticado");
+    const liberadas = Object.prototype.hasOwnProperty.call(HUB_TABELAS, tabela) ? HUB_TABELAS[tabela] : null;
+    if (!liberadas) return erro(`Tabela "${tabela}" n\xE3o est\xE1 liberada para consulta. Use hub_tabelas para ver as dispon\xEDveis.`);
+    const cols = colunas && colunas.length ? colunas : liberadas;
+    const usadas = [...cols, ...(filtros ?? []).map((f) => f.coluna), ...ordenar_por ? [ordenar_por] : []];
+    const fora = usadas.filter((c) => !liberadas.includes(c));
+    if (fora.length) return erro(`Coluna n\xE3o liberada ou inexistente em ${tabela}: ${[...new Set(fora)].join(", ")}`);
+    const sb = supabaseForUser7(ctx);
+    let q = sb.from(tabela).select(cols.join(", "), { count: "exact" });
+    for (const f of filtros ?? []) {
+      const v = f.valor;
+      if (f.operador === "is_null") q = q.is(f.coluna, null);
+      else if (f.operador === "not_null") q = q.not(f.coluna, "is", null);
+      else if (f.operador === "in") {
+        if (!Array.isArray(v)) return erro(`O filtro 'in' em ${f.coluna} precisa de uma lista`);
+        q = q.in(f.coluna, v);
+      } else {
+        if (v === void 0 || Array.isArray(v)) return erro(`O filtro '${f.operador}' em ${f.coluna} precisa de um valor \xFAnico`);
+        q = q[f.operador](f.coluna, v);
+      }
+    }
+    if (ordenar_por) q = q.order(ordenar_por, { ascending: !decrescente });
+    const inicio = offset ?? 0;
+    const tamanho = limit ?? 100;
+    const { data, error, count } = await q.range(inicio, inicio + tamanho - 1);
+    if (error) return erro(error.message);
+    const linhas = (data ?? []).map((l) => cols.map((c) => l[c] ?? null));
+    const saida = { tabela, total_no_filtro: count ?? null, offset: inicio, devolvidas: linhas.length, colunas: cols, linhas };
+    return { content: [{ type: "text", text: JSON.stringify(saida) }], structuredContent: saida };
+  }
+});
+
 // src/lib/mcp/index.ts
 var projectRef = "pfflraftymstgtslofno";
 var mcp_default = defineMcp({
   name: "andrade-consultoria-mcp",
   title: "Andrade Consultoria MCP",
   version: "0.1.0",
-  instructions: "Ferramentas para o painel comercial da Andrade Consultoria. Use `whoami` para verificar a conex\xE3o, `list_produtos` para consultar o cadastro de produtos, `list_encartes` para listar encartes salvos do usu\xE1rio e `list_vendas_padaria` para consultar as vendas di\xE1rias da padaria (filtre por ano, m\xEAs ou loja). Para o Overpricing (reajuste tempor\xE1rio de pre\xE7os): `overpricing_campanhas` lista as campanhas e a configura\xE7\xE3o por loja, `overpricing_itens` traz os produtos de uma campanha com status e pre\xE7os, e `overpricing_eventos` traz o hist\xF3rico. Todas as consultas respeitam as permiss\xF5es do usu\xE1rio autenticado.",
+  instructions: "Ferramentas para o painel comercial da Andrade Consultoria. Use `whoami` para verificar a conex\xE3o, `list_produtos` para consultar o cadastro de produtos, `list_encartes` para listar encartes salvos do usu\xE1rio e `list_vendas_padaria` para consultar as vendas di\xE1rias da padaria (filtre por ano, m\xEAs ou loja). Para o Overpricing (reajuste tempor\xE1rio de pre\xE7os): `overpricing_campanhas` lista as campanhas e a configura\xE7\xE3o por loja, `overpricing_itens` traz os produtos de uma campanha com status e pre\xE7os, e `overpricing_eventos` traz o hist\xF3rico. Para qualquer outro m\xF3dulo do Hub: `hub_tabelas` mostra as tabelas e colunas dispon\xEDveis e `hub_consultar` l\xEA linhas de qualquer uma delas com filtros. Nenhuma ferramenta grava. Todas as consultas respeitam as permiss\xF5es do usu\xE1rio autenticado.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated"
   }),
-  tools: [whoami_default, list_produtos_default, list_encartes_default, list_vendas_padaria_default, overpricing_campanhas_default, overpricing_itens_default, overpricing_eventos_default]
+  tools: [whoami_default, list_produtos_default, list_encartes_default, list_vendas_padaria_default, overpricing_campanhas_default, overpricing_itens_default, overpricing_eventos_default, hub_tabelas_default, hub_consultar_default]
 });
 
 // lovable-mcp-supabase-entry.ts
