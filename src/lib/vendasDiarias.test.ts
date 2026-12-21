@@ -79,7 +79,7 @@ describe("vendas diárias DIRECTOR", () => {
     const consultar = vi.fn(async (_r: string, p: Record<string, string>) => p.inicio === "2026-12-03"
       ? { data: { erro: "Signal timed out." }, error: null }
       : { data: { dados: [{ data: p.inicio, venda: 1 }] }, error: null });
-    const r = await consultarVendasEmEtapas("2026-12-01", "2026-12-05", consultar);
+    const r = await consultarVendasEmEtapas("2026-12-01", "2026-12-05", consultar, { pausaMs: 0 });
     expect(r.data.dados).toHaveLength(2);
     expect(r.data.parcial).toEqual({ ate: "2026-12-02", falhou: "2026-12-03", erro: "Signal timed out." });
     // o dia que falhou é tentado duas vezes; os seguintes não são pedidos
@@ -88,7 +88,7 @@ describe("vendas diárias DIRECTOR", () => {
 
   it("em etapas, falha no primeiro dia continua sendo falha, não período parcial", async () => {
     const consultar = vi.fn().mockResolvedValue({ data: { erro: "sem acesso a esta loja" }, error: null });
-    const r = await consultarVendasEmEtapas("2026-12-01", "2026-12-05", consultar);
+    const r = await consultarVendasEmEtapas("2026-12-01", "2026-12-05", consultar, { pausaMs: 0 });
     expect(r.data.erro).toBe("sem acesso a esta loja");
     expect(r.data.parcial).toBeUndefined();
   });

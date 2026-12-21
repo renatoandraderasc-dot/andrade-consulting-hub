@@ -150,3 +150,8 @@ export function planejarSincronizacao(d1: string, existentes: TarefaSync[], soEx
   }
   return [...tarefas.values()];
 }
+
+/** The store's database gave up this read only because another query was running: safe to repeat. */
+export function bloqueioPassageiro(erro: unknown): boolean {
+  return /deadlock/i.test(String(erro ?? ""));
+}

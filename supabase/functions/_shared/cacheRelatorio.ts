@@ -10,7 +10,7 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja, type ConfigLoja, type ResultadoConsulta } from "./consultaLoja.ts";
-import { diario, diasEntre, escolherLeituraAnterior, houveVenda, juntarDias, paramsParaLoja, precisaConferirVenda } from "./hubDados.ts";
+import { bloqueioPassageiro, diario, diasEntre, escolherLeituraAnterior, houveVenda, juntarDias, paramsParaLoja, precisaConferirVenda } from "./hubDados.ts";
 
 export interface ConfigLojaCache extends ConfigLoja {
   modo_sync?: string | null;
@@ -79,6 +79,7 @@ export function chaveParams(params: Record<string, unknown>): string {
   return JSON.stringify(limpo);
 }
 
+const ESPERAS_BLOQUEIO = [2000, 5000];
 export async function consultarComCache(opts: {
   supabaseUrl: string;
   serviceKey: string;
@@ -139,10 +140,20 @@ export async function consultarComCache(opts: {
     return { ok: true, dados: juntarDias(relatorio, linhas), origem: ponte ? "ponte" : "cache", cache_em: datas.sort().pop(), recortado_d1: rec.recortado };
   }
 
-  const r = await consultarRelatorioLoja({
+  // SQL Server cancels one of two queries that lock each other and asks to run it again:
+  // the failure is immediate, so a short wait and a new attempt usually succeeds.
+  let r = await consultarRelatorioLoja({
     supabaseUrl, serviceKey, storeId, relatorio,
     params: paramsParaLoja(relatorio, rec.params), cfg, timeoutMs: opts.timeoutMs ?? 25000,
   });
+  for (const espera of ESPERAS_BLOQUEIO) {
+    if (r.ok || !bloqueioPassageiro(r.erro)) break;
+    await new Promise((ok) => setTimeout(ok, espera));
+    r = await consultarRelatorioLoja({
+      supabaseUrl, serviceKey, storeId, relatorio,
+      params: paramsParaLoja(relatorio, rec.params), cfg, timeoutMs: opts.timeoutMs ?? 25000,
+    });
+  }
   if (!r.ok) return { ...r, origem: "ponte", recortado_d1: rec.recortado };
 
   // Zero products on a day the store had revenue is a failed read: keep

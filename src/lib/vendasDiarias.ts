@@ -27,6 +27,8 @@ export interface EtapasVendas {
   /** último dia a consultar (hoje); dias futuros não são pedidos */
   hoje?: string;
   aoAvancar?: (dados: any[], progresso: ProgressoVendas) => void;
+  /** espera antes de pedir de novo um dia que falhou (a loja pode estar ocupada com outra consulta) */
+  pausaMs?: number;
   /** chamado quando o período inteiro falhou e a leitura passou a ser por dia */
   aoRecorrer?: () => void;
 }
@@ -77,7 +79,11 @@ export async function consultarVendasEmEtapas(
     let linhas = etapas.salvos?.get(dia);
     if (!linhas) {
       let r = await consultar("vendas_secao_dia", { inicio: dia, fim: dia });
-      if (falhou(r)) r = await consultar("vendas_secao_dia", { inicio: dia, fim: dia });
+      if (falhou(r)) {
+        const pausa = etapas.pausaMs ?? 4000;
+        if (pausa > 0) await new Promise((ok) => setTimeout(ok, pausa));
+        r = await consultar("vendas_secao_dia", { inicio: dia, fim: dia });
+      }
       if (falhou(r)) {
         // Nada carregado: é uma falha comum, não um período parcial.
         if (!ultimoOk) return r;
