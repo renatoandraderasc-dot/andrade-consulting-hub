@@ -18,6 +18,7 @@ import {
   type Campanha, type ConfigOverpricing, type ItemCampanha, type ItemRascunho, type PacoteImportacao, type RegraRetorno, type TipoReajuste, type UsuarioVr,
 } from "@/lib/overpricing";
 import { FILTRO_VAZIO, departamentosDoRascunho, filtrarRascunho, precoPermitido, type FiltroRascunho } from "@/lib/overpricingFiltros";
+import ResultadoCampanha from "@/components/overpricing/ResultadoCampanha";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1259,6 +1260,9 @@ export default function Overpricing() {
                 <Button variant="outline" size="sm" onClick={() => reaproveitar(aberta)}>Reaproveitar produtos</Button>
                 <Button variant="outline" size="sm" onClick={exportarCampanha} disabled={!itensAberta?.length}><Download className="mr-2 h-4 w-4" /> Excel</Button>
               </div>
+              {itensAberta && !["rascunho", "aguardando_aprovacao"].includes(aberta.status) && (
+                <ResultadoCampanha storeId={aberta.store_id} nome={aberta.nome} inicio={aberta.data_inicio} fim={aberta.data_fim} itens={itensAberta} />
+              )}
               {!itensAberta ? <Skeleton className="h-40 w-full" /> : (
                 <div className="overflow-x-auto rounded-md border border-border">
                   <table className="w-full text-xs">
