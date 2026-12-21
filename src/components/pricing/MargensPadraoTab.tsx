@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, Pencil, Trash2, Download, Upload, FileDown, Zap, CheckSquare, Square, Eraser } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -554,9 +555,9 @@ const MargensPadraoTab = ({ storeId }: Props) => {
                   <span className="font-mono text-[11px] text-muted-foreground mr-1">{m.referencia_id}</span>
                   {m.referencia_nome || "—"}
                 </TableCell>
-                <TableCell className="text-right text-sm font-semibold tabular-nums">{Number(m.margem_pct).toFixed(2)}%</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{m.margem_min == null ? "—" : `${Number(m.margem_min).toFixed(2)}%`}</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{m.margem_max == null ? "—" : `${Number(m.margem_max).toFixed(2)}%`}</TableCell>
+                <TableCell className="text-right text-sm font-semibold tabular-nums">{fmtMargem(Number(m.margem_pct))}</TableCell>
+                <TableCell className="text-right text-xs tabular-nums">{fmtMargem(m.margem_min)}</TableCell>
+                <TableCell className="text-right text-xs tabular-nums">{fmtMargem(m.margem_max)}</TableCell>
                 <TableCell className="text-xs max-w-[220px] truncate" title={m.observacao || ""}>{m.observacao || "—"}</TableCell>
                 <TableCell className="text-xs whitespace-nowrap">{dataHora(m.updated_at)}</TableCell>
                 <TableCell className="whitespace-nowrap">

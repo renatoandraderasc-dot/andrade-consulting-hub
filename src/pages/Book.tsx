@@ -247,7 +247,7 @@ const Book = () => {
               className="rounded-lg border bg-card p-4 text-left hover:border-primary transition-colors">
               <div className="text-xs text-muted-foreground">{i.titulo}</div>
               <div className={`mt-1 tabular-nums ${v == null ? "text-sm text-muted-foreground" : "text-xl font-bold"}`}>
-                {v == null ? "dado ainda não sincronizado" : oculto ? comparar(i, v, b[i.campo]).texto : formatarValor(i.tipo, v)}
+                {v == null ? "dado ainda não sincronizado" : oculto ? comparar(i, v, b[i.campo]).texto : formatarValor(i.tipo, v, i.casas)}
               </div>
               {oculto && v != null && <div className="text-xs text-muted-foreground">variação contra o mês anterior</div>}
               <div className="mt-2 space-y-0.5 text-xs">
@@ -267,7 +267,7 @@ const Book = () => {
     const atual = v(mes), ant = v(mAnt), ano = v(mAno);
     const oculto = eq && !ehPercentual(def.tipo);
     // Versão Equipe: cada período aparece em relação ao mês atual (100%)
-    const escrever = (x: number) => (oculto ? pct(indicePct(x, atual) ?? 0) : formatarValor(def.tipo, x));
+    const escrever = (x: number) => (oculto ? pct(indicePct(x, atual) ?? 0) : formatarValor(def.tipo, x, def.casas));
     titulo = (eq ? fraseSemValor : fraseResultado)(def, mes, atual, ant) + (deptoAtivo ? ` — ${deptoAtivo.nome}` : "");
     insightId = deptoAtivo ? `${def.id}@${deptoAtivo.chave}` : def.id;
     const ref = (rotulo: string, base: number | null) => {

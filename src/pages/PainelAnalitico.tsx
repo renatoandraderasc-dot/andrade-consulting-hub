@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, RefreshCw } from "lucide-react";
 import {
@@ -396,12 +397,12 @@ export default function PainelAnalitico() {
               <Kpi titulo="Faturamento promoção" valor={brl(totAtual.promo)} atual={totAtual.promo} anterior={totAnt.promo} />
               <Kpi titulo="Arrecadação (lucro)" valor={brl(totAtual.lucro)} atual={totAtual.lucro} anterior={totAnt.lucro} />
 
-              <Kpi titulo="Margem total" valor={pct(div(totAtual.lucro, totAtual.vendas) * 100)}
+              <Kpi titulo="Margem total" valor={fmtMargem(div(totAtual.lucro, totAtual.vendas) * 100)}
                 atual={div(totAtual.lucro, totAtual.vendas)} anterior={div(totAnt.lucro, totAnt.vendas)} />
-              <Kpi titulo="Margem regular" valor={pct(div(totAtual.regular - (totAtual.custo - totAtual.custoPromo), totAtual.regular) * 100)}
+              <Kpi titulo="Margem regular" valor={fmtMargem(div(totAtual.regular - (totAtual.custo - totAtual.custoPromo), totAtual.regular) * 100)}
                 atual={div(totAtual.regular - (totAtual.custo - totAtual.custoPromo), totAtual.regular)}
                 anterior={div(totAnt.regular - (totAnt.custo - totAnt.custoPromo), totAnt.regular)} />
-              <Kpi titulo="Margem promoção" valor={pct(div(totAtual.promo - totAtual.custoPromo, totAtual.promo) * 100)}
+              <Kpi titulo="Margem promoção" valor={fmtMargem(div(totAtual.promo - totAtual.custoPromo, totAtual.promo) * 100)}
                 atual={div(totAtual.promo - totAtual.custoPromo, totAtual.promo)}
                 anterior={div(totAnt.promo - totAnt.custoPromo, totAnt.promo)} />
               <Kpi titulo="Clientes (cupons)" valor={nf0.format(totAtual.cupons)} atual={totAtual.cupons} anterior={totAnt.cupons} />

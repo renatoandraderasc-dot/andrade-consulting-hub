@@ -51,6 +51,18 @@ var moeda = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL
 var pct = (v) => `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 var pctSinal = (v) => `${v > 0 ? "+" : ""}${pct(v)}`;
 
+// src/lib/formatoMargem.ts
+var CASAS_MARGEM = 2;
+var numero = (v) => v === null || v === undefined || v === "" ? NaN : Number(v);
+function decMargem(v, vazio = "—") {
+  const n = numero(v);
+  return Number.isFinite(n) ? n.toLocaleString("pt-BR", { minimumFractionDigits: CASAS_MARGEM, maximumFractionDigits: CASAS_MARGEM }) : vazio;
+}
+function fmtMargem(v, vazio = "—") {
+  const n = numero(v);
+  return Number.isFinite(n) ? `${decMargem(n)}%` : vazio;
+}
+
 // src/lib/pick.ts
 function pick(o, ...keys) {
   if (!o)
@@ -196,19 +208,19 @@ var INDICADORES = [
   { id: "volume", titulo: "Volume", campo: "volume", tipo: "inteiro" },
   { id: "cupons", titulo: "Número de cupons", campo: "cupons", tipo: "inteiro" },
   { id: "ticket", titulo: "Ticket médio", campo: "ticket", tipo: "moeda2" },
-  { id: "margem", titulo: "Margem", campo: "margemPct", tipo: "pp" },
+  { id: "margem", titulo: "Margem", campo: "margemPct", tipo: "pp", casas: CASAS_MARGEM },
   { id: "compras_vendas", titulo: "Compras sobre vendas", campo: "comprasVendasPct", tipo: "pp", subirRuim: true },
   { id: "ruptura", titulo: "Ruptura", campo: "rupturaPct", tipo: "pp", subirRuim: true }
 ];
 var dec = (v, casas) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
-function formatarValor(tipo, v) {
+function formatarValor(tipo, v, casas = 1) {
   if (tipo === "moeda")
     return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
   if (tipo === "moeda2")
     return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   if (tipo === "inteiro")
     return dec(v, 0);
-  return `${dec(v, 1)}%`;
+  return `${dec(v, casas)}%`;
 }
 function comparar(def, atual, base) {
   if (atual == null || base == null)
@@ -217,7 +229,7 @@ function comparar(def, atual, base) {
   const cor = relativa == null ? "cinza" : corVariacao(def.subirRuim ? -relativa : relativa);
   if (def.tipo === "pp") {
     const d = atual - base;
-    return { delta: d, texto: `${d > 0 ? "+" : ""}${dec(d, 1)} p.p.`, cor };
+    return { delta: d, texto: `${d > 0 ? "+" : ""}${dec(d, def.casas ?? 1)} p.p.`, cor };
   }
   if (relativa == null)
     return { delta: null, texto: "sem histórico", cor: "cinza" };
@@ -419,18 +431,18 @@ function montarResumoBook(d, mes) {
   const mAnt = somarMeses(mes, -1), mAno = somarMeses(mes, -12);
   const a = indicadoresDoMes(fontes[mes]), b = indicadoresDoMes(fontes[mAnt]), c = indicadoresDoMes(fontes[mAno]);
   const out = [];
-  const geral = INDICADORES.filter((i) => a[i.campo] != null).map((i) => `${i.titulo}: ${formatarValor(i.tipo, a[i.campo])} (contra o mês anterior: ${comparar(i, a[i.campo], b[i.campo]).texto}; contra o mesmo mês do ano anterior: ${comparar(i, a[i.campo], c[i.campo]).texto})`);
+  const geral = INDICADORES.filter((i) => a[i.campo] != null).map((i) => `${i.titulo}: ${formatarValor(i.tipo, a[i.campo], i.casas)} (contra o mês anterior: ${comparar(i, a[i.campo], b[i.campo]).texto}; contra o mesmo mês do ano anterior: ${comparar(i, a[i.campo], c[i.campo]).texto})`);
   if (geral.length)
     out.push({ id: "resumo", titulo: `Resumo de ${nomeMes(mes)}`, linhas: geral });
   for (const i of INDICADORES) {
     const atual = a[i.campo];
     if (atual == null)
       continue;
-    const ref = (rotulo, m, base) => base == null ? `${rotulo} (${nomeMes(m)}): sem histórico` : `${rotulo} (${nomeMes(m)}): ${formatarValor(i.tipo, base)}; mês atual contra este: ${comparar(i, atual, base).texto}`;
+    const ref = (rotulo, m, base) => base == null ? `${rotulo} (${nomeMes(m)}): sem histórico` : `${rotulo} (${nomeMes(m)}): ${formatarValor(i.tipo, base, i.casas)}; mês atual contra este: ${comparar(i, atual, base).texto}`;
     out.push({
       id: i.id,
       titulo: i.titulo + (i.subirRuim ? " (quanto menor, melhor)" : ""),
-      linhas: [`Mês atual (${nomeMes(mes)}): ${formatarValor(i.tipo, atual)}`, ref("Mês anterior", mAnt, b[i.campo]), ref("Mesmo mês do ano anterior", mAno, c[i.campo])]
+      linhas: [`Mês atual (${nomeMes(mes)}): ${formatarValor(i.tipo, atual, i.casas)}`, ref("Mês anterior", mAnt, b[i.campo]), ref("Mesmo mês do ano anterior", mAno, c[i.campo])]
     });
   }
   const pic = picPorDepartamento(d.metasPic, fontes[mes], d.mapaSecoes);
@@ -462,7 +474,7 @@ function montarResumoBook(d, mes) {
     if (a.faturamento)
       linhas.push(`Participação no faturamento da loja: ${pct(ind.faturamento / a.faturamento * 100)}`);
     if (ind.margemPct != null)
-      linhas.push(`Margem: ${pct(ind.margemPct)}`);
+      linhas.push(`Margem: ${fmtMargem(ind.margemPct)}`);
     if (ind.comprasVendasPct != null && ind.compras != null)
       linhas.push(`Compras contra vendas: ${pct(ind.comprasVendasPct)} (${moeda(ind.compras)} de compras)`);
     if (anteriores.get(dep.chave)) {

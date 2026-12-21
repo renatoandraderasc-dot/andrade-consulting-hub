@@ -7,7 +7,7 @@ import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { validarGrupo } from "../_shared/whatsappGrupo.ts";
 import { canonDept, dataDe, realizadoPic, statusPic, textoPic, type MetaDia } from "./pic.ts";
 import { deveTentar, lojasPendentes, type LinhaEnvio, type ModoEnvio } from "./fila.ts";
-import { brl, codigosForaMix, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, produtosFrequentes, reconhecidas, somar, vendaDoDia, vendidosDoDia } from "./resumo.ts";
+import { brl, codigosForaMix, custoMaior, ler, linhas, margemNegativa, naoVendidos, NOMES, num, pct, pctMargem, produtosFrequentes, reconhecidas, somar, vendaDoDia, vendidosDoDia } from "./resumo.ts";
 
 const Body = z.object({
   modo: z.enum(["diario", "nota", "frequentes"]),
@@ -302,7 +302,7 @@ Deno.serve(async (req) => {
       } else if (rk?.length && fora) {
         const neg = margemNegativa(rk).filter((x) => !fora.has(x.codigo));
         b.margem_negativa = neg.length
-          ? `📉 *Vendidos com prejuízo (${neg.length})*\n` + neg.slice(0, 15).map((x) => `• ${x.produto}: margem ${pct(x.margem)} (${brl(x.lucro)})`).join("\n") + (neg.length > 15 ? `\n…e mais ${neg.length - 15}` : "")
+          ? `📉 *Vendidos com prejuízo (${neg.length})*\n` + neg.slice(0, 15).map((x) => `• ${x.produto}: margem ${pctMargem(x.margem)} (${brl(x.lucro)})`).join("\n") + (neg.length > 15 ? `\n…e mais ${neg.length - 15}` : "")
           : "📉 Nenhum produto vendido com prejuízo.";
         const { data: manual } = await db.from("whatsapp_produtos_diarios").select("codigo,descricao").eq("store_id", store);
         const auto = (await frequentes(store, dia)).produtos;

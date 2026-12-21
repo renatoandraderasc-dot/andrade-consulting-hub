@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowDown, ArrowUp, Download, Info, RefreshCw, Search, TrendingUp } from "lucide-react";
@@ -260,10 +261,10 @@ export default function OportunidadeFestas() {
         <td className="px-2 py-1.5 text-right tabular-nums">{dias(i.cobertura)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{brl(i.custo)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{brl(i.precoAtual)}</td>
-        <td className="px-2 py-1.5 text-right tabular-nums">{pct(i.margemAtual)}</td>
+        <td className="px-2 py-1.5 text-right tabular-nums">{fmtMargem(i.margemAtual)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold">{brl(c.preco)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums">{pct(c.aumentoReal)}</td>
-        <td className={`px-2 py-1.5 text-right tabular-nums ${c.margemProjetada !== null && c.margemProjetada < 0 ? "text-destructive font-semibold" : ""}`}>{pct(c.margemProjetada)}</td>
+        <td className={`px-2 py-1.5 text-right tabular-nums ${c.margemProjetada !== null && c.margemProjetada < 0 ? "text-destructive font-semibold" : ""}`}>{fmtMargem(c.margemProjetada)}</td>
         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold">{brl(c.ganhoBruto)}</td>
       </>
     );
@@ -365,8 +366,8 @@ export default function OportunidadeFestas() {
                 ["Itens", resumo.itens.toLocaleString("pt-BR")],
                 ["Prioridade ALTA", resumo.alta.toLocaleString("pt-BR")],
                 [`Ganho bruto potencial (${cenario}%)`, brl(resumo.ganhoBruto)],
-                ["Margem atual média", pct(resumo.margemAtualMedia)],
-                [`Margem projetada média (${cenario}%)`, pct(resumo.margemProjetadaMedia)],
+                ["Margem atual média", fmtMargem(resumo.margemAtualMedia)],
+                [`Margem projetada média (${cenario}%)`, fmtMargem(resumo.margemProjetadaMedia)],
               ].map(([rotulo, valor]) => (
                 <Card key={rotulo} className="p-4">
                   <p className="text-xs text-muted-foreground">{rotulo}</p>

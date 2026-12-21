@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { Target, TrendingUp, DollarSign, BarChart3 } from "lucide-react";
 import PriceTagCard from "@/components/poster/PriceTagCard";
 import CouponDivider from "@/components/poster/CouponDivider";
@@ -66,8 +67,8 @@ const DashboardKPIs = ({ vendas, lucro, margem, volume }: DashboardKPIsProps) =>
         <PriceTagCard
           label="Margem"
           icon={<Target className="w-4 h-4" />}
-          value={pct(margem.realizadoPct)}
-          sub={<>Meta acum. {pct(margem.metaPct)}<Dif v={margem.realizadoPct - margem.metaPct} fmt={pct} /></>}
+          value={fmtMargem(margem.realizadoPct)}
+          sub={<>Meta acum. {fmtMargem(margem.metaPct)}<Dif v={margem.realizadoPct - margem.metaPct} fmt={(n) => fmtMargem(n)} /></>}
           badge={{ text: pct(margemAtingidoPct), tone: toneFromPct(margemAtingidoPct) }}
           progressPct={margemAtingidoPct}
         />

@@ -1,4 +1,5 @@
 /** Regras do Book: leitura das fontes por mês, indicadores, comparações e listas. Sem acesso a banco. */
+import { CASAS_MARGEM } from "@/lib/formatoMargem";
 import { pick } from "@/lib/pick";
 import { mercadologicoNivel1, mercadologicoNivel2 } from "@/lib/mercadologico";
 import { corMeta, corVariacao, limitesMes, pctMeta, positivo, somarMeses, variacao, type Cor } from "@/lib/carteira";
@@ -143,6 +144,8 @@ export function indicadoresDoMes(f: FontesMes | undefined, depto?: string): Indi
 export type TipoValor = "moeda" | "moeda2" | "inteiro" | "pp";
 export interface DefIndicador {
   id: string; titulo: string; campo: keyof Indicadores; tipo: TipoValor; subirRuim?: boolean;
+  /** Casas decimais de um percentual; a margem usa 2 (regra do dono). */
+  casas?: number;
 }
 /** Páginas 2 a 9, na ordem do book. */
 export const INDICADORES: DefIndicador[] = [
@@ -151,7 +154,7 @@ export const INDICADORES: DefIndicador[] = [
   { id: "volume", titulo: "Volume", campo: "volume", tipo: "inteiro" },
   { id: "cupons", titulo: "Número de cupons", campo: "cupons", tipo: "inteiro" },
   { id: "ticket", titulo: "Ticket médio", campo: "ticket", tipo: "moeda2" },
-  { id: "margem", titulo: "Margem", campo: "margemPct", tipo: "pp" },
+  { id: "margem", titulo: "Margem", campo: "margemPct", tipo: "pp", casas: CASAS_MARGEM },
   { id: "compras_vendas", titulo: "Compras sobre vendas", campo: "comprasVendasPct", tipo: "pp", subirRuim: true },
   { id: "ruptura", titulo: "Ruptura", campo: "rupturaPct", tipo: "pp", subirRuim: true },
 ];
@@ -159,23 +162,23 @@ export const INDICADORES: DefIndicador[] = [
 const dec = (v: number, casas: number) =>
   v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
-export function formatarValor(tipo: TipoValor, v: number): string {
+export function formatarValor(tipo: TipoValor, v: number, casas = 1): string {
   if (tipo === "moeda") return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
   if (tipo === "moeda2") return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   if (tipo === "inteiro") return dec(v, 0);
-  return `${dec(v, 1)}%`;
+  return `${dec(v, casas)}%`;
 }
 
 export interface Comparacao { delta: number | null; texto: string; cor: Cor }
 
 /** Mês atual contra uma referência: variação em % (ou em pontos percentuais) e o semáforo. */
-export function comparar(def: Pick<DefIndicador, "tipo" | "subirRuim">, atual: number | null, base: number | null): Comparacao {
+export function comparar(def: Pick<DefIndicador, "tipo" | "subirRuim" | "casas">, atual: number | null, base: number | null): Comparacao {
   if (atual == null || base == null) return { delta: null, texto: "sem histórico", cor: "cinza" };
   const relativa = base !== 0 ? ((atual - base) / Math.abs(base)) * 100 : atual === 0 ? 0 : null;
   const cor = relativa == null ? "cinza" : corVariacao(def.subirRuim ? -relativa : relativa);
   if (def.tipo === "pp") {
     const d = atual - base;
-    return { delta: d, texto: `${d > 0 ? "+" : ""}${dec(d, 1)} p.p.`, cor };
+    return { delta: d, texto: `${d > 0 ? "+" : ""}${dec(d, def.casas ?? 1)} p.p.`, cor };
   }
   if (relativa == null) return { delta: null, texto: "sem histórico", cor: "cinza" };
   return { delta: relativa, texto: `${relativa > 0 ? "+" : ""}${dec(relativa, 1)}%`, cor };
@@ -188,12 +191,12 @@ export const nomeMesCurto = (mes: string) => `${MESES[Number(mes.slice(5, 7)) - 
 /** Título da página: o resultado em uma frase. */
 export function fraseResultado(def: DefIndicador, mes: string, atual: number | null, anterior: number | null): string {
   if (atual == null) return `${def.titulo}: dado ainda não sincronizado`;
-  const valor = formatarValor(def.tipo, atual);
+  const valor = formatarValor(def.tipo, atual, def.casas);
   if (anterior == null) return `${def.titulo} de ${valor} em ${nomeMes(mes)}`;
   const c = comparar(def, atual, anterior);
   const d = c.delta ?? 0;
   if (Math.abs(d) < 0.05) return `${def.titulo} ficou estável em ${valor} contra ${nomeMes(somarMeses(mes, -1))}`;
-  const quanto = def.tipo === "pp" ? `${dec(Math.abs(d), 1)} p.p.` : `${dec(Math.abs(d), 1)}%`;
+  const quanto = def.tipo === "pp" ? `${dec(Math.abs(d), def.casas ?? 1)} p.p.` : `${dec(Math.abs(d), 1)}%`;
   return `${def.titulo} ${d > 0 ? "subiu" : "caiu"} ${quanto} contra ${nomeMes(somarMeses(mes, -1))}, para ${valor}`;
 }
 

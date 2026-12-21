@@ -1,3 +1,4 @@
+import {  } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Copy, Download, MessageCircle, RefreshCw, Send, Sparkles, Undo2 } from "lucide-react";
@@ -298,7 +299,7 @@ export default function PedidoCotacao({ cotacaoId, storeId, titulo, loja, aprova
                     <td className="px-2 py-1.5 text-right"><Input inputMode="decimal" aria-label={`Quantidade a pedir de ${item.descricao}`} disabled={noErp || !opcoes.length} className="ml-auto h-8 w-20 text-right text-xs tabular-nums" value={qtd[item.id] ?? ""} onChange={(e) => setQtd((v) => ({ ...v, [item.id]: e.target.value }))} /></td>
                     <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{totalLinha ? brl(totalLinha) : "—"}</td>
                     <td className={`px-2 py-1.5 text-right whitespace-nowrap tabular-nums ${apos !== null && apos > dias * 1.5 ? "text-warning" : ""}`}>{diasTxt(apos)}</td>
-                    <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{pct(margemPrevista(custo, p?.precoVenda))}</td>
+                    <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{pct(margemPrevista(custo, p?.precoVenda), 2)}</td>
                   </tr>
                 );
               })}

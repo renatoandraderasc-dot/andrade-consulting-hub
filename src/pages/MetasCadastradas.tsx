@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ClipboardList, RefreshCw } from "lucide-react";
@@ -224,7 +225,7 @@ const MetasCadastradas = () => {
                     <td className="py-2.5 px-2 text-right font-body">{l.dias}</td>
                     <td className="py-2.5 px-2 text-right font-body">{fmtBRL(l.vendas)}</td>
                     <td className="py-2.5 px-2 text-right font-body">{fmtBRL(l.lucro)}</td>
-                    <td className="py-2.5 px-2 text-right font-body">{fmtPct(l.margemPct)}</td>
+                    <td className="py-2.5 px-2 text-right font-body">{fmtMargem(l.margemPct)}</td>
                     <td className="py-2.5 px-2 text-right font-body">{fmtNum(l.volume)}</td>
                     <td className="py-2.5 pl-2 text-right font-body">{fmtNum(l.mix)}</td>
                   </tr>
@@ -235,7 +236,7 @@ const MetasCadastradas = () => {
                   <td className="py-3 px-2 text-right font-body">{fmtBRL(totais.vendas)}</td>
                   <td className="py-3 px-2 text-right font-body">{fmtBRL(totais.lucro)}</td>
                   <td className="py-3 px-2 text-right font-body">
-                    {fmtPct(totais.vendas > 0 ? (totais.lucro / totais.vendas) * 100 : 0)}
+                    {fmtMargem(totais.vendas > 0 ? (totais.lucro / totais.vendas) * 100 : 0)}
                   </td>
                   <td className="py-3 px-2 text-right font-body">{fmtNum(totais.volume)}</td>
                   <td className="py-3 pl-2 text-right font-body">{fmtNum(totais.mix)}</td>

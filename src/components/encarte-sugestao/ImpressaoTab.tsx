@@ -1,3 +1,4 @@
+import { fmtMargem, margemPlanilha } from "@/lib/formatoMargem";
 import * as XLSX from "xlsx";
 import { salvarWorkbook, cabecalhoCsv, nomeArquivo as nomeArquivoMarca } from "@/lib/exportBranding";
 import { Button } from "@/components/ui/button";
@@ -24,8 +25,8 @@ const ImpressaoTab = ({ itens, nomeEncarte, usaClube = false }: Props) => {
     Observação: i.observacao ?? "",
     Oferta: i.preco_oferta ?? "",
     ...(usaClube ? { Clube: i.preco_clube ?? "" } : {}),
-    "Margem oferta": i.margem_oferta != null ? Number(i.margem_oferta.toFixed(1)) : "",
-    ...(usaClube ? { "Margem clube": i.margem_clube != null ? Number(i.margem_clube.toFixed(1)) : "" } : {}),
+    "Margem oferta": i.margem_oferta != null ? margemPlanilha(i.margem_oferta) : "",
+    ...(usaClube ? { "Margem clube": i.margem_clube != null ? margemPlanilha(i.margem_clube) : "" } : {}),
   }));
 
   const nomeArquivo = `encarte-${(nomeEncarte || "sugestao").replace(/[^\w-]+/g, "-").toLowerCase()}`;
@@ -99,8 +100,8 @@ const ImpressaoTab = ({ itens, nomeEncarte, usaClube = false }: Props) => {
                   {usaClube && (
                     <td className="py-1.5 pr-2 text-right font-semibold">{i.preco_clube != null ? formatBRL(i.preco_clube) : "—"}</td>
                   )}
-                  <td className="py-1.5 pr-2 text-right">{pct(i.margem_oferta)}</td>
-                  {usaClube && <td className="py-1.5 pr-2 text-right">{pct(i.margem_clube)}</td>}
+                  <td className="py-1.5 pr-2 text-right">{fmtMargem(i.margem_oferta)}</td>
+                  {usaClube && <td className="py-1.5 pr-2 text-right">{fmtMargem(i.margem_clube)}</td>}
                 </tr>
               ))}
             </tbody>

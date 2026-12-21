@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Download, Info, Plus, RefreshCw, Search, ShieldAlert, Trash2, Upload, Wrench } from "lucide-react";
@@ -799,8 +800,8 @@ export default function Overpricing() {
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
                   {cartao("Produtos", resumo.produtos.toLocaleString("pt-BR"))}
                   {cartao("Reajuste médio", pct(resumo.reajusteMedio))}
-                  {cartao("Margem original (média)", pct(resumo.margemOriginal))}
-                  {cartao("Margem programada (média)", pct(resumo.margemProgramada))}
+                  {cartao("Margem original (média)", fmtMargem(resumo.margemOriginal))}
+                  {cartao("Margem programada (média)", fmtMargem(resumo.margemProgramada))}
                   {cartao("Com aviso", String(resumo.comAviso), resumo.comAviso ? "text-destructive" : "")}
                 </div>
                 {famRuins.length > 0 && (
@@ -922,8 +923,8 @@ export default function Overpricing() {
                               </td>
                               <td className="p-2 text-right">{brl(s.aumentoReais)}</td>
                               <td className="p-2 text-right">{pct(s.aumentoPct)}</td>
-                              <td className="p-2 text-right">{pct(s.margemOriginal)}</td>
-                              <td className="p-2 text-right font-medium">{pct(s.margemProgramada)}</td>
+                              <td className="p-2 text-right">{fmtMargem(s.margemOriginal)}</td>
+                              <td className="p-2 text-right font-medium">{fmtMargem(s.margemProgramada)}</td>
                               {form.regra === "definido" && (
                                 <td className="p-2 text-right">
                                   <Input key={`${i.codigo}-r-${i.precoRetorno}`} defaultValue={i.precoRetorno === null ? "" : i.precoRetorno.toFixed(2).replace(".", ",")} onBlur={(e) => editarItem(i.codigo, "precoRetorno", e.target.value)}
@@ -1280,8 +1281,8 @@ export default function Overpricing() {
                             <td className="p-2 text-right">{brl(Number(i.preco_original))}</td>
                             <td className="p-2 text-right font-medium">{brl(Number(i.preco_programado))}</td>
                             <td className="p-2 text-right">{pct(s.aumentoPct)}</td>
-                            <td className="p-2 text-right">{pct(s.margemOriginal)}</td>
-                            <td className="p-2 text-right">{pct(s.margemProgramada)}</td>
+                            <td className="p-2 text-right">{fmtMargem(s.margemOriginal)}</td>
+                            <td className="p-2 text-right">{fmtMargem(s.margemProgramada)}</td>
                             <td className="p-2 text-right" title={i.conferido_em ? `lido em ${dataHoraBr(i.conferido_em)}` : ""}>{brl(i.preco_erp_ultimo)}</td>
                             <td className="p-2 text-right">{brl(i.preco_retorno_aplicado ?? i.preco_retorno_definido ?? i.preco_erp_antes)}</td>
                             <td className="p-2"><Selo tom={STATUS_ITEM[i.status].tom}>{STATUS_ITEM[i.status].rotulo}</Selo></td>

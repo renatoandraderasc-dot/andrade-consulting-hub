@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useState } from "react";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -98,7 +99,7 @@ const TrocaProdutoDialog = ({ open, onOpenChange, titulo, alternativas, onEscolh
                       {a.preco_oferta != null ? formatBRL(a.preco_oferta) : "—"}
                       {a.preco_clube != null && <span className="block text-xs text-muted-foreground">clube {formatBRL(a.preco_clube)}</span>}
                     </td>
-                    <td className="py-2 pr-2 text-right">{pct(margem)}</td>
+                    <td className="py-2 pr-2 text-right">{fmtMargem(margem)}</td>
                     <td className="py-2 pr-2 text-right">{a.score.toFixed(2)}</td>
                     <td className="py-2 pr-2 text-xs text-muted-foreground">
                       {motivoTexto(a.motivo)}

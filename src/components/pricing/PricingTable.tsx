@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -149,7 +150,7 @@ const PricingTable = ({ rows, concorrentes, semEanTotal, storeId = "" }: Props) 
         base[`${c.nome} - Venda simulada`] = preco != null ? preco * r.qtdVendas : "";
         base[`${c.nome} - Lucro simulado`] = preco != null ? (preco - r.custo) * r.qtdVendas : "";
         base[`${c.nome} - Margem simulada %`] =
-          preco != null && preco > 0 ? (((preco - r.custo) / preco) * 100).toFixed(1) : "";
+          preco != null && preco > 0 ? (((preco - r.custo) / preco) * 100).toFixed(2) : "";
         base[`${c.nome} - Diferença R$`] = preco != null ? r.meuPreco - preco : "";
         base[`${c.nome} - Diferença %`] =
           preco != null && preco > 0 ? (((r.meuPreco - preco) / preco) * 100).toFixed(1) : "";
@@ -296,7 +297,7 @@ const PricingTable = ({ rows, concorrentes, semEanTotal, storeId = "" }: Props) 
                         {preco != null ? brl((preco - r.custo) * r.qtdVendas) : "—"}
                       </TableCell>
                       <TableCell className="text-right text-sm tabular-nums">
-                        {preco != null && preco > 0 ? pct(((preco - r.custo) / preco) * 100) : "—"}
+                        {preco != null && preco > 0 ? fmtMargem(((preco - r.custo) / preco) * 100) : "—"}
                       </TableCell>
                       <TableCell className={`text-right text-sm tabular-nums font-semibold ${cor}`}>
                         {dif != null ? `${dif > 0 ? "+" : ""}${brl(dif)}` : "—"}

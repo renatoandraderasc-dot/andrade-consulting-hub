@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -271,7 +272,7 @@ const TabelaItensEncarte = ({ itens, onChange, onRemove, onReordenar, cargaTribu
                       <td className="py-1.5 pr-2 text-xs text-muted-foreground">{i.secao || "—"}</td>
                       <td className="py-1.5 pr-2 text-right">{formatBRL(i.custo)}</td>
                       <td className="py-1.5 pr-2 text-right">{formatBRL(i.preco_venda)}</td>
-                      <td className="py-1.5 pr-2 text-right">{pct(i.margem_pct)}</td>
+                      <td className="py-1.5 pr-2 text-right">{fmtMargem(i.margem_pct)}</td>
                       <td className="py-1.5 pr-2 text-right">
                         {i.preco_ultima_oferta != null ? formatBRL(i.preco_ultima_oferta) : "—"}
                         {i.data_fim_ultima_oferta && (
@@ -298,14 +299,14 @@ const TabelaItensEncarte = ({ itens, onChange, onRemove, onReordenar, cargaTribu
                           </TooltipContent>
                         </Tooltip>
                       </td>
-                      <td className={`py-1.5 pr-2 text-right font-medium ${corMargem(m)}`}>{pct(m)}</td>
+                      <td className={`py-1.5 pr-2 text-right font-medium ${corMargem(m)}`}>{fmtMargem(m)}</td>
                       <td className="py-1.5 pr-2 text-right">
                         <PrecoEncarteInput
                           valor={i.preco_clube ?? null}
                           onCommit={(v) => onChange(i.uid, { preco_clube: v })}
                         />
                       </td>
-                      <td className={`py-1.5 pr-2 text-right font-medium ${corMargem(mc)}`}>{pct(mc)}</td>
+                      <td className={`py-1.5 pr-2 text-right font-medium ${corMargem(mc)}`}>{fmtMargem(mc)}</td>
                       <td className="px-1 py-1.5">
                         <Input
                           className="h-8 px-2 text-xs"
@@ -345,7 +346,7 @@ const TabelaItensEncarte = ({ itens, onChange, onRemove, onReordenar, cargaTribu
         <span>Capa: <strong>{totais.capa}</strong></span>
         <span>Verso: <strong>{totais.verso}</strong></span>
         <span className={corMargem(totais.margem)}>
-          Margem média ponderada: <strong>{pct(totais.margem)}</strong>
+          Margem média ponderada: <strong>{fmtMargem(totais.margem)}</strong>
         </span>
       </div>
     </div>

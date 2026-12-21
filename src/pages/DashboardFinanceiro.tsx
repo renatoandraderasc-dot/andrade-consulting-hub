@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
@@ -327,7 +328,7 @@ const DashboardFinanceiro = () => {
           <KpiCard
             loading={loading} icon={<TrendingUp className="w-4 h-4" />} title={projecao.fechado ? "Resultado do mês" : "Projeção de resultado"}
             value={`${projecao.fechado ? "Realizado: " : "Projeção: "}${formatBRL(projecao.lucro)}`}
-            context={`Margem ${pct(projecao.margem)} · Realizado até hoje ${formatBRL(projecao.realizado)}`}
+            context={`Margem ${fmtMargem(projecao.margem)} · Realizado até hoje ${formatBRL(projecao.realizado)}`}
             tone={projecao.lucro >= 0 ? "good" : "bad"}
           />
         </div>

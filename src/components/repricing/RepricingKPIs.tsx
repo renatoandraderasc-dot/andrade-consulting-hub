@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { Card, CardContent } from "@/components/ui/card";
 import { Package, TrendingUp, TrendingDown, Equal, Percent, AlertTriangle } from "lucide-react";
 import type { Product } from "./mockData";
@@ -19,7 +20,7 @@ const RepricingKPIs = ({ products }: Props) => {
     { label: "Preço Acima", value: maior, icon: TrendingUp, color: "text-destructive" },
     { label: "Preço Abaixo", value: menor, icon: TrendingDown, color: "text-green-600" },
     { label: "Preço Igual", value: igual, icon: Equal, color: "text-muted-foreground" },
-    { label: "Margem Média", value: `${margemMedia.toFixed(1)}%`, icon: Percent, color: "text-primary" },
+    { label: "Margem Média", value: fmtMargem(margemMedia), icon: Percent, color: "text-primary" },
     { label: "Oportunidades", value: oportunidades, icon: AlertTriangle, color: "text-amber-600" },
   ];
 

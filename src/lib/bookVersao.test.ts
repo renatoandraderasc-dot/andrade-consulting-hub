@@ -21,7 +21,7 @@ describe("versões do book", () => {
 
   it("indicadores que já são percentuais continuam aparecendo na Versão Equipe", () => {
     expect(INDICADORES.filter((i) => ehPercentual(i.tipo)).map((i) => i.id)).toEqual(["margem", "compras_vendas", "ruptura"]);
-    expect(fraseSemValor(def("margem"), "2026-11", 24.5, 23)).toContain("24,5%");
+    expect(fraseSemValor(def("margem"), "2026-11", 24.5, 23)).toContain("24,50%");
   });
 
   it("mostra cada período em relação ao mês atual", () => {

@@ -60,6 +60,8 @@ export function produtoDe(r: Linha) {
 export const reconhecidas = (ranking: Linha[]) => ranking.filter((r) => { const p = produtoDe(r); return p.codigo && p.vendas > 0; }).length;
 export const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
+/** Margem (fracao) sempre com 2 casas apos a virgula. */
+export const pctMargem = (v: number) => `${(v * 100).toFixed(2).replace(".", ",")}%`;
 
 /** Códigos que a loja tirou do mix: ficam fora das listas de produtos do resumo. */
 export const codigosForaMix = (registros: { codigo: string | null }[]) => new Set(registros.map((r) => num(r.codigo)).filter((c) => c > 0));

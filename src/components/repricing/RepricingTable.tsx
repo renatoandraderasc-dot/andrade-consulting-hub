@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -85,7 +86,7 @@ const RepricingTable = ({ products, onSimulacaoChange, onSelectProduct }: Props)
                   <TableCell className="font-medium text-sm">{p.descricao}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{fmt(p.custo)}</TableCell>
                   <TableCell className="text-right text-sm font-semibold tabular-nums">{fmt(p.precoAtual)}</TableCell>
-                  <TableCell className="text-right text-sm tabular-nums">{p.margem.toFixed(1)}%</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums">{fmtMargem(p.margem)}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{fmt(p.amplaConcorrente)}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{fmt(p.baixaConcorrencia)}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{fmt(p.direto)}</TableCell>

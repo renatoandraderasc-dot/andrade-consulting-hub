@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, Info, Loader2, Search, Store as StoreIcon } from "lucide-react";
@@ -483,8 +484,8 @@ const Pricing = () => {
               <Card label="Venda no Preço do Concorrente" value={brl(kpis.vendaConc)} hint="filtrado" />
               <Card label="Lucro Total" value={brl(kpis.lucroAtual)} hint="filtrado" />
               <Card label="Lucro no Preço do Concorrente" value={brl(kpis.lucroConc)} hint="filtrado" />
-              <Card label="Margem Atual" value={pctFmt(kpis.margemAtual)} hint="filtrado" />
-              <Card label="Margem no Preço do Concorrente" value={pctFmt(kpis.margemConc)} hint="filtrado" />
+              <Card label="Margem Atual" value={fmtMargem(kpis.margemAtual)} hint="filtrado" />
+              <Card label="Margem no Preço do Concorrente" value={fmtMargem(kpis.margemConc)} hint="filtrado" />
             </div>
 
             <PricingTable rows={filtradas} concorrentes={concUsados} semEanTotal={semEanTotal} storeId={storeId} />

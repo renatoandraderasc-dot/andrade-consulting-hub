@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
@@ -550,7 +551,7 @@ const SugestaoMix = () => {
                           <td className="px-3 py-2 text-right whitespace-nowrap font-medium">{brl.format(linha.venda_mes_loja)}</td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">{numero(linha.unid_mes_loja)}</td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">{brl.format(linha.preco_medio)}</td>
-                          <td className="px-3 py-2 text-right whitespace-nowrap">{linha.margem_pct === null ? "—" : percentual(linha.margem_pct)}</td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap">{linha.margem_pct === null ? "—" : fmtMargem(linha.margem_pct)}</td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">{percentual(linha.part_secao_pct, 2)}</td>
                         </tr>
                       ))}

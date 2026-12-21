@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -282,7 +283,7 @@ const MetasSugestao = () => {
     { key: "vendas", label: "Vendas", atual: "atual", anterior: "anterior", fmt: (v: number) => fmtBRL(v), fmtCurto: (v: number) => fmtNum(v / 1000) + "k" },
     { key: "volume", label: "Volume", atual: "volumeAtual", anterior: "volumeAnterior", fmt: (v: number) => fmtNum(v), fmtCurto: (v: number) => fmtNum(v) },
     { key: "mix", label: "Mix", atual: "mixAtual", anterior: "mixAnterior", fmt: (v: number) => fmtNum(v), fmtCurto: (v: number) => fmtNum(v) },
-    { key: "margem", label: "Margem %", atual: "margemAtual", anterior: "margemAnterior", fmt: (v: number) => fmtPct(v), fmtCurto: (v: number) => fmtPct(v) },
+    { key: "margem", label: "Margem %", atual: "margemAtual", anterior: "margemAnterior", fmt: (v: number) => fmtMargem(v), fmtCurto: (v: number) => fmtMargem(v) },
   ] as const;
 
 
@@ -395,7 +396,7 @@ const MetasSugestao = () => {
                       <p className="text-xs text-muted-foreground">Espelho — {MESES[mes]}/{ano - 1}</p>
                       <p className="text-lg font-bold">{fmtBRL(esp?.espelho?.vendas ?? 0)}</p>
                       <p className="text-xs text-muted-foreground">
-                        Margem {fmtPct(esp?.margemEspelhoPct ?? 0)} · Volume {fmtNum(esp?.volumeEspelho ?? 0)}
+                        Margem {fmtMargem(esp?.margemEspelhoPct ?? 0)} · Volume {fmtNum(esp?.volumeEspelho ?? 0)}
                       </p>
                     </div>
                   </>
@@ -446,7 +447,7 @@ const MetasSugestao = () => {
                         <td className="p-1 text-right">{fmtBRL(h.ytdAtual)}</td>
                         <td className="p-1 text-right">{fmtBRL(h.ytdAnterior)}</td>
                         <td className="p-1 text-right">{fmtBRL(c?.espelho?.vendas ?? 0)}</td>
-                        <td className="p-1 text-right">{fmtPct(c?.margemEspelhoPct ?? 0)}</td>
+                        <td className="p-1 text-right">{fmtMargem(c?.margemEspelhoPct ?? 0)}</td>
                         <td className="p-1 text-right">{fmtNum(c?.volumeEspelho ?? 0)}{c?.volumeOrigem === "recente" && "*"}</td>
                         <td className="p-1 text-right">{fmtNum(c?.mixEspelho ?? 0)}{c?.mixOrigem === "recente" && "*"}</td>
                       </tr>
@@ -478,7 +479,7 @@ const MetasSugestao = () => {
                       <td className="p-1 text-right">{fmtBRL(h.ytdAtual)}</td>
                       <td className="p-1 text-right">{fmtBRL(h.ytdAnterior)}</td>
                       <td className="p-1 text-right">{fmtBRL(cres.espelho?.vendas ?? 0)}</td>
-                      <td className="p-1 text-right">{fmtPct(cres.margemEspelhoPct)}</td>
+                      <td className="p-1 text-right">{fmtMargem(cres.margemEspelhoPct)}</td>
                       <td className="p-1 text-right">{fmtNum(cres.volumeEspelho)}{cres.volumeOrigem === "recente" && "*"}</td>
                       <td className="p-1 text-right">{fmtNum(cres.mixEspelho)}{cres.mixOrigem === "recente" && "*"}</td>
                     </tr>
@@ -752,7 +753,7 @@ const MetasSugestao = () => {
                         <td className="p-1 text-right">{fmtBRL(meta)}</td>
                         <td className="p-1 text-right">{fmtPct(cresc * 100)}</td>
                         <td className="p-1 text-right">{fmtPct(ant > 0 ? (meta / ant - 1) * 100 : 0)}</td>
-                        <td className="p-1 text-right">{fmtPct(margem)}</td>
+                        <td className="p-1 text-right">{fmtMargem(margem)}</td>
                         <td className="p-1 text-right">{fmtBRL((meta * margem) / 100)}</td>
                         <td className="p-1 text-right">
                           <input className={`${inputCls} text-right w-24`}

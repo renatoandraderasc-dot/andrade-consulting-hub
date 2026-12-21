@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { useNavigate } from "react-router-dom";
@@ -471,11 +472,11 @@ export default function MargemBaixa() {
 
         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5">
           {[
-            { label: `Produtos abaixo de ${fmtPct(alvo)}`, valor: `${kpi.qtd.toLocaleString("pt-BR")}`, sub: `${kpi.negativos} abaixo do custo` },
+            { label: `Produtos abaixo de ${fmtMargem(alvo)}`, valor: `${kpi.qtd.toLocaleString("pt-BR")}`, sub: `${kpi.negativos} abaixo do custo` },
             { label: "Venda desses produtos", valor: fmtBRL(kpi.venda), sub: `${fmtPct(kpi.participacao)} da venda filtrada` },
-            { label: "Margem desses produtos", valor: fmtPct(kpi.margem), sub: `Filtro inteiro: ${fmtPct(kpi.margemEscopo)}` },
-            { label: `Lucro que falta p/ ${fmtPct(alvo)}`, valor: fmtBRL(kpi.falta), sub: "Se todos chegassem na margem alvo" },
-            { label: "Margem alvo", valor: fmtPct(alvo), sub: "Altere no filtro acima" },
+            { label: "Margem desses produtos", valor: fmtMargem(kpi.margem), sub: `Filtro inteiro: ${fmtMargem(kpi.margemEscopo)}` },
+            { label: `Lucro que falta p/ ${fmtMargem(alvo)}`, valor: fmtBRL(kpi.falta), sub: "Se todos chegassem na margem alvo" },
+            { label: "Margem alvo", valor: fmtMargem(alvo), sub: "Altere no filtro acima" },
           ].map((c) => (
             <Card key={c.label} className="p-4">
               <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{c.label}</div>
@@ -516,7 +517,7 @@ export default function MargemBaixa() {
                     {th("margem", "Margem", true)}
                     {th("precoMedio", "Preço médio", true)}
                     {th("custoMedio", "Custo médio", true)}
-                    <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Preço p/ {fmtPct(alvo)}</th>
+                    <th className="px-3 py-2 font-medium whitespace-nowrap text-right">Preço p/ {fmtMargem(alvo)}</th>
                     {th("falta", "Lucro que falta", true)}
                   </tr>
                 </thead>
@@ -538,7 +539,7 @@ export default function MargemBaixa() {
                         <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.venda)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.custo)}</td>
                         <td className={`px-3 py-2 text-right tabular-nums ${l.lucro < 0 ? "text-destructive" : ""}`}>{fmtBRL(l.lucro)}</td>
-                        <td className={`px-3 py-2 text-right tabular-nums text-sm ${corMargem(l.margem)}`}>{fmtPct(l.margem)}</td>
+                        <td className={`px-3 py-2 text-right tabular-nums text-sm ${corMargem(l.margem)}`}>{fmtMargem(l.margem)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.precoMedio)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(l.custoMedio)}</td>
                         <td className="px-3 py-2 text-right tabular-nums font-semibold text-primary">{sugerido ? fmtBRL(sugerido) : "—"}</td>

@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { Store, TrendingUp, DollarSign, Percent, BarChart3, RefreshCw } from "lucide-react";
@@ -254,7 +255,7 @@ export default function VendasLojaSection({ storeId, startDate, endDate, categor
     },
     {
       label: "Meta — Margem %",
-      value: fmtPct(totals.margemMeta),
+      value: fmtMargem(totals.margemMeta),
       icon: Percent,
     },
     {
@@ -282,8 +283,8 @@ export default function VendasLojaSection({ storeId, startDate, endDate, categor
     },
     {
       label: "Projeção — Margem %",
-      value: fmtPct(margemProj),
-      sub: `Meta ${fmtPct(totals.margemMeta)}`,
+      value: fmtMargem(margemProj),
+      sub: `Meta ${fmtMargem(totals.margemMeta)}`,
       icon: Percent,
       pct: totals.margemMeta > 0 ? (margemProj / totals.margemMeta) * 100 : 0,
     },

@@ -1,3 +1,4 @@
+import { decMargem, fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, FileDown, GitCompare, Presentation, RefreshCw } from "lucide-react";
 import {
@@ -489,7 +490,7 @@ export default function PainelComparativo() {
         {!carregando && atual.length > 0 && (
           <div className="grid gap-4 xl:grid-cols-2">
             {INDICADORES.map((ind) => {
-              const f = fmt(ind.formato);
+              const f = ind.key === "margem" ? (v: number) => fmtMargem(v) : fmt(ind.formato);
               const serie = dados.map(({ r, ant }) => {
                 const v = ind.valor(r, ctx);
                 const va = ind.valor(ant, ctx);
@@ -532,7 +533,7 @@ export default function PainelComparativo() {
                           <Bar key={s.key} dataKey={s.key} name={s.nome} fill={s.cor} radius={[4, 4, 0, 0]}>
                             {i === 0 && ind.series.length <= 2 && (
                               <LabelList dataKey={s.key} position="top" fontSize={9}
-                                formatter={(v: number) => (ind.formato === "percentual" ? nf1.format(Number(v)) : nf0.format(Math.round(Number(v))))} />
+                                formatter={(v: number) => (ind.key === "margem" ? decMargem(Number(v)) : ind.formato === "percentual" ? nf1.format(Number(v)) : nf0.format(Math.round(Number(v))))} />
                             )}
                           </Bar>
                         ))}

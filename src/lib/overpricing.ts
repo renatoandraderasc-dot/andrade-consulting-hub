@@ -311,8 +311,8 @@ export function avisoItem(i: ItemRascunho, cfg: ConfigOverpricing, regra: RegraR
   if (r2(i.precoProgramado) <= r2(i.precoAtual)) return "o preço programado precisa ser maior que o atual";
   const s = simular(i);
   if (s.aumentoPct > cfg.limite_reajuste_pct + 0.005) return `reajuste de ${s.aumentoPct.toFixed(1)}% acima do limite de ${cfg.limite_reajuste_pct}%`;
-  if (s.margemProgramada !== null && cfg.margem_maxima_pct !== null && s.margemProgramada > cfg.margem_maxima_pct + 0.005) return `margem de ${s.margemProgramada.toFixed(1)}% acima da máxima de ${cfg.margem_maxima_pct}%`;
-  if (s.margemProgramada !== null && cfg.margem_minima_pct !== null && s.margemProgramada < cfg.margem_minima_pct - 0.005) return `margem de ${s.margemProgramada.toFixed(1)}% abaixo da mínima de ${cfg.margem_minima_pct}%`;
+  if (s.margemProgramada !== null && cfg.margem_maxima_pct !== null && s.margemProgramada > cfg.margem_maxima_pct + 0.005) return `margem de ${s.margemProgramada.toFixed(2).replace(".", ",")}% acima da máxima de ${cfg.margem_maxima_pct}%`;
+  if (s.margemProgramada !== null && cfg.margem_minima_pct !== null && s.margemProgramada < cfg.margem_minima_pct - 0.005) return `margem de ${s.margemProgramada.toFixed(2).replace(".", ",")}% abaixo da mínima de ${cfg.margem_minima_pct}%`;
   if (regra === "definido" && !(Number(i.precoRetorno) > 0)) return "falta o preço de retorno";
   return null;
 }

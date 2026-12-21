@@ -2,6 +2,7 @@
  * Resumo em texto dos números de cada página do Book, enviado à IA, e a conferência de que os
  * textos devolvidos só citam números que estavam nesse resumo. Sem acesso a banco.
  */
+import { fmtMargem } from "@/lib/formatoMargem";
 import { moeda, pct, pctSinal, somarMeses } from "@/lib/carteira";
 import {
   INDICADORES, acumuladoPorDepartamento, categoriasQueMaisVariaram, comparar, deptosDoMes, formatarValor,
@@ -27,7 +28,7 @@ export function montarResumoBook(d: EntradaResumo, mes: string): PaginaResumo[] 
   const out: PaginaResumo[] = [];
 
   const geral = INDICADORES.filter((i) => a[i.campo] != null)
-    .map((i) => `${i.titulo}: ${formatarValor(i.tipo, a[i.campo]!)} (contra o mês anterior: ${comparar(i, a[i.campo], b[i.campo]).texto}; contra o mesmo mês do ano anterior: ${comparar(i, a[i.campo], c[i.campo]).texto})`);
+    .map((i) => `${i.titulo}: ${formatarValor(i.tipo, a[i.campo]!, i.casas)} (contra o mês anterior: ${comparar(i, a[i.campo], b[i.campo]).texto}; contra o mesmo mês do ano anterior: ${comparar(i, a[i.campo], c[i.campo]).texto})`);
   if (geral.length) out.push({ id: "resumo", titulo: `Resumo de ${nomeMes(mes)}`, linhas: geral });
 
   for (const i of INDICADORES) {
@@ -35,10 +36,10 @@ export function montarResumoBook(d: EntradaResumo, mes: string): PaginaResumo[] 
     if (atual == null) continue;
     const ref = (rotulo: string, m: string, base: number | null) => base == null
       ? `${rotulo} (${nomeMes(m)}): sem histórico`
-      : `${rotulo} (${nomeMes(m)}): ${formatarValor(i.tipo, base)}; mês atual contra este: ${comparar(i, atual, base).texto}`;
+      : `${rotulo} (${nomeMes(m)}): ${formatarValor(i.tipo, base, i.casas)}; mês atual contra este: ${comparar(i, atual, base).texto}`;
     out.push({
       id: i.id, titulo: i.titulo + (i.subirRuim ? " (quanto menor, melhor)" : ""),
-      linhas: [`Mês atual (${nomeMes(mes)}): ${formatarValor(i.tipo, atual)}`, ref("Mês anterior", mAnt, b[i.campo]), ref("Mesmo mês do ano anterior", mAno, c[i.campo])],
+      linhas: [`Mês atual (${nomeMes(mes)}): ${formatarValor(i.tipo, atual, i.casas)}`, ref("Mês anterior", mAnt, b[i.campo]), ref("Mesmo mês do ano anterior", mAno, c[i.campo])],
     });
   }
 
@@ -68,7 +69,7 @@ export function montarResumoBook(d: EntradaResumo, mes: string): PaginaResumo[] 
       `Faturamento no mês: ${moeda(ind.faturamento)} (contra o mês anterior: ${comparar(fat, ind.faturamento, indicadoresDoMes(fontes[mAnt], dep.chave).faturamento).texto}; contra o mesmo mês do ano anterior: ${comparar(fat, ind.faturamento, indicadoresDoMes(fontes[mAno], dep.chave).faturamento).texto})`,
     ];
     if (a.faturamento) linhas.push(`Participação no faturamento da loja: ${pct((ind.faturamento / a.faturamento) * 100)}`);
-    if (ind.margemPct != null) linhas.push(`Margem: ${pct(ind.margemPct)}`);
+    if (ind.margemPct != null) linhas.push(`Margem: ${fmtMargem(ind.margemPct)}`);
     if (ind.comprasVendasPct != null && ind.compras != null) linhas.push(`Compras contra vendas: ${pct(ind.comprasVendasPct)} (${moeda(ind.compras)} de compras)`);
     if (anteriores.get(dep.chave)) {
       const cats = categoriasQueMaisVariaram(dep.categorias, anteriores.get(dep.chave)!.categorias, 3);

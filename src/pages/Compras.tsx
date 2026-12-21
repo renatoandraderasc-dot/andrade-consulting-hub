@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { chamarRelatorio, avisoRelatorio, pick as col, num } from "@/lib/vrReport";
@@ -1229,8 +1230,8 @@ const Compras = () => {
                               </td>
                               <td className="py-2 px-2 text-right tabular-nums">{fmtBRL(g.venda)}</td>
                               <td className="py-2 px-2 text-right tabular-nums">{fmtBRL(g.cmv)}</td>
-                              <td className="py-2 px-2 text-right tabular-nums">{fmtPct(g.margem)}</td>
-                              <td className="py-2 px-2 text-right tabular-nums">{fmtPct(g.markup)}</td>
+                              <td className="py-2 px-2 text-right tabular-nums">{fmtMargem(g.margem)}</td>
+                              <td className="py-2 px-2 text-right tabular-nums">{fmtMargem(g.markup)}</td>
                               <td className="py-2 px-2 text-right tabular-nums">{fmtBRL(g.compra)}</td>
                               <td className={`py-2 px-2 text-right tabular-nums ${excessoOuSaldoDe(g) < 0 ? "text-red-500" : "text-emerald-500"}`}>{fmtBRL(excessoOuSaldoDe(g))}</td>
                               <td className="py-2 px-2 text-right tabular-nums">{fmtPct(g.cv)}</td>
@@ -1259,8 +1260,8 @@ const Compras = () => {
                                     </td>
                                     <td className="py-2 px-2 text-right tabular-nums">{fmtBRL(s.venda)}</td>
                                     <td className="py-2 px-2 text-right tabular-nums">{fmtBRL(s.cmv)}</td>
-                                    <td className="py-2 px-2 text-right tabular-nums">{fmtPct(s.margem)}</td>
-                                    <td className="py-2 px-2 text-right tabular-nums">{fmtPct(s.markup)}</td>
+                                    <td className="py-2 px-2 text-right tabular-nums">{fmtMargem(s.margem)}</td>
+                                    <td className="py-2 px-2 text-right tabular-nums">{fmtMargem(s.markup)}</td>
                                     <td className="py-2 px-2 text-right tabular-nums">{fmtBRL(s.compra)}</td>
                                     <td className={`py-2 px-2 text-right tabular-nums ${excessoOuSaldoDe(s) < 0 ? "text-red-500" : "text-emerald-500"}`}>{fmtBRL(excessoOuSaldoDe(s))}</td>
                                     <td className="py-2 px-2 text-right tabular-nums">{fmtPct(s.cv)}</td>
@@ -1294,8 +1295,8 @@ const Compras = () => {
                                          <td className="py-1.5 pl-14 text-muted-foreground"><span className="inline-flex items-center gap-1">{abertoSub ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}{subgrupo} ({itens.length})</span></td>
                                          <td className="py-1.5 px-2 text-right tabular-nums">{fmtBRL(soma.venda)}</td>
                                          <td className="py-1.5 px-2 text-right tabular-nums">{fmtBRL(soma.cmv)}</td>
-                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtPct(margemSub)}</td>
-                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtPct(markupSub)}</td>
+                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtMargem(margemSub)}</td>
+                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtMargem(markupSub)}</td>
                                          <td className="py-1.5 px-2 text-right tabular-nums">{fmtBRL(soma.compra)}</td>
                                          <td className={`py-1.5 px-2 text-right tabular-nums ${excessoSub < 0 ? "text-red-500" : "text-emerald-500"}`}>{fmtBRL(excessoSub)}</td>
                                          <td className="py-1.5 px-2 text-right tabular-nums">{fmtPct(soma.venda > 0 ? (soma.compra / soma.venda) * 100 : 0)}</td>
@@ -1314,8 +1315,8 @@ const Compras = () => {
                                         </td>
                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtBRL(p.venda)}</td>
                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtBRL(p.cmv)}</td>
-                                        <td className="py-1.5 px-2 text-right tabular-nums">{fmtPct(margem)}</td>
-                                        <td className="py-1.5 px-2 text-right tabular-nums">{fmtPct(markup)}</td>
+                                        <td className="py-1.5 px-2 text-right tabular-nums">{fmtMargem(margem)}</td>
+                                        <td className="py-1.5 px-2 text-right tabular-nums">{fmtMargem(markup)}</td>
                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtBRL(p.compra)}</td>
                                         <td className={`py-1.5 px-2 text-right tabular-nums ${excessoOuSaldo < 0 ? "text-red-500" : "text-emerald-500"}`}>{fmtBRL(excessoOuSaldo)}</td>
                                         <td className="py-1.5 px-2 text-right tabular-nums">{fmtPct(p.venda > 0 ? (p.compra / p.venda) * 100 : 0)}</td>
@@ -1339,8 +1340,8 @@ const Compras = () => {
                         <td className="py-3">Total</td>
                         <td className="py-3 px-2 text-right tabular-nums">{fmtBRL(cvTotais.venda)}</td>
                         <td className="py-3 px-2 text-right tabular-nums">{fmtBRL(cvTotais.cmv)}</td>
-                        <td className="py-3 px-2 text-right tabular-nums">{fmtPct(cvTotais.venda > 0 ? ((cvTotais.venda - cvTotais.cmv) / cvTotais.venda) * 100 : 0)}</td>
-                        <td className="py-3 px-2 text-right tabular-nums">{fmtPct(cvTotais.cmv > 0 ? ((cvTotais.venda - cvTotais.cmv) / cvTotais.cmv) * 100 : 0)}</td>
+                        <td className="py-3 px-2 text-right tabular-nums">{fmtMargem(cvTotais.venda > 0 ? ((cvTotais.venda - cvTotais.cmv) / cvTotais.venda) * 100 : 0)}</td>
+                        <td className="py-3 px-2 text-right tabular-nums">{fmtMargem(cvTotais.cmv > 0 ? ((cvTotais.venda - cvTotais.cmv) / cvTotais.cmv) * 100 : 0)}</td>
                         <td className="py-3 px-2 text-right tabular-nums">{fmtBRL(cvTotais.compra)}</td>
                         <td className={`py-3 px-2 text-right tabular-nums ${cvExcessoLiquido > 0 ? "text-red-500" : "text-emerald-500"}`}>{fmtBRL(-cvExcessoLiquido)}</td>
                         <td className="py-3 px-2 text-right tabular-nums">{fmtPct(cvTotais.venda > 0 ? (cvTotais.compra / cvTotais.venda) * 100 : 0)}</td>

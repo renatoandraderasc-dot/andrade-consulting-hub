@@ -321,8 +321,8 @@ export function recusaItem(i: ItemEntrada, lim: LimitesValidacao, regra: RegraRe
   const pct = (i.preco_programado / i.preco_original - 1) * 100;
   if (pct > lim.limite_reajuste_pct + 0.005) return `reajuste de ${pct.toFixed(1)}% acima do limite de ${lim.limite_reajuste_pct}%`;
   const m = margemPct(i.preco_programado, i.custo);
-  if (m !== null && lim.margem_maxima_pct !== null && m > lim.margem_maxima_pct + 0.005) return `margem de ${m.toFixed(1)}% acima da maxima de ${lim.margem_maxima_pct}%`;
-  if (m !== null && lim.margem_minima_pct !== null && m < lim.margem_minima_pct - 0.005) return `margem de ${m.toFixed(1)}% abaixo da minima de ${lim.margem_minima_pct}%`;
+  if (m !== null && lim.margem_maxima_pct !== null && m > lim.margem_maxima_pct + 0.005) return `margem de ${m.toFixed(2).replace(".", ",")}% acima da maxima de ${lim.margem_maxima_pct}%`;
+  if (m !== null && lim.margem_minima_pct !== null && m < lim.margem_minima_pct - 0.005) return `margem de ${m.toFixed(2).replace(".", ",")}% abaixo da minima de ${lim.margem_minima_pct}%`;
   if (regra === "definido" && !(Number(i.preco_retorno_definido) > 0)) return "falta o preco de retorno";
   return null;
 }

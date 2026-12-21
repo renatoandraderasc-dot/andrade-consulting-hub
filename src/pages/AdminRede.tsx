@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { Fragment as FragmentWithKey, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import * as XLSX from "xlsx";
@@ -50,10 +51,10 @@ type MetricKey =
   | "faturamento" | "arrecadacao" | "margem_pct" | "compras"
   | "pct_compras_vendas" | "volume" | "cupons" | "ticket_medio";
 
-const METRICAS: { key: MetricKey; label: string; tipo: "money" | "pct" | "vol" | "int" }[] = [
+const METRICAS: { key: MetricKey; label: string; tipo: "money" | "pct" | "margem" | "vol" | "int" }[] = [
   { key: "faturamento", label: "Faturamento", tipo: "money" },
   { key: "arrecadacao", label: "Arrecadação", tipo: "money" },
-  { key: "margem_pct", label: "Margem %", tipo: "pct" },
+  { key: "margem_pct", label: "Margem %", tipo: "margem" },
   { key: "compras", label: "Compras", tipo: "money" },
   { key: "pct_compras_vendas", label: "% Compras x Vendas", tipo: "pct" },
   { key: "volume", label: "Volume", tipo: "vol" },
@@ -73,9 +74,10 @@ const pct = (n: number) => `${n.toLocaleString("pt-BR", { minimumFractionDigits:
 const vol = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const int = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
-function fmt(valor: number | null, tipo: "money" | "pct" | "vol" | "int") {
+function fmt(valor: number | null, tipo: "money" | "pct" | "margem" | "vol" | "int") {
   if (valor === null || !isFinite(valor)) return "—";
   if (tipo === "money") return money(valor);
+  if (tipo === "margem") return fmtMargem(valor);
   if (tipo === "pct") return pct(valor);
   if (tipo === "vol") return vol(valor);
   return int(valor);

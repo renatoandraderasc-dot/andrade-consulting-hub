@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -117,7 +118,7 @@ const HistoricoPrecosTab = ({ storeId }: Props) => {
                 <TableCell className="font-mono text-[11px] text-muted-foreground">{r.ean || "—"}</TableCell>
                 <TableCell className="text-right text-sm tabular-nums">{brl(r.preco_anterior)}</TableCell>
                 <TableCell className="text-right text-sm font-semibold tabular-nums">{brl(r.preco_aplicado)}</TableCell>
-                <TableCell className="text-right text-xs tabular-nums">{r.margem_meta == null ? "—" : `${Number(r.margem_meta).toFixed(2)}%`}</TableCell>
+                <TableCell className="text-right text-xs tabular-nums">{fmtMargem(r.margem_meta)}</TableCell>
                 <TableCell className="text-center">
                   <Badge variant="outline" className="text-[10px]">{r.propagou_familia ? "Sim" : "Não"}</Badge>
                 </TableCell>

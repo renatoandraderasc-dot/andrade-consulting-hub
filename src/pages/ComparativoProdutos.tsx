@@ -1,3 +1,4 @@
+import { decMargem, fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import * as XLSX from "xlsx";
@@ -88,7 +89,7 @@ function Variacao({ a, b, pp = false, invertido = false }: { a: number; b: numbe
   const cor = neutro ? "text-muted-foreground" : bom ? "text-success" : "text-destructive";
   return (
     <span className={`inline-flex items-center justify-end gap-0.5 font-semibold tabular-nums ${cor}`}>
-      <Icone className="h-3 w-3" />{d > 0 ? "+" : ""}{nf1.format(d)}{pp ? " p.p." : "%"}
+      <Icone className="h-3 w-3" />{d > 0 ? "+" : ""}{pp ? decMargem(d) : nf1.format(d)}{pp ? " p.p." : "%"}
     </span>
   );
 }
@@ -458,7 +459,7 @@ export default function ComparativoProdutos() {
     { met: "volume", titulo: "Volume", fmt: fmtQtd },
     { met: "custo", titulo: "Custo", fmt: fmtBRL, invertido: true },
     { met: "lucro", titulo: "Lucro", fmt: fmtBRL },
-    { met: "margem", titulo: "Margem", fmt: fmtPct, pp: true },
+    { met: "margem", titulo: "Margem", fmt: (v: number) => fmtMargem(v), pp: true },
     ...(nivel === "produto"
       ? [{ met: "preco" as Metrica, titulo: "Preço médio", fmt: fmtBRL }]
       : [{ met: "mix" as Metrica, titulo: "Mix (itens)", fmt: (v: number) => nf0.format(v) }]),
@@ -483,7 +484,7 @@ export default function ComparativoProdutos() {
     { t: "Faturamento", a: fmtBRL(totais.a.venda), b: fmtBRL(totais.b.venda), v: <Variacao a={totais.a.venda} b={totais.b.venda} /> },
     { t: "Volume", a: fmtQtd(totais.a.volume), b: fmtQtd(totais.b.volume), v: <Variacao a={totais.a.volume} b={totais.b.volume} /> },
     { t: "Custo", a: fmtBRL(totais.a.custo), b: fmtBRL(totais.b.custo), v: <Variacao a={totais.a.custo} b={totais.b.custo} invertido /> },
-    { t: "Lucro / Margem", a: `${fmtBRL(totais.a.lucro)} · ${fmtPct(margemPct(totais.a))}`, b: `${fmtBRL(totais.b.lucro)} · ${fmtPct(margemPct(totais.b))}`, v: <Variacao a={margemPct(totais.a)} b={margemPct(totais.b)} pp /> },
+    { t: "Lucro / Margem", a: `${fmtBRL(totais.a.lucro)} · ${fmtMargem(margemPct(totais.a))}`, b: `${fmtBRL(totais.b.lucro)} · ${fmtMargem(margemPct(totais.b))}`, v: <Variacao a={margemPct(totais.a)} b={margemPct(totais.b)} pp /> },
     { t: "Cupons", a: totais.cupA === null ? "—" : nf0.format(totais.cupA), b: totais.cupB === null ? "—" : nf0.format(totais.cupB),
       v: totais.cupA && totais.cupB ? <Variacao a={totais.cupA} b={totais.cupB} /> : <span className="text-[11px] text-muted-foreground">só para loja ou departamento inteiro</span> },
     { t: "Ticket médio", a: ticket(totais.a.venda, totais.cupA), b: ticket(totais.b.venda, totais.cupB),

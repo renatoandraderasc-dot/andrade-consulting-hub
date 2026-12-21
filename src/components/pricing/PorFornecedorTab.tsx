@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { Loader2, Search, Download, Info, X } from "lucide-react";
@@ -369,7 +370,7 @@ const PorFornecedorTab = ({ storeId }: Props) => {
         Estoque: l.estoque,
         "Qtd vendida": l.qtdVendida,
         "Valor vendido": l.valorVendido,
-        "Markup %": markup(l)?.toFixed(1) ?? "",
+        "Markup %": markup(l)?.toFixed(2) ?? "",
         "Markdown %": markdown(l)?.toFixed(1) ?? "",
         "Margem R$": margemRs(l),
       };
@@ -618,13 +619,13 @@ const PorFornecedorTab = ({ storeId }: Props) => {
                       <TableCell className="text-right text-sm tabular-nums">{l.estoque.toLocaleString("pt-BR")}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{l.qtdVendida.toLocaleString("pt-BR")}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{brl(l.valorVendido)}</TableCell>
-                      <TableCell className="text-right text-sm tabular-nums border-l border-border bg-blue-50/60 dark:bg-blue-950/20">{pct(mk)}</TableCell>
-                      <TableCell className="text-right text-sm tabular-nums bg-green-50/60 dark:bg-green-950/20">{pct(md)}</TableCell>
+                      <TableCell className="text-right text-sm tabular-nums border-l border-border bg-blue-50/60 dark:bg-blue-950/20">{fmtMargem(mk)}</TableCell>
+                      <TableCell className="text-right text-sm tabular-nums bg-green-50/60 dark:bg-green-950/20">{fmtMargem(md)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{brl(margemRs(l))}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">
                         {regra ? (
                           <span className="inline-flex items-center gap-1 justify-end">
-                            {Number(regra.margem_pct).toFixed(2)}%
+                            {fmtMargem(Number(regra.margem_pct))}
                             <Badge variant="outline" className="text-[9px] capitalize">{regra.tipo}</Badge>
                           </span>
                         ) : (

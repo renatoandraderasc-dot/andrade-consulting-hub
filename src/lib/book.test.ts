@@ -43,7 +43,7 @@ describe("book", () => {
     expect(comparar(def("faturamento"), 105, 100)).toMatchObject({ texto: "+5,0%", cor: "verde" });
     expect(comparar(def("faturamento"), 96, 100).cor).toBe("ambar");
     expect(comparar(def("faturamento"), 90, 100).cor).toBe("vermelho");
-    expect(comparar(def("margem"), 28.5, 30)).toMatchObject({ texto: "-1,5 p.p.", cor: "ambar" });
+    expect(comparar(def("margem"), 28.5, 30)).toMatchObject({ texto: "-1,50 p.p.", cor: "ambar" });
     expect(comparar(def("ruptura"), 6, 4)).toMatchObject({ texto: "+2,0 p.p.", cor: "vermelho" });
     expect(comparar(def("ruptura"), 3, 4).cor).toBe("verde");
     expect(comparar(def("faturamento"), 100, null)).toMatchObject({ texto: "sem histórico", cor: "cinza" });

@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useMemo, useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -168,7 +169,7 @@ const ImportarMargensDialog = ({ open, onOpenChange, storeId, linhas, onImportad
                   <TableCell className="font-mono text-[11px]">{l.ean || "—"}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{l.custo == null ? "—" : formatBRL(l.custo)}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums font-semibold">{formatBRL(l.precoNovo)}</TableCell>
-                  <TableCell className="text-right text-sm tabular-nums">{l.margem == null ? "—" : `${l.margem.toFixed(2)}%`}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums">{fmtMargem(l.margem)}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{formatBRL(l.precoNovo)}</TableCell>
                   <TableCell>
                     <Badge variant="secondary" className={`text-[10px] ${corStatus[l.status]}`}>{rotuloStatus[l.status]}</Badge>

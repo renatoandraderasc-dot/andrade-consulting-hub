@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as XLSX from "xlsx";
@@ -26,7 +27,7 @@ type Ind = "vendas" | "lucro" | "volume" | "mix" | "margem";
 const INDICADORES: { key: Ind; label: string; fmt: (n: number) => string }[] = [
   { key: "vendas", label: "Faturamento", fmt: fmtBRL },
   { key: "lucro", label: "Lucro", fmt: fmtBRL },
-  { key: "margem", label: "Margem %", fmt: (n) => `${fmtPct(n)}` },
+  { key: "margem", label: "Margem %", fmt: (n) => `${fmtMargem(n)}` },
   { key: "volume", label: "Volume", fmt: fmtNum },
   { key: "mix", label: "Mix", fmt: fmtNum },
 ];

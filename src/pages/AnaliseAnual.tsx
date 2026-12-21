@@ -1,3 +1,5 @@
+import { fmtMargem } from "@/lib/formatoMargem";
+import {  } from "@/lib/formatoMargem";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -51,6 +53,7 @@ const nfInt = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const fmtNum = (v: number | null) => (v == null || !isFinite(v) ? "" : nfInt.format(Math.round(v)));
 const fmtPct = (v: number | null) =>
   v == null || !isFinite(v) ? "" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+const fmtMargemAnual = (v: number | null) => fmtMargem(v, "");
 
 const AnaliseAnual = () => {
   const { user, isAdmin, loading: authLoading } = useAuth();
@@ -670,18 +673,18 @@ const AnaliseAnual = () => {
                 {linha.meses.map((v, i) => (
                   <td key={i} className="px-2 py-1.5 border border-border text-right tabular-nums">
                     {tipo === "margem"
-                      ? fmtPct(v || null)
+                      ? fmtMargemAnual(v || null)
                       : (v ? fmtNum(v) : "")}
                   </td>
                 ))}
                 <td className="px-2 py-1.5 border border-border text-right font-semibold tabular-nums">
                   {tipo === "margem"
-                    ? fmtPct(linha.meses.filter(Boolean).length ? soma(linha.meses) / linha.meses.filter(Boolean).length : null)
+                    ? fmtMargemAnual(linha.meses.filter(Boolean).length ? soma(linha.meses) / linha.meses.filter(Boolean).length : null)
                     : fmtNum(totalDe(linha))}
                 </td>
                 <td className="px-2 py-1.5 border border-border text-right font-semibold tabular-nums bg-muted/30">
                   {tipo === "margem"
-                    ? fmtPct(linha.meses.slice(0, mesCorte).filter(Boolean).length
+                    ? fmtMargemAnual(linha.meses.slice(0, mesCorte).filter(Boolean).length
                         ? soma(linha.meses.slice(0, mesCorte)) / linha.meses.slice(0, mesCorte).filter(Boolean).length
                         : null)
                     : fmtNum(acumDe(linha))}
@@ -756,12 +759,12 @@ const AnaliseAnual = () => {
       const preenchidosAcum = l.meses.slice(0, mesCorte).filter(Boolean).length;
       return [
         String(l.ano),
-        ...l.meses.map((v) => (tipo === "margem" ? fmtPct(v || null) : (v ? fmtNum(v) : ""))),
+        ...l.meses.map((v) => (tipo === "margem" ? fmtMargemAnual(v || null) : (v ? fmtNum(v) : ""))),
         tipo === "margem"
-          ? fmtPct(preenchidos ? soma(l.meses) / preenchidos : null)
+          ? fmtMargemAnual(preenchidos ? soma(l.meses) / preenchidos : null)
           : fmtNum(soma(l.meses)),
         tipo === "margem"
-          ? fmtPct(preenchidosAcum ? soma(l.meses.slice(0, mesCorte)) / preenchidosAcum : null)
+          ? fmtMargemAnual(preenchidosAcum ? soma(l.meses.slice(0, mesCorte)) / preenchidosAcum : null)
           : fmtNum(acum(l.meses)),
       ];
     });

@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -151,8 +152,8 @@ const DailyMetricsTable = ({ data }: { data: DailyRow[] }) => {
                   <td className="px-3 py-2 text-right border-l border-border/60">{fmt(row.metaLucro)}</td>
                   <td className="px-3 py-2 text-right"><StatusIcon ok={lucroOk} /> {fmt(row.realizadoLucro)}</td>
                   <PctCell real={row.realizadoLucro} meta={row.metaLucro} money />
-                  <td className="px-3 py-2 text-right border-l border-border/60">{pct(row.metaMargemPct)}</td>
-                  <td className="px-3 py-2 text-right"><StatusIcon ok={margemOk} /> {pct(row.realizadoMargemPct)}</td>
+                  <td className="px-3 py-2 text-right border-l border-border/60">{fmtMargem(row.metaMargemPct)}</td>
+                  <td className="px-3 py-2 text-right"><StatusIcon ok={margemOk} /> {fmtMargem(row.realizadoMargemPct)}</td>
                   <PctCell real={row.realizadoMargemPct} meta={row.metaMargemPct} />
                   <td className="px-3 py-2 text-right border-l border-border/60">{fmt(row.metaVolume)}</td>
                   <td className="px-3 py-2 text-right"><StatusIcon ok={volumeOk} /> {fmt(row.realizadoVolume)}</td>
@@ -171,8 +172,8 @@ const DailyMetricsTable = ({ data }: { data: DailyRow[] }) => {
               <td className="px-3 py-2.5 text-right border-l border-border">{fmt(t.metaLucro)}</td>
               <td className="px-3 py-2.5 text-right">{fmt(t.realizadoLucro)}</td>
               <td className="px-3 py-2.5 text-right">{pct(pctAting(t.realizadoLucro, t.metaLucro))}</td>
-              <td className="px-3 py-2.5 text-right border-l border-border">{pct(metaMargemTotal)}</td>
-              <td className="px-3 py-2.5 text-right">{pct(realMargemTotal)}</td>
+              <td className="px-3 py-2.5 text-right border-l border-border">{fmtMargem(metaMargemTotal)}</td>
+              <td className="px-3 py-2.5 text-right">{fmtMargem(realMargemTotal)}</td>
               <td className="px-3 py-2.5 text-right">{pct(pctAting(realMargemTotal, metaMargemTotal))}</td>
               <td className="px-3 py-2.5 text-right border-l border-border">{fmt(t.metaVolume)}</td>
               <td className="px-3 py-2.5 text-right">{fmt(t.realizadoVolume)}</td>

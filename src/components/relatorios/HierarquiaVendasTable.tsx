@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useMemo, useState } from "react";
 import { ChevronRight, Download, RefreshCw, Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -137,7 +138,7 @@ export default function HierarquiaVendasTable({ storeId, inicio, fim, title }: P
           <span className="text-right text-xs tabular-nums">{formatBRL(no.vendas)}</span>
           <span className="text-right text-xs tabular-nums">{pct(part)}</span>
           <span className="text-right text-xs tabular-nums">{formatBRL(no.lucro)}</span>
-          <span className="text-right text-xs tabular-nums">{pct(margem)}</span>
+          <span className="text-right text-xs tabular-nums">{fmtMargem(margem)}</span>
         </button>
         {aberto && no.filhos?.map((f) => renderNo(f, nivel + 1))}
       </div>
@@ -201,7 +202,7 @@ export default function HierarquiaVendasTable({ storeId, inicio, fim, title }: P
                 {formatBRL(filtradas.reduce((s, l) => s + l.lucro, 0))}
               </span>
               <span className="text-right tabular-nums">
-                {pct(
+                {fmtMargem(
                   totalFiltrado > 0
                     ? (filtradas.reduce((s, l) => s + l.lucro, 0) / totalFiltrado) * 100
                     : 0,

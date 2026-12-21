@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -366,7 +367,7 @@ const MontagemTab = (p: Props) => {
                     <td className="py-1.5 pr-2 text-right">{i.custo != null ? formatBRL(i.custo) : "—"}</td>
                     <td className="py-1.5 pr-2 text-right">{i.pmz != null ? formatBRL(i.pmz) : "—"}</td>
                     <td className="py-1.5 pr-2 text-right">{i.venda_atual != null ? formatBRL(i.venda_atual) : "—"}</td>
-                    <td className="py-1.5 pr-2 text-right">{pct(i.margem_atual)}</td>
+                    <td className="py-1.5 pr-2 text-right">{fmtMargem(i.margem_atual)}</td>
                     <td className="py-1.5 pr-2 text-right whitespace-nowrap">
                       {(() => {
                         const m = (i.motivo ?? {}) as Record<string, unknown>;
@@ -502,7 +503,7 @@ const MontagemTab = (p: Props) => {
                         }
                       />
                     </td>
-                    <td className="py-1.5 pr-2 text-right font-medium">{pct(i.margem_oferta)}</td>
+                    <td className="py-1.5 pr-2 text-right font-medium">{fmtMargem(i.margem_oferta)}</td>
                     {p.usaClube && (
                       <td className="py-1.5 pr-2 text-right">
                         <Input
@@ -520,7 +521,7 @@ const MontagemTab = (p: Props) => {
                         />
                       </td>
                     )}
-                    {p.usaClube && <td className="py-1.5 pr-2 text-right font-medium">{pct(i.margem_clube)}</td>}
+                    {p.usaClube && <td className="py-1.5 pr-2 text-right font-medium">{fmtMargem(i.margem_clube)}</td>}
                     <td className="py-1.5 pr-2">
                       <div className="flex items-center gap-1 justify-end">
                         {i.alerta && !i.ciente && (
@@ -604,7 +605,7 @@ const MontagemTab = (p: Props) => {
             Preenchidos: <strong className="text-foreground">{preenchidos}</strong> / {linhas.length} posições
           </span>
           <span>
-            Margem média ponderada: <strong className="text-foreground">{pct(margemPond)}</strong>
+            Margem média ponderada: <strong className="text-foreground">{fmtMargem(margemPond)}</strong>
           </span>
           <span>
             Investimento estimado: <strong className="text-foreground">{formatBRL(invest)}</strong>

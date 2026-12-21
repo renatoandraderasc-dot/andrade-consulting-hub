@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -62,7 +63,7 @@ const SimulacaoPanel = ({ product, onClose }: Props) => {
           </div>
           <div>
             <span className="text-muted-foreground text-xs">Margem Atual</span>
-            <p className="font-semibold">{product.margem.toFixed(1)}%</p>
+            <p className="font-semibold">{fmtMargem(product.margem)}</p>
           </div>
           <div>
             <span className="text-muted-foreground text-xs">Menor Concorrência</span>
@@ -86,7 +87,7 @@ const SimulacaoPanel = ({ product, onClose }: Props) => {
             <div className="text-center min-w-[100px]">
               <span className="text-xs text-muted-foreground block">Nova Margem</span>
               <p className={`text-lg font-bold ${novaMargem < 20 ? "text-destructive" : novaMargem > 40 ? "text-green-600" : "text-foreground"}`}>
-                {novaMargem.toFixed(1)}%
+                {fmtMargem(novaMargem)}
               </p>
             </div>
           )}

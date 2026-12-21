@@ -1,3 +1,4 @@
+import { fmtMargem } from "@/lib/formatoMargem";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { chamarRelatorio, avisoRelatorio, pick } from "@/lib/vrReport";
@@ -295,7 +296,7 @@ export const DadosVrTab = ({ storeId }: Props) => {
             { l: "Receita bruta", v: brl(totDre.receita_bruta) },
             { l: "CMV", v: brl(totDre.cmv) },
             { l: "Lucro bruto", v: brl(totDre.lucro_bruto) },
-            { l: "Margem bruta", v: pct(margemTotal) },
+            { l: "Margem bruta", v: fmtMargem(margemTotal) },
             { l: "Volume", v: num(totDre.volume, 0) },
           ].map((c) => (
             <Card key={c.l} className="p-4">
@@ -340,7 +341,7 @@ export const DadosVrTab = ({ storeId }: Props) => {
                   <td className="px-3 py-2 text-right">{brl(r.receita_bruta)}</td>
                   <td className="px-3 py-2 text-right">{brl(r.cmv)}</td>
                   <td className="px-3 py-2 text-right">{brl(r.lucro_bruto)}</td>
-                  <td className="px-3 py-2 text-right">{pct(r.margem_bruta_pct)}</td>
+                  <td className="px-3 py-2 text-right">{fmtMargem(r.margem_bruta_pct)}</td>
                   <td className="px-3 py-2 text-right">{num(r.volume)}</td>
                 </tr>
               ))}
@@ -359,7 +360,7 @@ export const DadosVrTab = ({ storeId }: Props) => {
                   <td className="px-3 py-2 text-right">{brl(totDre.receita_bruta)}</td>
                   <td className="px-3 py-2 text-right">{brl(totDre.cmv)}</td>
                   <td className="px-3 py-2 text-right">{brl(totDre.lucro_bruto)}</td>
-                  <td className="px-3 py-2 text-right">{pct(margemTotal)}</td>
+                  <td className="px-3 py-2 text-right">{fmtMargem(margemTotal)}</td>
                   <td className="px-3 py-2 text-right">{num(totDre.volume)}</td>
                 </tr>
               </tfoot>
