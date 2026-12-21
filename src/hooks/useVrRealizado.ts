@@ -3,7 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { lucroDaLinha } from "@/lib/vrReport";
 import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { mercadologicoNivel1, mercadologicoNivel2, abrirDepartamentoOutros } from "@/lib/mercadologico";
-import { consultarVendasDiarias } from "@/lib/vendasDiarias";
+import { consultarVendasDiarias, type EtapasVendas, type ProgressoVendas, type VendasParciais } from "@/lib/vendasDiarias";
+import { diasEntre, lerDiasSalvos } from "@/lib/hubDiario";
 
 // ============================================================
 // Leitura AO VIVO do realizado do VR (nada e gravado no banco).
@@ -56,12 +57,36 @@ interface RawResult {
    * faturamento da loja com o numero oficial do ERP.
    */
   totais?: { vendas: number; lucro: number; volume: number } | null;
+  /** vendas carregadas so ate um dia: a loja nao respondeu o dia seguinte */
+  parcial?: VendasParciais | null;
 }
 
 interface CacheEntry {
   at: number;
   promise: Promise<RawResult>;
+  /** leitura em etapas: o que ja chegou e quantos dias faltam */
+  parcial?: RawResult;
+  progresso?: ProgressoVendas | null;
+  ouvintes: Set<() => void>;
+  /** ainda consultando a loja: um novo Atualizar acompanha esta leitura em vez de abrir outra em paralelo */
+  pendente: boolean;
 }
+
+function novaEntrada(storeId: string, inicio: string, fim: string, forcar: boolean): CacheEntry {
+  const entrada: CacheEntry = { at: Date.now(), promise: null as unknown as Promise<RawResult>, ouvintes: new Set(), pendente: true };
+  entrada.promise = loadRaw(storeId, inicio, fim, forcar, (parcial, progresso) => {
+    entrada.parcial = parcial;
+    entrada.progresso = progresso;
+    entrada.ouvintes.forEach((f) => f());
+  });
+  entrada.promise.catch(() => null).finally(() => { entrada.pendente = false; });
+  return entrada;
+}
+
+// Telas abertas no mesmo periodo: quando uma pede Atualizar, as outras acompanham a nova leitura.
+const telas = new Map<string, Set<() => void>>();
+
+const dataBr = (iso: string) => iso.slice(0, 10).split("-").reverse().slice(0, 2).join("/");
 
 // So a loja SEM conexao cadastrada vira tela vazia. "sem conexao VR (servidor
 // respondeu 404)" e a ponte fora do ar e precisa aparecer como aviso, nao zero.
@@ -111,79 +136,20 @@ export function canonDept(s: string): string {
   return t;
 }
 
-async function loadRaw(storeId: string, inicio: string, fim: string, forcar = false): Promise<RawResult> {
-  // store_vr_config is admin-only under RLS; store_sistema works for every user with store access.
-  const { data: sistema, error: configError } = await supabase.rpc("store_sistema", { _store_id: storeId });
-  if (configError) throw new Error(configError.message);
-  const [{ data: mapas }, { data: proxy, error }, posv, kpi, ranking] = await Promise.all([
-    supabase.from("vr_secao_departamento").select("secao_vr, department").eq("store_id", storeId),
-    consultarVendasDiarias((sistema as string | null) ?? undefined, inicio, fim, (relatorio, params) =>
-      supabase.functions.invoke("vr-proxy", {
-        body: { store_id: storeId, relatorio, params, forcar },
-      }),
-    ),
-    // Positivacao de mix: produtos distintos vendidos pela primeira vez no dia.
-    // Somados no mes dao a quantidade de produtos diferentes vendidos (mix continuo).
-    supabase.functions
-      .invoke("vr-proxy", {
-        body: { store_id: storeId, relatorio: "mix_positivacao_periodo", params: { inicio, fim }, forcar },
-      })
-      .catch(() => ({ data: null, error: null })),
-    // Totais oficiais do periodo, usados para reconciliar o faturamento da loja.
-    supabase.functions
-      .invoke("vr-proxy", {
-        body: { store_id: storeId, relatorio: "kpis_periodo", params: { inicio, fim }, forcar },
-      })
-      .catch(() => ({ data: null, error: null })),
-    // O ranking por produto representa a venda real no Maninho. Diferente do
-    // relatório por seção, ele também inclui itens sem seção mercadológica.
-    supabase.functions
-      .invoke("vr-proxy", {
-        body: { store_id: storeId, relatorio: "ranking_produtos", params: { inicio, fim, limite: 200000 }, forcar },
-      })
-      .catch(() => ({ data: null, error: null })),
-  ] as const);
-
-  const mapa: Record<string, string> = {};
-  for (const m of mapas ?? []) mapa[norm(m.secao_vr)] = m.department;
-
-  if (error) {
-    // Le o corpo do erro para diferenciar "loja sem VR" de falha real
-    let corpo: any = null;
-    try {
-      corpo = await (error as any)?.context?.json?.();
-    } catch {
-      corpo = null;
-    }
-    const msg = String(corpo?.erro ?? "");
-    if (SEM_CADASTRO.test(msg)) return { linhas: [], mixLinhas: [], mapa };
-    throw new Error(msg || error.message);
+// Os conectores retornam as colunas em caixa alta (ORACLE/VR) ou baixa (WebSac).
+const pick = (o: any, ...keys: string[]) => {
+  for (const k of keys) {
+    if (o[k] !== undefined && o[k] !== null) return o[k];
+    const up = k.toUpperCase();
+    if (o[up] !== undefined && o[up] !== null) return o[up];
+    const lo = k.toLowerCase();
+    if (o[lo] !== undefined && o[lo] !== null) return o[lo];
   }
-  if (!proxy || (proxy as any).erro) {
-    const msg = String((proxy as any)?.erro ?? "");
-    if (SEM_CADASTRO.test(msg)) return { linhas: [], mixLinhas: [], mapa };
-    throw new Error(msg || "Sem resposta do VR");
-  }
+  return undefined;
+};
+const numOf = (v: unknown) => parseFloat(String(v ?? "")) || 0;
 
-  const rankingDados: any[] = Array.isArray((ranking as any)?.data?.dados) ? (ranking as any).data.dados : [];
-  const brutas: any[] = abrirDepartamentoOutros(
-    Array.isArray((proxy as any).dados) ? (proxy as any).dados : [],
-    rankingDados,
-  );
-
-  // Os conectores retornam as colunas em caixa alta (ORACLE/VR) ou baixa (WebSac).
-  const pick = (o: any, ...keys: string[]) => {
-    for (const k of keys) {
-      if (o[k] !== undefined && o[k] !== null) return o[k];
-      const up = k.toUpperCase();
-      if (o[up] !== undefined && o[up] !== null) return o[up];
-      const lo = k.toLowerCase();
-      if (o[lo] !== undefined && o[lo] !== null) return o[lo];
-    }
-    return undefined;
-  };
-  const numOf = (v: unknown) => parseFloat(String(v ?? "")) || 0;
-
+function linhasDeVendas(brutas: any[], inicio: string): VrLinha[] {
   const linhas: VrLinha[] = [];
   for (const l of brutas) {
     // DIRECTOR chega aqui com datas reais, inclusive nas pontes antigas.
@@ -202,6 +168,109 @@ async function loadRaw(storeId: string, inicio: string, fim: string, forcar = fa
       mix: numOf(pick(l, "mix")),
     });
   }
+  return linhas;
+}
+
+// Loja cujo periodo inteiro ja estourou o tempo neste navegador: vai direto um dia por vez.
+const chaveEtapas = (storeId: string) => `vendas_em_etapas:${storeId}`;
+function lembraEtapas(storeId: string): boolean {
+  try { return localStorage.getItem(chaveEtapas(storeId)) === "1"; } catch { return false; }
+}
+function marcarEtapas(storeId: string) {
+  try { localStorage.setItem(chaveEtapas(storeId), "1"); } catch { /* sem armazenamento local */ }
+}
+function hojeBrasil(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+async function loadRaw(
+  storeId: string,
+  inicio: string,
+  fim: string,
+  forcar = false,
+  aoAvancar?: (parcial: RawResult, progresso: ProgressoVendas) => void,
+): Promise<RawResult> {
+  // store_vr_config is admin-only under RLS; store_sistema works for every user with store access.
+  const { data: sistema, error: configError } = await supabase.rpc("store_sistema", { _store_id: storeId });
+  if (configError) throw new Error(configError.message);
+  const { data: mapas } = await supabase.from("vr_secao_departamento").select("secao_vr, department").eq("store_id", storeId);
+  const mapa: Record<string, string> = {};
+  for (const m of mapas ?? []) mapa[norm(m.secao_vr)] = m.department;
+
+  const invocar = (relatorio: string, params: Record<string, unknown>, f = forcar) =>
+    supabase.functions.invoke("vr-proxy", { body: { store_id: storeId, relatorio, params, forcar: f } });
+  const extra = (relatorio: string, params: Record<string, unknown>) =>
+    invocar(relatorio, params).catch(() => ({ data: null, error: null }));
+
+  // DIRECTOR: lojas lentas nao respondem o periodo inteiro. As vendas vem um dia por vez,
+  // em fila; dia ja guardado no Hub nao e pedido de novo. Atualizar renova so os 2 ultimos dias.
+  let etapas: EtapasVendas | undefined;
+  const hoje = hojeBrasil();
+  const ultimoDia = fim < hoje ? fim : hoje;
+  const renovar = new Set<string>();
+  if (String(sistema ?? "").toUpperCase() === "DIRECTOR" && inicio < ultimoDia) {
+    const dias = diasEntre(inicio, ultimoDia);
+    if (forcar) for (const d of dias.slice(-2)) renovar.add(d);
+    const salvos = await lerDiasSalvos(storeId, "vendas_secao_dia", dias).catch(() => new Map<string, any[]>());
+    for (const d of renovar) salvos.delete(d);
+    etapas = {
+      primeiro: salvos.size > 0 || lembraEtapas(storeId),
+      salvos,
+      hoje,
+      aoAvancar: (dados, progresso) => aoAvancar?.({ linhas: linhasDeVendas(dados, inicio), mixLinhas: [], mapa }, progresso),
+      aoRecorrer: () => marcarEtapas(storeId),
+    };
+  }
+  const pedirVendas = () => consultarVendasDiarias((sistema as string | null) ?? undefined, inicio, fim, (relatorio, params) => {
+    const umDiaDaFila = inicio !== fim && !!params.inicio && params.inicio === params.fim;
+    return invocar(relatorio, params, umDiaDaFila ? renovar.has(params.inicio) : forcar);
+  }, etapas);
+  // Positivacao de mix: produtos distintos vendidos pela primeira vez no dia.
+  // Somados no mes dao a quantidade de produtos diferentes vendidos (mix continuo).
+  const pedirMix = () => extra("mix_positivacao_periodo", { inicio, fim });
+  // Totais oficiais do periodo, usados para reconciliar o faturamento da loja.
+  const pedirKpi = () => extra("kpis_periodo", { inicio, fim });
+  // O ranking por produto representa a venda real no Maninho. Diferente do
+  // relatório por seção, ele também inclui itens sem seção mercadológica.
+  const pedirRanking = () => extra("ranking_produtos", { inicio, fim, limite: 200000 });
+
+  let vendas: { data: any; error: any }, posv: any, kpi: any, ranking: any;
+  if (etapas?.primeiro) {
+    // Em fila: consultas em paralelo derrubam a loja lenta.
+    vendas = await pedirVendas();
+    kpi = await pedirKpi();
+    ranking = await pedirRanking();
+    posv = await pedirMix();
+  } else {
+    [vendas, posv, kpi, ranking] = await Promise.all([pedirVendas(), pedirMix(), pedirKpi(), pedirRanking()]);
+  }
+  const { data: proxy, error } = vendas;
+
+  if (error) {
+    // Le o corpo do erro para diferenciar "loja sem VR" de falha real
+    let corpo: any = null;
+    try {
+      corpo = await (error as any)?.context?.json?.();
+    } catch {
+      corpo = null;
+    }
+    const msg = String(corpo?.erro ?? "");
+    if (SEM_CADASTRO.test(msg)) return { linhas: [], mixLinhas: [], mapa };
+    throw new Error(msg || error.message);
+  }
+  if (!proxy || (proxy as any).erro) {
+    const msg = String((proxy as any)?.erro ?? "");
+    if (SEM_CADASTRO.test(msg)) return { linhas: [], mixLinhas: [], mapa };
+    throw new Error(msg || "Sem resposta do sistema da loja");
+  }
+
+  const rankingDados: any[] = Array.isArray((ranking as any)?.data?.dados) ? (ranking as any).data.dados : [];
+  const brutas: any[] = abrirDepartamentoOutros(
+    Array.isArray((proxy as any).dados) ? (proxy as any).dados : [],
+    rankingDados,
+  );
+  const linhas = linhasDeVendas(brutas, inicio);
+  const parcial: VendasParciais | null = (proxy as any).parcial ?? null;
 
   const mixBrutas: any[] = Array.isArray((posv as any)?.data?.dados) ? (posv as any).data.dados : [];
   const mixLinhas: VrLinha[] = [];
@@ -250,12 +319,13 @@ async function loadRaw(storeId: string, inicio: string, fim: string, forcar = fa
         volume: numOf(pick(kpiLinha, "volume")),
       }
     : null;
-  const totais = rankingVendas > 0
+  // Periodo carregado so ate um dia: os totais do periodo inteiro nao valem para ele.
+  const totais = parcial ? null : rankingVendas > 0
     ? { vendas: rankingVendas, lucro: rankingLucro, volume: rankingVolume }
     : totaisKpi;
 
   const deCache = (proxy as any)?.origem === "cache" && !!(proxy as any)?.aviso;
-  return { linhas, mixLinhas, mapa, totais, deCache, cacheEm: (proxy as any)?.cache_em ?? null };
+  return { linhas, mixLinhas: parcial ? [] : mixLinhas, mapa, totais, deCache, cacheEm: (proxy as any)?.cache_em ?? null, parcial };
 }
 
 function agregar(
@@ -345,18 +415,30 @@ function agregar(
   return out;
 }
 
+export interface OpcoesVrRealizado {
+  /**
+   * A tela mostra as vendas conforme os dias chegam e avisa quando o periodo ficou
+   * incompleto. Sem isto, um periodo incompleto e tratado como falha (nada e exibido).
+   */
+  aceitaParcial?: boolean;
+}
+
 export function useVrRealizado(
   storeId: string,
   inicio: string,
   fim: string,
   categoria?: string | null,
+  opcoes?: OpcoesVrRealizado,
 ) {
+  const aceitaParcial = !!opcoes?.aceitaParcial;
   const [raw, setRaw] = useState<RawResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [offline, setOffline] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [progresso, setProgresso] = useState<ProgressoVendas | null>(null);
   const reqRef = useRef(0);
+  const acompanhar = useRef<(() => void) | null>(null);
   // Restricao de departamentos do usuario logado (null = ve tudo)
   const { permitidos } = useDepartamentosPermitidos();
 
@@ -365,16 +447,33 @@ export function useVrRealizado(
       if (!storeId || !inicio || !fim) return "ignorado" as const;
       const key = `${storeId}|${inicio}|${fim}`;
       const cached = cache.get(key);
-      const entry: CacheEntry = cached && Date.now() - cached.at < TTL_MS && !force
+      const entry: CacheEntry = cached && (cached.pendente || (Date.now() - cached.at < TTL_MS && !force))
         ? cached
-        : { at: Date.now(), promise: loadRaw(storeId, inicio, fim, force) };
+        : novaEntrada(storeId, inicio, fim, force);
       cache.set(key, entry);
+      if (entry !== cached) telas.get(key)?.forEach((f) => { if (f !== acompanhar.current) f(); });
 
       const id = ++reqRef.current;
       setLoading(true);
+      const ouvir = () => {
+        if (id !== reqRef.current) return;
+        setProgresso(entry.progresso ?? null);
+        if (aceitaParcial && entry.parcial) {
+          setRaw(entry.parcial);
+          setOffline(false);
+          setErrorMsg(null);
+        }
+      };
+      entry.ouvintes.add(ouvir);
+      ouvir();
       try {
         const result = await entry.promise;
+        // Periodo incompleto nao fica na memoria: a proxima abertura continua de onde parou.
+        if (result.parcial && cache.get(key) === entry) cache.delete(key);
         if (id !== reqRef.current) return "ignorado" as const;
+        if (result.parcial && !aceitaParcial) {
+          throw new Error(`A loja não respondeu as vendas do dia ${dataBr(result.parcial.falhou)}: ${result.parcial.erro}`);
+        }
         setRaw(result);
         setOffline(false);
         setErrorMsg(null);
@@ -382,22 +481,37 @@ export function useVrRealizado(
         setUpdatedAt(isNaN(quando.getTime()) ? new Date(entry.at) : quando);
         return result.deCache ? ("cache" as const) : ("ok" as const);
       } catch (e) {
-        cache.delete(key);
+        if (cache.get(key) === entry) cache.delete(key);
         if (id !== reqRef.current) return "ignorado" as const;
         setRaw(null);
         setOffline(true);
         setErrorMsg(e instanceof Error ? e.message : String(e));
         return "erro" as const;
       } finally {
-        if (id === reqRef.current) setLoading(false);
+        entry.ouvintes.delete(ouvir);
+        if (id === reqRef.current) {
+          setLoading(false);
+          setProgresso(null);
+        }
       }
     },
-    [storeId, inicio, fim],
+    [storeId, inicio, fim, aceitaParcial],
   );
 
   useEffect(() => {
     run(false);
-  }, [run]);
+    if (!storeId || !inicio || !fim) return;
+    const key = `${storeId}|${inicio}|${fim}`;
+    const f = () => { run(false); };
+    acompanhar.current = f;
+    const grupo = telas.get(key) ?? new Set<() => void>();
+    grupo.add(f);
+    telas.set(key, grupo);
+    return () => {
+      grupo.delete(f);
+      if (!grupo.size && telas.get(key) === grupo) telas.delete(key);
+    };
+  }, [run, storeId, inicio, fim]);
 
   const refresh = useCallback(() => run(true), [run]);
 
@@ -428,9 +542,12 @@ export function useVrRealizado(
   /** true quando a loja nao respondeu e a tela mostra a ultima leitura salva */
   const deCache = !!raw?.deCache;
 
-  return { data, categorias, loading, offline, errorMsg, updatedAt, deCache, refresh };
+  /** vendas carregadas so ate um dia (a loja nao respondeu o seguinte); null quando completo */
+  const incompleto = raw?.parcial ?? null;
+
+  return { data, categorias, loading, offline, errorMsg, updatedAt, deCache, refresh, progresso, incompleto };
 }
 
 export function VrOfflineMessage(): string {
-  return "Sem conexão com o VR";
+  return "Sem resposta do sistema da loja";
 }

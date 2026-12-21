@@ -66,6 +66,7 @@ export default function VendasLojaSection({ storeId, startDate, endDate, categor
     startDate,
     endDate,
     categoria,
+    { aceitaParcial: true },
   );
 
   const fetchMetas = async () => {

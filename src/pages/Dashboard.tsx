@@ -14,6 +14,7 @@ import DashboardFilterBar, { Periodo, periodoFromPreset, TODA_LOJA } from "@/com
 import HierarquiaVendasTable from "@/components/relatorios/HierarquiaVendasTable";
 
 import VrOfflineNotice from "@/components/VrOfflineNotice";
+import VendasEmEtapasNotice from "@/components/VendasEmEtapasNotice";
 import { useAutoRefresh } from "@/hooks/useSaasConfig";
 import { useVrRealizado, canonDept } from "@/hooks/useVrRealizado";
 import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
@@ -72,7 +73,9 @@ const Dashboard = () => {
     updatedAt,
     deCache,
     refresh,
-  } = useVrRealizado(storeId, periodStart, periodEnd, catFiltro);
+    progresso,
+    incompleto,
+  } = useVrRealizado(storeId, periodStart, periodEnd, catFiltro, { aceitaParcial: true });
 
 
 
@@ -456,7 +459,7 @@ const Dashboard = () => {
                 <span className={`text-[11px] ${deCache ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
                   {deCache
                     ? `Loja sem conexão · última leitura salva em ${updatedAt.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
-                    : `VR ao vivo · ${updatedAt.toLocaleTimeString("pt-BR")}`}
+                    : `Dados da loja · ${updatedAt.toLocaleTimeString("pt-BR")}`}
                 </span>
               )}
             </div>
@@ -464,6 +467,7 @@ const Dashboard = () => {
         </motion.div>
 
         {offline && <VrOfflineNotice message={errorMsg} className="mb-6" />}
+        <VendasEmEtapasNotice progresso={progresso} incompleto={incompleto} className="mb-6" />
 
         {/* KPI Cards */}
         {!soLoja && !offline && <DashboardKPIs {...kpiData} />}

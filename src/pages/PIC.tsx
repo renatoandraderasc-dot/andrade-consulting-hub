@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import ClientLayout from "@/components/ClientLayout";
 import SyncStatusBadge from "@/components/SyncStatusBadge";
 import VrOfflineNotice from "@/components/VrOfflineNotice";
+import VendasEmEtapasNotice from "@/components/VendasEmEtapasNotice";
 import { useVrRealizado, VrDia, LOJA, canonDept } from "@/hooks/useVrRealizado";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -102,7 +103,9 @@ const PIC = () => {
     errorMsg,
     updatedAt,
     refresh,
-  } = useVrRealizado(storeId, periodStart, periodEnd);
+    progresso,
+    incompleto,
+  } = useVrRealizado(storeId, periodStart, periodEnd, null, { aceitaParcial: true });
 
   // Departamentos exibidos: configuracao por cliente (Admin > Departamentos do
   // PIC) quando existir; senao os padroes; senao os que vierem do sistema da
@@ -528,7 +531,8 @@ const PIC = () => {
           </div>
         </motion.div>
 
-        {loadingVr && <CartProgressOverlay label="Atualizando indicadores da loja..." />}
+        {loadingVr && !progresso && <CartProgressOverlay label="Atualizando indicadores da loja..." />}
+        <VendasEmEtapasNotice progresso={progresso} incompleto={incompleto} />
 
         {offline ? (
           <VrOfflineNotice message={errorMsg} />
