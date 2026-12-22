@@ -743,6 +743,13 @@
       "when": 1797588628540,
       "tag": "0105_overpricing_familia_curva",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797904487468,
+      "tag": "0106_pricing_tributario",
+      "breakpoints": true
     }
   ]
 }

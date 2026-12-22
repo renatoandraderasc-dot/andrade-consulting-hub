@@ -4783,6 +4783,36 @@ export type Database = {
           },
         ]
       }
+      pricing_tributario_config: {
+        Row: {
+          config: NonNullable<Json>
+          store_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          config?: NonNullable<Json>
+          store_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          config?: NonNullable<Json>
+          store_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pricing_tributario_config_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: true
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       produtos: {
         Row: {
           categoria: string | null
