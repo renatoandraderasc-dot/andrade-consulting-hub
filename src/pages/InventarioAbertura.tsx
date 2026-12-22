@@ -12,7 +12,7 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
 import { NOME_REGIME_HOJE, lerApoio, lerConfig, type ApoioFiscal } from "@/lib/pricingTributario";
 import { gerarBlocoH } from "@/lib/blocoH";
-import { carregarBaseEstoque } from "@/lib/estoqueBase";
+import { carregarEstoqueDinamicoInventario, type ResultadoDinamico } from "@/lib/estoqueDinamicoInventario";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   ALIQUOTA_CREDITO, BASES_QUANTIDADE, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
@@ -64,6 +64,8 @@ export default function InventarioAbertura() {
   const [codCta, setCodCta] = useState("");
   const [baseQtd, setBaseQtd] = useState<BaseQuantidade>("SISTEMA");
   const [dinamico, setDinamico] = useState<EstoqueDinamico | null>(null);
+  const [infoDinamico, setInfoDinamico] = useState<{ r?: ResultadoDinamico; erro?: string } | null>(null);
+  const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null);
   const [carregandoDinamico, setCarregandoDinamico] = useState(false);
   const cargaDinamico = useRef(0);
   const [comCadastro, setComCadastro] = useState(true);
@@ -149,28 +151,28 @@ export default function InventarioAbertura() {
   };
 
   useEffect(() => {
-    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setDinamico(null);
+    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setDinamico(null); setInfoDinamico(null); setProgresso(null);
+    cargaDinamico.current += 1; setCarregandoDinamico(false);
     if (storeId) { carregarOpcoes(storeId); carregar(storeId, data, false); }
     return () => { carga.current += 1; };
     // Só a troca de loja relê o que está salvo; mudar a data espera o Atualizar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId]);
 
-  // Estoque dinâmico: o mesmo cálculo das telas de Gestão de Produtos (compras dos últimos 90 dias
-  // menos as vendas desde a última entrada, até ontem). Só carrega quando a opção é escolhida.
+  // Estoque dinâmico: compras dos últimos 90 dias menos as vendas desde a última entrada, até ontem.
+  // Só carrega quando a opção é escolhida; os dias de venda que faltam no Hub são buscados na loja.
   useEffect(() => {
     if (baseQtd !== "DINAMICO" || !storeId || !bruto || dinamico) return;
     const id = ++cargaDinamico.current;
-    setCarregandoDinamico(true);
-    carregarBaseEstoque(storeId)
-      .then((b) => {
-        if (id !== cargaDinamico.current) return;
-        const m: EstoqueDinamico = new Map();
-        for (const cod of b.calculados) { const v = b.estoque.get(`c:${cod}`); if (v !== undefined) m.set(cod, v); }
-        setDinamico(m);
-      })
-      .catch(() => { if (id === cargaDinamico.current) setDinamico(new Map()); })
-      .finally(() => { if (id === cargaDinamico.current) setCarregandoDinamico(false); });
+    setCarregandoDinamico(true); setProgresso(null); setInfoDinamico(null);
+    carregarEstoqueDinamicoInventario(storeId, {
+      continua: () => id === cargaDinamico.current,
+      aoProgredir: (feitos, total) => { if (id === cargaDinamico.current) setProgresso({ feitos, total }); },
+    })
+      .then((r) => { if (id === cargaDinamico.current) { setInfoDinamico({ r }); setDinamico(r.estoque); setCarregandoDinamico(false); } })
+      .catch((e) => { if (id === cargaDinamico.current) { setInfoDinamico({ erro: e instanceof Error ? e.message : String(e) }); setDinamico(new Map()); setCarregandoDinamico(false); } });
+    // Sem limpeza aqui: gravar o resultado refaz este efeito, e cancelar nesse momento deixaria a
+    // tela presa em "calculando". Quem cancela é a troca de loja ou de opção.
   }, [baseQtd, storeId, bruto, dinamico]);
 
   const usaDinamico = baseQtd === "DINAMICO" && !!dinamico;
@@ -264,7 +266,7 @@ export default function InventarioAbertura() {
             </div>
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Quantidade</Label>
-              <Select value={baseQtd} onValueChange={(v) => guardar({ baseQtd: v as BaseQuantidade })}>
+              <Select value={baseQtd} onValueChange={(v) => { cargaDinamico.current += 1; setCarregandoDinamico(false); if (v === "DINAMICO") setDinamico(null); guardar({ baseQtd: v as BaseQuantidade }); }}>
                 <SelectTrigger className="h-9 w-[280px]" aria-label="Quantidade"><SelectValue /></SelectTrigger>
                 <SelectContent>{BASES_QUANTIDADE.map((b) => <SelectItem key={b.valor} value={b.valor}>{b.nome}</SelectItem>)}</SelectContent>
               </Select>
@@ -314,8 +316,14 @@ export default function InventarioAbertura() {
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
                 <span>
                   {carregandoDinamico || !dinamico
-                    ? "Calculando o estoque dinâmico…"
-                    : `Estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} de ${resumo.itens.toLocaleString("pt-BR")} itens: compras dos últimos 90 dias menos as vendas desde a última entrada, até ontem. Os demais, sem entrada nesse período, seguem com o estoque do sistema.`}
+                    ? progresso && progresso.total > 0
+                      ? `Calculando o estoque dinâmico: buscando na loja as vendas de ${progresso.feitos.toLocaleString("pt-BR")} de ${progresso.total.toLocaleString("pt-BR")} dias que ainda não estavam salvos no Hub…`
+                      : "Calculando o estoque dinâmico…"
+                    : infoDinamico?.erro
+                      ? `Não foi possível calcular o estoque dinâmico (${infoDinamico.erro}). Todos os itens seguem com o estoque do sistema.`
+                      : `Estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} de ${resumo.itens.toLocaleString("pt-BR")} itens: compras de ${dataBr(infoDinamico?.r?.inicio ?? "")} a ${dataBr(infoDinamico?.r?.fim ?? "")} menos as vendas desde a última entrada. Os demais seguem com o estoque do sistema.`}
+                  {!carregandoDinamico && infoDinamico?.r && infoDinamico.r.diasSemLeitura.length > 0 &&
+                    ` A loja não devolveu as vendas de ${infoDinamico.r.diasSemLeitura.length.toLocaleString("pt-BR")} dias (o mais recente, ${dataBr(infoDinamico.r.diasSemLeitura[infoDinamico.r.diasSemLeitura.length - 1])}); produtos com entrada até esse dia ficaram sem cálculo. Para tentar de novo, troque para "Estoque do sistema" e volte para "Estoque dinâmico".`}
                   {" "}É uma estimativa: não enxerga perdas, quebras, trocas nem o saldo anterior ao período. O inventário que vale para o fisco é a contagem física de {dataBr(DATA_INVENTARIO)}.
                 </span>
               </Card>
