@@ -7,8 +7,13 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isGlob
 vi.mock("@/hooks/useDepartamentosPermitidos", () => ({ useDepartamentosPermitidos: () => ({ permiteDept: () => true }) }));
 vi.mock("@/lib/lojasPermitidas", () => ({ carregarLojasPermitidas: async () => [{ id: "s1", name: "Loja Teste" }] }));
 vi.mock("@/lib/selectedStore", () => ({ saveSelectedStore: () => {} }));
+const periodosPedidos: (number | undefined)[] = [];
 vi.mock("@/lib/estoqueDinamicoInventario", () => ({
-  carregarEstoqueDinamicoInventario: async (_s: string, o: { aoProgredir?: (f: number, t: number) => void }) => {
+  PERIODOS_DINAMICO: [30, 60, 90, 180, 365],
+  PERIODO_DINAMICO_PADRAO: 90,
+  periodoValido: (v: unknown) => ([30, 60, 90, 180, 365].includes(Number(v)) ? Number(v) : 90),
+  carregarEstoqueDinamicoInventario: async (_s: string, o: { aoProgredir?: (f: number, t: number) => void; dias?: number }) => {
+    periodosPedidos.push(o.dias);
     o.aoProgredir?.(2, 2);
     return { estoque: new Map([["1", 4]]), comEntrada: 1, diasSemLeitura: ["2026-12-01"], inicio: "2026-09-23", fim: "2026-12-21" };
   },
@@ -75,7 +80,7 @@ describe("tela Inventário de 31/12", () => {
 
 describe("tela Inventário de 31/12 com estoque dinâmico", () => {
   it("usa o estoque dinâmico no Bloco H quando a opção está escolhida", async () => {
-    localStorage.setItem("inventario_abertura:s1", JSON.stringify({ baseQtd: "DINAMICO", codCta: "1.1.03" }));
+    localStorage.setItem("inventario_abertura:s1", JSON.stringify({ baseQtd: "DINAMICO", codCta: "1.1.03", diasDinamico: 180 }));
     const blobs: Blob[] = [];
     URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
     URL.revokeObjectURL = () => {};
@@ -88,6 +93,8 @@ describe("tela Inventário de 31/12 com estoque dinâmico", () => {
     fireEvent.click(screen.getByRole("button", { name: /Baixar Bloco H/ }));
     const texto = await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsText(blobs[0]); });
     expect(texto).toContain("|H010|1|UN|4,000|10,000000|40,00|0|||1.1.03||");
+    expect(periodosPedidos).toEqual([180]); // o período salvo vai para o cálculo
+    expect(screen.getByLabelText("Compras consideradas no estoque dinâmico")).toBeTruthy();
     expect(texto).toMatch(/\|H005\|\d{8}\|40,00\|01\|/);
   });
 });

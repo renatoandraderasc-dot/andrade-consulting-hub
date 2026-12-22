@@ -12,7 +12,7 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
 import { NOME_REGIME_HOJE, lerApoio, lerConfig, type ApoioFiscal } from "@/lib/pricingTributario";
 import { gerarBlocoH } from "@/lib/blocoH";
-import { carregarEstoqueDinamicoInventario, type ResultadoDinamico } from "@/lib/estoqueDinamicoInventario";
+import { PERIODOS_DINAMICO, PERIODO_DINAMICO_PADRAO, carregarEstoqueDinamicoInventario, periodoValido, type ResultadoDinamico } from "@/lib/estoqueDinamicoInventario";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   ALIQUOTA_CREDITO, BASES_QUANTIDADE, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
@@ -63,6 +63,7 @@ export default function InventarioAbertura() {
   const [unidades, setUnidades] = useState<Map<string, Record<string, unknown>> | undefined>(undefined);
   const [codCta, setCodCta] = useState("");
   const [baseQtd, setBaseQtd] = useState<BaseQuantidade>("SISTEMA");
+  const [diasDinamico, setDiasDinamico] = useState<number>(PERIODO_DINAMICO_PADRAO);
   const [dinamico, setDinamico] = useState<EstoqueDinamico | null>(null);
   const [infoDinamico, setInfoDinamico] = useState<{ r?: ResultadoDinamico; erro?: string } | null>(null);
   const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null);
@@ -132,17 +133,19 @@ export default function InventarioAbertura() {
 
   // Regime: o que foi escolhido nesta tela; sem escolha, o regime salvo no Pricing Tributário.
   const carregarOpcoes = async (sid: string) => {
-    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade } = {};
+    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade; diasDinamico?: number } = {};
     try { local = JSON.parse(localStorage.getItem(chaveLocal(sid)) ?? "{}") ?? {}; } catch { local = {}; }
     setCodCta(typeof local.codCta === "string" ? local.codCta : "");
     setBaseQtd(local.baseQtd === "DINAMICO" ? "DINAMICO" : "SISTEMA");
+    setDiasDinamico(periodoValido(local.diasDinamico));
     if (local.custoBase && CUSTOS.some((c) => c.valor === local.custoBase)) setCustoBase(local.custoBase);
     if (local.regime && REGIMES_CREDITO.some((r) => r.valor === local.regime)) { setRegime(local.regime); return; }
     const { data: cfg } = await tabelaConfig().select("config").eq("store_id", sid).maybeSingle();
     setRegime(lerConfig(cfg?.config ?? null).regime);
   };
-  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade }) => {
-    const novo = { regime, custoBase, codCta, baseQtd, ...parte };
+  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade; diasDinamico?: number }) => {
+    const novo = { regime, custoBase, codCta, baseQtd, diasDinamico, ...parte };
+    if (parte.diasDinamico) setDiasDinamico(parte.diasDinamico);
     if (parte.baseQtd) setBaseQtd(parte.baseQtd);
     if (parte.codCta !== undefined) setCodCta(parte.codCta);
     if (parte.regime) setRegime(parte.regime);
@@ -166,6 +169,7 @@ export default function InventarioAbertura() {
     const id = ++cargaDinamico.current;
     setCarregandoDinamico(true); setProgresso(null); setInfoDinamico(null);
     carregarEstoqueDinamicoInventario(storeId, {
+      dias: diasDinamico,
       continua: () => id === cargaDinamico.current,
       aoProgredir: (feitos, total) => { if (id === cargaDinamico.current) setProgresso({ feitos, total }); },
     })
@@ -173,6 +177,7 @@ export default function InventarioAbertura() {
       .catch((e) => { if (id === cargaDinamico.current) { setInfoDinamico({ erro: e instanceof Error ? e.message : String(e) }); setDinamico(new Map()); setCarregandoDinamico(false); } });
     // Sem limpeza aqui: gravar o resultado refaz este efeito, e cancelar nesse momento deixaria a
     // tela presa em "calculando". Quem cancela é a troca de loja ou de opção.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- trocar o período zera `dinamico`, o que já refaz a carga
   }, [baseQtd, storeId, bruto, dinamico]);
 
   const usaDinamico = baseQtd === "DINAMICO" && !!dinamico;
@@ -224,7 +229,7 @@ export default function InventarioAbertura() {
       ["Data do inventário", dataBr(consultado.data)],
       ["Regime", nomeRegime],
       ["Custo usado", CUSTOS.find((c) => c.valor === custoBase)?.nome ?? ""],
-      ["Quantidade", usaDinamico ? `Estoque dinâmico em ${resumo.comDinamico} itens; estoque do sistema nos demais` : "Estoque do sistema"],
+      ["Quantidade", usaDinamico ? `Estoque dinâmico (compras dos últimos ${diasDinamico} dias) em ${resumo.comDinamico} itens; estoque do sistema nos demais` : "Estoque do sistema"],
       ["Valor do inventário", brl(resumo.valorInventario)],
       ["Crédito de CBS (itens confirmados)", brl(resumo.creditoElegivel)],
       ["Crédito a confirmar", brl(resumo.creditoConferir)],
@@ -271,6 +276,15 @@ export default function InventarioAbertura() {
                 <SelectContent>{BASES_QUANTIDADE.map((b) => <SelectItem key={b.valor} value={b.valor}>{b.nome}</SelectItem>)}</SelectContent>
               </Select>
             </div>
+            {baseQtd === "DINAMICO" && (
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Compras consideradas</Label>
+                <Select value={String(diasDinamico)} onValueChange={(v) => { cargaDinamico.current += 1; setCarregandoDinamico(false); setDinamico(null); guardar({ diasDinamico: Number(v) }); }}>
+                  <SelectTrigger className="h-9 w-[170px]" aria-label="Compras consideradas no estoque dinâmico"><SelectValue /></SelectTrigger>
+                  <SelectContent>{PERIODOS_DINAMICO.map((d) => <SelectItem key={d} value={String(d)}>Últimos {d} dias</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1">
               <Label htmlFor="inv-data" className="text-xs text-muted-foreground">Posição em</Label>
               <Input id="inv-data" type="date" className="h-9 w-[150px]" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
@@ -321,10 +335,10 @@ export default function InventarioAbertura() {
                       : "Calculando o estoque dinâmico…"
                     : infoDinamico?.erro
                       ? `Não foi possível calcular o estoque dinâmico (${infoDinamico.erro}). Todos os itens seguem com o estoque do sistema.`
-                      : `Estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} de ${resumo.itens.toLocaleString("pt-BR")} itens: compras de ${dataBr(infoDinamico?.r?.inicio ?? "")} a ${dataBr(infoDinamico?.r?.fim ?? "")} menos as vendas desde a última entrada. Os demais seguem com o estoque do sistema.`}
+                      : `Estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} de ${resumo.itens.toLocaleString("pt-BR")} itens: compras de ${dataBr(infoDinamico?.r?.inicio ?? "")} a ${dataBr(infoDinamico?.r?.fim ?? "")} menos as vendas desde a última entrada. Os demais, sem compra nesse período, seguem com o estoque do sistema.`}
                   {!carregandoDinamico && infoDinamico?.r && infoDinamico.r.diasSemLeitura.length > 0 &&
                     ` A loja não devolveu as vendas de ${infoDinamico.r.diasSemLeitura.length.toLocaleString("pt-BR")} dias (o mais recente, ${dataBr(infoDinamico.r.diasSemLeitura[infoDinamico.r.diasSemLeitura.length - 1])}); produtos com entrada até esse dia ficaram sem cálculo. Para tentar de novo, troque para "Estoque do sistema" e volte para "Estoque dinâmico".`}
-                  {" "}É uma estimativa: não enxerga perdas, quebras, trocas nem o saldo anterior ao período. O inventário que vale para o fisco é a contagem física de {dataBr(DATA_INVENTARIO)}.
+                  {" "}É uma estimativa: soma todas as compras do período e desconta só as vendas depois da última entrada, então produto comprado várias vezes no período fica com quantidade maior que a real, e quanto mais longo o período, maior a diferença. Também não enxerga perdas, quebras, trocas nem o saldo anterior ao período. O inventário que vale para o fisco é a contagem física de {dataBr(DATA_INVENTARIO)}.
                 </span>
               </Card>
             )}

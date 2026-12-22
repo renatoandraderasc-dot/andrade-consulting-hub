@@ -23,13 +23,19 @@ const diaIso = (v: unknown) => { const s = String(v ?? "").slice(0, 10); return 
 const somarDias = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const LIMITE = 200000;
 
+/** Períodos de compra oferecidos na tela, em dias até ontem. */
+export const PERIODOS_DINAMICO = [30, 60, 90, 180, 365] as const;
+export const PERIODO_DINAMICO_PADRAO = 90;
+export const periodoValido = (v: unknown): number => (PERIODOS_DINAMICO as readonly number[]).includes(Number(v)) ? Number(v) : PERIODO_DINAMICO_PADRAO;
+
 export async function carregarEstoqueDinamicoInventario(
   storeId: string,
-  opcoes: { aoProgredir?: (feitos: number, total: number) => void; continua?: () => boolean; d1?: string } = {},
+  opcoes: { aoProgredir?: (feitos: number, total: number) => void; continua?: () => boolean; d1?: string; dias?: number } = {},
 ): Promise<ResultadoDinamico> {
   const continua = opcoes.continua ?? (() => true);
   const fim = opcoes.d1 ?? ontemIso();
-  const inicio = somarDias(fim, -89);
+  const periodo = periodoValido(opcoes.dias);
+  const inicio = somarDias(fim, -(periodo - 1));
   const r = await chamarRelatorio(storeId, "estoque_dinamico", { inicio, fim });
   if (r.erro || r.offline || r.indisponivel) throw new Error(r.erro || "A loja não respondeu à consulta de estoque dinâmico.");
 
@@ -46,7 +52,7 @@ export async function carregarEstoqueDinamicoInventario(
   if (!entradas.length) return vazio;
 
   const dias: string[] = [];
-  for (let d = primeira < inicio ? inicio : primeira; d <= fim && dias.length < 120; d = somarDias(d, 1)) dias.push(d);
+  for (let d = primeira < inicio ? inicio : primeira; d <= fim && dias.length < periodo; d = somarDias(d, 1)) dias.push(d);
   const salvos = new Map<string, unknown[]>(await lerDiasSalvos(storeId, "ranking_produtos", dias));
   // Dia salvo sem nenhuma venda pode ser leitura que falhou: confere de novo na loja.
   const buscar = dias.filter((d) => !salvos.has(d) || (salvos.get(d)?.length ?? 0) === 0);
