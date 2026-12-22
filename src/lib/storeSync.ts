@@ -44,3 +44,21 @@ export async function acompanharSync(id: string, onProgress?: (job: SyncJob) => 
     await new Promise(resolve => setTimeout(resolve, 3000));
   }
 }
+
+export type GrupoCarga = "vendas" | "produtos" | "compras" | "mensal";
+export interface PedidoCarga { inicio: string; fim: string; grupos: GrupoCarga[]; renovar?: boolean }
+export interface CargaIniciada { jobId: string | null; nada: boolean; jaAtiva: boolean }
+
+/** Starts the historical load of one store; the saved queue runs on the server and is followed with acompanharSync. */
+export async function iniciarCarga(storeId: string, pedido: PedidoCarga): Promise<CargaIniciada> {
+  const { data, error } = await supabase.functions.invoke("sync-diario-d1", { body: { store_id: storeId, backfill: pedido } });
+  if (error) {
+    const context = error.context;
+    const body = context instanceof Response ? await context.json().catch(() => null) : null;
+    throw new Error(body?.erro ?? error.message);
+  }
+  if (data?.erro) throw new Error(String(data.erro));
+  if (data?.nada) return { jobId: null, nada: true, jaAtiva: false };
+  if (!data?.job_id) throw new Error("A carga não foi iniciada");
+  return { jobId: String(data.job_id), nada: false, jaAtiva: !!data.ja_ativa };
+}

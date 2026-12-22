@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { chamarRelatorio, avisoRelatorio, pick, num, lucroDaLinha } from "@/lib/vrReport";
+import { chamarRelatorio, avisoRelatorio, maxDiasConsulta, pick, num, lucroDaLinha, type RelatorioResultado } from "@/lib/vrReport";
+import { lerDiasSalvos } from "@/lib/hubDiario";
+import { historicoPorMes, avisoHistorico } from "@/lib/metasHistorico";
 import {
   DiaVenda, MesSerie, serieMensal, ontemSP, ym, dataDoMix, mesesParaMix,
 } from "@/lib/metasSugestao";
@@ -57,18 +59,45 @@ export async function carregarSugestaoMetas(storeId: string, alvo: { ano: number
   const rangeB = { inicio: `${anoCorrente}-01-01`, fim: ontem };
 
   const semMix = { dados: [] as any[] };
-  const [{ data: mapas }, rA, rB, mA, mB] = await Promise.all([
-    supabase.from("vr_secao_departamento").select("secao_vr, department").eq("store_id", storeId),
-    chamarRelatorio(storeId, "vendas_secao_periodo", rangeA),
-    chamarRelatorio(storeId, "vendas_secao_periodo", rangeB),
-    chamarRelatorio(storeId, "mix_positivacao_periodo", rangeA).catch(() => semMix as any),
-    chamarRelatorio(storeId, "mix_positivacao_periodo", rangeB).catch(() => semMix as any),
-  ]);
+  const vazio: RelatorioResultado = { dados: [], indisponivel: false, offline: false, erro: null };
+  const { data: mapas } = await supabase.from("vr_secao_departamento").select("secao_vr, department").eq("store_id", storeId);
+
+  // Lojas com limite de dias por consulta nunca recebem o pedido do ano inteiro.
+  let porMes = (await maxDiasConsulta(storeId)) > 0;
+  let rA = vazio, rB = vazio;
+  let mA: { dados?: any[] } = semMix, mB: { dados?: any[] } = semMix;
+  if (!porMes) {
+    [rA, rB, mA, mB] = await Promise.all([
+      chamarRelatorio(storeId, "vendas_secao_periodo", rangeA),
+      chamarRelatorio(storeId, "vendas_secao_periodo", rangeB),
+      chamarRelatorio(storeId, "mix_positivacao_periodo", rangeA).catch(() => semMix as any),
+      chamarRelatorio(storeId, "mix_positivacao_periodo", rangeB).catch(() => semMix as any),
+    ]);
+    // O ano não respondeu, ou veio totalizado sem a data de cada dia: um mês por vez.
+    const semData = (r: RelatorioResultado) => r.dados.length > 0 && !r.dados.some((l) => pick(l, "data", "dia"));
+    porMes = [rA, rB].some((r) => !!r.erro || r.offline || semData(r));
+  }
+
+  let aviso = avisoRelatorio(rA) ?? avisoRelatorio(rB);
+  let mixPorMes = false;
+  if (porMes) {
+    const h = await historicoPorMes([rangeA, rangeB], {
+      periodo: async (p) => {
+        const r = await chamarRelatorio(storeId, "vendas_secao_periodo", p);
+        return { dados: r.dados, falhou: !!r.erro || r.offline || r.indisponivel };
+      },
+      diasSalvos: (dias) => lerDiasSalvos(storeId, "vendas_secao_dia", dias),
+    });
+    rA = { ...vazio, dados: h.dados };
+    rB = vazio;
+    mA = semMix; mB = semMix;
+    aviso = avisoHistorico(h);
+    // Loja que nem o mês devolve com data também não responde o mix do mês: vale o mix das linhas de venda.
+    mixPorMes = h.respondePeriodo;
+  }
 
   const mapa = new Map<string, string>();
   for (const m of mapas ?? []) mapa.set(norm(m.secao_vr), m.department);
-
-  const aviso = avisoRelatorio(rA) ?? avisoRelatorio(rB);
 
   // acumula por departamento x data (e, em paralelo, por categoria x data)
   const acc = new Map<string, Map<string, DiaVenda>>();
@@ -101,7 +130,7 @@ export async function carregarSugestaoMetas(storeId: string, alvo: { ano: number
   };
   coletarMix(mA, rangeA);
   coletarMix(mB, rangeB);
-  if (consolidadoLongo) {
+  if (consolidadoLongo || mixPorMes) {
     // Consolidado do ano nao e o mix de nenhum mes: consulta so os meses que a
     // sugestao usa, um por vez (pontes lentas nao aguentam consultas paralelas).
     for (const periodo of mesesParaMix(alvo, ontem.slice(0, 7))) {

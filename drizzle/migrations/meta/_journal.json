@@ -757,6 +757,13 @@
       "when": 1797943889309,
       "tag": "0107_inventario_websac",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797945743928,
+      "tag": "0108_admin_dados_loja",
+      "breakpoints": true
     }
   ]
 }

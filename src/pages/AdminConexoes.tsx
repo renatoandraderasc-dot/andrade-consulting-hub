@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Plug, Database, Search, Clock3, Wifi } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, RefreshCw, Plug, Database, Search, Clock3, Wifi, FolderSearch } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { iniciarSync, acompanharSync, fmtSync, syncAtiva, syncInterrompida, type SyncJob, type SyncSummary } from "@/lib/storeSync";
+import { iniciarSync, iniciarCarga, acompanharSync, fmtSync, syncAtiva, syncInterrompida, type PedidoCarga, type SyncJob, type SyncSummary } from "@/lib/storeSync";
+import DadosClienteDialog from "@/components/conexoes/DadosClienteDialog";
 
 interface Row {
   store_id: string;
@@ -88,6 +89,13 @@ const AdminConexoes = () => {
   const [busca, setBusca] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const acompanhando = useRef(new Set<string>());
+  const [params, setParams] = useSearchParams();
+  const dadosDe = params.get("dados");
+  const abrirDados = (id: string | null) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    if (id) n.set("dados", id); else { n.delete("dados"); n.delete("ano"); }
+    return n;
+  });
   const patchRow = (id: string, patch: Partial<Row>) => setRows(prev => prev.map(r => r.store_id === id ? { ...r, ...patch } : r));
 
   useEffect(() => {
@@ -173,6 +181,28 @@ const AdminConexoes = () => {
     }
   };
 
+  // Historical load asked in "Dados do cliente": same saved queue as the synchronization.
+  const carregarHistorico = async (r: Row, pedido: PedidoCarga, aoIniciar: (aviso: string) => void) => {
+    if (acompanhando.current.has(r.store_id)) return;
+    acompanhando.current.add(r.store_id);
+    patchRow(r.store_id, { syncing: true, sync_error: null });
+    try {
+      const carga = await iniciarCarga(r.store_id, pedido);
+      if (carga.nada || !carga.jobId) { aoIniciar("Tudo deste período já está salvo no Hub. Nada foi pedido à loja."); return; }
+      aoIniciar(carga.jaAtiva
+        ? "Esta loja já tinha uma sincronização em andamento. Acompanhe até terminar e peça a carga de novo."
+        : "Carga iniciada. O painel abaixo é atualizado quando ela terminar.");
+      const fim = await acompanharSync(carga.jobId, job => patchRow(r.store_id, { job }));
+      if (!carga.jaAtiva) aoIniciar(fim.failed > 0
+        ? `Carga terminada: ${fim.succeeded} consultas salvas e ${fim.failed} sem resposta da loja. Peça de novo para buscar só o que faltou.`
+        : `Carga terminada: ${fim.succeeded} consultas salvas.`);
+    } finally {
+      await atualizarDadosSalvos(r.store_id);
+      patchRow(r.store_id, { syncing: false });
+      acompanhando.current.delete(r.store_id);
+    }
+  };
+
   const sondarRelatorios = async (storeId: string, sistema?: string | null) => {
     const hoje = new Date();
     const inicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1).toISOString().slice(0, 10);
@@ -246,6 +276,8 @@ const AdminConexoes = () => {
   const semCadastro = rows.filter((r) => !r.api_url && !r.sistema).length;
   const filtradas = rows.filter(r => `${r.name} ${r.sistema ?? ""}`.toLocaleLowerCase("pt-BR").includes(busca.toLocaleLowerCase("pt-BR")));
   const sincronizando = rows.filter(r => syncAtiva(r.job)).length;
+  const lojaDados = dadosDe ? rows.find(r => r.store_id === dadosDe) : undefined;
+  const podeSincronizar = (r: Row) => r.enabled !== false && !!r.sistema && (!!r.api_url || r.sistema === "WEBSAC");
 
   return (
     <ClientLayout>
@@ -312,7 +344,7 @@ const AdminConexoes = () => {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span
                       className={`text-xs font-body px-2.5 py-1 rounded-full border ${
                         status === "on"
@@ -332,6 +364,9 @@ const AdminConexoes = () => {
                     </span>
                     <Button size="sm" variant="outline" onClick={() => testar(r.store_id)} disabled={r.checking || r.syncing || syncAtiva(r.job)}>
                       <Wifi /> Testar
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => abrirDados(r.store_id)}>
+                      <FolderSearch /> Dados do cliente
                     </Button>
                   </div>
                 </div>
@@ -390,6 +425,17 @@ const AdminConexoes = () => {
             );
           })}
         </div>
+        {lojaDados && (
+          <DadosClienteDialog
+            key={lojaDados.store_id}
+            loja={lojaDados}
+            job={lojaDados.job}
+            ocupado={!!lojaDados.syncing}
+            podeCarregar={podeSincronizar(lojaDados)}
+            onCarregar={(pedido, aoIniciar) => carregarHistorico(lojaDados, pedido, aoIniciar)}
+            onFechar={() => abrirDados(null)}
+          />
+        )}
       </div>
     </ClientLayout>
   );

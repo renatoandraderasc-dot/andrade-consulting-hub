@@ -7186,6 +7186,7 @@ export type Database = {
       }
     }
     Functions: {
+      admin_dados_loja: { Args: { p_store: string }; Returns: Json }
       admin_store_sync_summary: {
         Args: Record<PropertyKey, never>
         Returns: {

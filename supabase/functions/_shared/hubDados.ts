@@ -155,3 +155,57 @@ export function planejarSincronizacao(d1: string, existentes: TarefaSync[], soEx
 export function bloqueioPassageiro(erro: unknown): boolean {
   return /deadlock/i.test(String(erro ?? ""));
 }
+
+// ---------- Historical load requested from "Dados do cliente" ----------
+export type GrupoHistorico = "vendas" | "produtos" | "compras" | "mensal";
+export const GRUPOS_HISTORICO: readonly GrupoHistorico[] = ["vendas", "produtos", "compras", "mensal"];
+export interface PedidoHistorico {
+  inicio: string; fim: string; grupos: readonly GrupoHistorico[];
+  /** true: read again what is already saved (the screen asks for confirmation first) */
+  renovar?: boolean;
+  sistema?: string | null;
+}
+
+/** Calendar months touched by the interval, each one whole and cut at `ate`. */
+export function mesesDoIntervalo(inicio: string, fim: string, ate: string = fim): { inicio: string; fim: string }[] {
+  const meses: { inicio: string; fim: string }[] = [];
+  const limite = fim < ate ? fim : ate;
+  let [ano, mes] = inicio.slice(0, 7).split("-").map(Number);
+  while (meses.length < 60) {
+    const chave = `${ano}-${String(mes).padStart(2, "0")}`;
+    if (`${chave}-01` > limite) break;
+    const ultimo = `${chave}-${String(new Date(Date.UTC(ano, mes, 0)).getUTCDate()).padStart(2, "0")}`;
+    meses.push({ inicio: `${chave}-01`, fim: ultimo < ate ? ultimo : ate });
+    if (++mes > 12) { mes = 1; ano++; }
+  }
+  return meses;
+}
+
+/**
+ * Queue of a historical load: sales first, newest day first, so goals can use the data
+ * while the rest is still loading. Saved readings are never asked again unless `renovar`.
+ * DIRECTOR answers period sales without the day, so its sales are read one day at a time.
+ */
+export function planejarHistorico(d1: string, existentes: TarefaSync[], pedido: PedidoHistorico): TarefaSync[] {
+  const fim = pedido.fim < d1 ? pedido.fim : d1;
+  if (pedido.inicio > fim) return [];
+  const ja = new Set(existentes.map(t => `${t.relatorio}|${chaveDia(t.params)}`));
+  const tarefas = new Map<string, TarefaSync>();
+  const add = (relatorio: string, params: Record<string, unknown>) => {
+    const chave = `${relatorio}|${chaveDia(params)}`;
+    if (pedido.renovar || !ja.has(chave)) tarefas.set(chave, { relatorio, params });
+  };
+  const dias = diasEntre(pedido.inicio, fim).reverse();
+  const meses = mesesDoIntervalo(pedido.inicio, fim, d1).reverse();
+  const director = String(pedido.sistema ?? "").toUpperCase() === "DIRECTOR";
+  const porDia = (relatorio: string) => { for (const d of dias) add(relatorio, { inicio: d, fim: d }); };
+  const porMes = (relatorio: string) => { for (const m of meses) add(relatorio, m); };
+  for (const grupo of GRUPOS_HISTORICO) {
+    if (!pedido.grupos.includes(grupo)) continue;
+    if (grupo === "vendas") { if (director) porDia("vendas_secao_dia"); else porMes("vendas_secao_periodo"); }
+    if (grupo === "produtos") porDia("ranking_produtos");
+    if (grupo === "compras") { porDia("compras_vendas_periodo"); porDia("analise_compras"); }
+    if (grupo === "mensal") { porMes("kpis_periodo"); porMes("vendas_secao_periodo"); }
+  }
+  return [...tarefas.values()];
+}
