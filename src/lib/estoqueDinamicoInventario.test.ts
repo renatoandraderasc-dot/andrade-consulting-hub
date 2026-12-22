@@ -19,7 +19,7 @@ vi.mock("@/lib/vrReport", async (original) => ({
   },
 }));
 
-import { carregarEstoqueDinamicoInventario } from "@/lib/estoqueDinamicoInventario";
+import { carregarEstoqueDinamicoInventario, periodoValido } from "@/lib/estoqueDinamicoInventario";
 
 const venda = (codigo: number, quantidade: number) => ({ codigo, quantidade });
 
@@ -57,6 +57,21 @@ describe("estoque dinâmico do inventário", () => {
     const r = await carregarEstoqueDinamicoInventario("s1");
     expect([...r.estoque.entries()]).toEqual([["20", 5]]);
     expect(r.diasSemLeitura).toEqual(["2026-12-20"]);
+  });
+
+  it("o período de compras é configurável e limita os dias de venda consultados", async () => {
+    expect(periodoValido(180)).toBe(180);
+    expect(periodoValido("365")).toBe(365);
+    expect(periodoValido(45)).toBe(90);
+    expect(periodoValido(undefined)).toBe(90);
+    entradas = [{ codigo: 10, ultima_compra: "2026-06-01", qtd_compra: 50 }];
+    const r30 = await carregarEstoqueDinamicoInventario("s1", { dias: 30 });
+    expect(r30).toMatchObject({ inicio: "2026-11-22", fim: "2026-12-21" });
+    expect(chamadas[0]).toBe("dinamico:2026-11-22:2026-12-21");
+    expect(chamadas).toHaveLength(31); // a consulta de entradas + 30 dias de venda, nunca antes do período
+    chamadas.length = 0;
+    const r365 = await carregarEstoqueDinamicoInventario("s1", { dias: 365 });
+    expect(r365.inicio).toBe("2025-12-22");
   });
 
   it("dia sem venda confirmado pela loja vale como zero; sem entradas não consulta vendas", async () => {
