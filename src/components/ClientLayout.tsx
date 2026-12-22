@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { toPng } from "html-to-image";
 import { useQuery } from "@tanstack/react-query";
 import PrintTelaButton from "@/components/PrintTelaButton";
+import PesquisaModulos from "@/components/PesquisaModulos";
 import { ConfiguracaoTelaProvider } from "@/components/ConfiguracaoTela";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -368,7 +369,10 @@ const ClientLayout = ({ children, storeName }: ClientLayoutProps) => {
 
       {!isDemo && <ChangePasswordDialog open={pwdOpen} onOpenChange={setPwdOpen} />}
 
-      <ConfiguracaoTelaProvider><main id="area-print" className="flex-1">{children}</main></ConfiguracaoTelaProvider>
+      <ConfiguracaoTelaProvider><main id="area-print" className="flex-1">
+        {location.pathname === "/dashboard" && <PesquisaModulos grupos={visibleGroups} />}
+        {children}
+      </main></ConfiguracaoTelaProvider>
       <CapturaWhatsapp />
       <PrintTelaButton targetId="area-print" />
     </div>
