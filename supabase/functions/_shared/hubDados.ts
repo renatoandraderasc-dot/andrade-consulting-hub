@@ -189,7 +189,9 @@ export function mesesDoIntervalo(inicio: string, fim: string, ate: string = fim)
 export function planejarHistorico(d1: string, existentes: TarefaSync[], pedido: PedidoHistorico): TarefaSync[] {
   const fim = pedido.fim < d1 ? pedido.fim : d1;
   if (pedido.inicio > fim) return [];
-  const ja = new Set(existentes.map(t => `${t.relatorio}|${chaveDia(t.params)}`));
+  // A day saved with the full product limit (the key the screens write) is the same complete reading.
+  const semLimite = (p: Record<string, unknown>) => Number(p.limite) >= LIMITE_PRODUTOS ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== "limite")) : p;
+  const ja = new Set(existentes.map(t => `${t.relatorio}|${chaveDia(semLimite(t.params))}`));
   const tarefas = new Map<string, TarefaSync>();
   const add = (relatorio: string, params: Record<string, unknown>) => {
     const chave = `${relatorio}|${chaveDia(params)}`;

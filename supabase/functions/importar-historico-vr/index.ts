@@ -105,7 +105,8 @@ Deno.serve(async (req) => {
     // days already saved in the Hub (single-day readings) are reused, never asked again.
     const { count: diasNoHub } = await supabase.from("relatorio_cache").select("id", { count: "exact", head: true })
       .eq("store_id", store_id).eq("relatorio", "vendas_secao_dia")
-      .in("params_chave", dias.map((d) => chaveDia({ fim: d, inicio: d })));
+      // The keys are JSON strings: each one goes quoted with its inner quotes escaped, or the filter matches no row.
+      .filter("params_chave", "in", `(${dias.map((d) => `"${chaveDia({ fim: d, inicio: d }).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(",")})`);
     let porDia = (diasNoHub ?? 0) > 0;
     if (!porDia) {
       try {

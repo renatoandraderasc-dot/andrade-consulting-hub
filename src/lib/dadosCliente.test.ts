@@ -17,6 +17,11 @@ describe("carga do histórico do cliente", () => {
     const fila = planejarHistorico("2026-12-21", salvos, { inicio: "2026-11-01", fim: "2026-11-03", grupos: ["produtos"] });
     expect(fila.map((t) => t.params.inicio)).toEqual(["2026-11-03", "2026-11-01"]);
   });
+  it("dia salvo pelas telas com o limite total de produtos conta como salvo", () => {
+    const salvos = [{ relatorio: "ranking_produtos", params: { inicio: "2026-11-02", fim: "2026-11-02", limite: 200000 } }];
+    const fila = planejarHistorico("2026-12-21", salvos, { inicio: "2026-11-02", fim: "2026-11-02", grupos: ["produtos"] });
+    expect(fila).toEqual([]);
+  });
   it("ler de novo o que está salvo só acontece quando pedido", () => {
     const salvos = [{ relatorio: "ranking_produtos", params: { inicio: "2026-11-02", fim: "2026-11-02" } }];
     const fila = planejarHistorico("2026-12-21", salvos, { inicio: "2026-11-01", fim: "2026-11-03", grupos: ["produtos"], renovar: true });
