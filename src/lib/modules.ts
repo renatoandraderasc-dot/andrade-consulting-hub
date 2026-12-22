@@ -36,6 +36,7 @@ export const APP_MODULES = [
   { key: "precificacao_festas", label: "Oportunidade de Festas", path: "/precificacao/festas" },
   { key: "overpricing", label: "Overpricing", path: "/precificacao/overpricing" },
   { key: "pricing_tributario", label: "Pricing Tributário (monofásicos e reforma)", path: "/precificacao/tributario" },
+  { key: "inventario_abertura", label: "Inventário de 31/12 (Bloco H e crédito de CBS)", path: "/precificacao/inventario" },
   { key: "precificacao_margens", label: "Margens", path: "/precificacao/margens" },
   { key: "checklist", label: "Checklist", path: "/checklist" },
   { key: "checklist_temperatura", label: "Checklist de Temperaturas", path: "/checklist-temperatura" },

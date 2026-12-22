@@ -1,0 +1,400 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Download, Info, RefreshCw, Search } from "lucide-react";
+import * as XLSX from "xlsx";
+import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
+import ClientLayout from "@/components/ClientLayout";
+import { useAuth } from "@/hooks/useAuth";
+import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
+import { supabase } from "@/integrations/supabase/client";
+import { carregarLojasPermitidas, type LojaSimples } from "@/lib/lojasPermitidas";
+import { saveSelectedStore } from "@/lib/selectedStore";
+import { salvarWorkbook } from "@/lib/exportBranding";
+import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
+import { NOME_REGIME_HOJE, lerApoio, lerConfig, type ApoioFiscal } from "@/lib/pricingTributario";
+import {
+  ALIQUOTA_CREDITO, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
+  creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, linhasLivro, linhasMemoria, linhasPendencias, montarInventario, resumirInventario,
+  type CustoBase, type FiltrosInventario, type ItemInventario, type RegimeCredito, type Situacao,
+} from "@/lib/inventarioAbertura";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+const RELATORIO = "inventario_abertura";
+const brl = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const qtd = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const dataBr = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso);
+const dataHoraBr = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+const hojeBrasilia = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+const fmtNcm = (n: string) => (n.length === 8 ? `${n.slice(0, 4)}.${n.slice(4, 6)}.${n.slice(6)}` : n || "—");
+const chaveLocal = (storeId: string) => `inventario_abertura:${storeId}`;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const tabelaConfig = () => (supabase as any).from("pricing_tributario_config");
+
+const corSituacao: Record<Situacao, string> = {
+  ELEGIVEL: "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  CONFERIR: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  FORA: "bg-muted text-muted-foreground border-border",
+};
+const POR_PAGINA = 100;
+
+export default function InventarioAbertura() {
+  const { user, isGlobalAdmin } = useAuth();
+  const { permiteDept } = useDepartamentosPermitidos();
+  const hoje = useMemo(() => hojeBrasilia(), []);
+
+  const [lojas, setLojas] = useState<LojaSimples[]>([]);
+  const [storeId, setStoreId] = useState("");
+  // Antes de 31/12 a tela serve de preparação: mostra a posição de hoje.
+  const [data, setData] = useState(hoje < DATA_INVENTARIO ? hoje : DATA_INVENTARIO);
+  const [regime, setRegime] = useState<RegimeCredito>("PRESUMIDO");
+  const [custoBase, setCustoBase] = useState<CustoBase>("SEM_IMPOSTO");
+
+  const [bruto, setBruto] = useState<unknown[] | null>(null);
+  const [apoio, setApoio] = useState<Partial<ApoioFiscal>>({});
+  const [consultado, setConsultado] = useState<{ data: string; em: string | null; salvo: boolean } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const carga = useRef(0);
+  const [filtros, setFiltros] = useState<FiltrosInventario>(filtrosInventarioIniciais);
+  const [pagina, setPagina] = useState(1);
+
+  useEffect(() => {
+    (async () => {
+      const ls = await carregarLojasPermitidas(user?.id, !!isGlobalAdmin);
+      setLojas(ls);
+      const sid = sessionStorage.getItem("selectedStoreId");
+      setStoreId(sid && ls.some((l) => l.id === sid) ? sid : ls[0]?.id ?? "");
+    })();
+  }, [user?.id, isGlobalAdmin]);
+
+  // A loja só é consultada pelo botão Atualizar. Ao abrir, mostra apenas o que já estiver salvo.
+  const carregar = async (sid: string, dia: string, naLoja: boolean) => {
+    if (!sid || !dia) return;
+    const id = ++carga.current;
+    setLoading(true); setAviso(null);
+    try {
+      const { data: c } = await supabase.from("store_vr_config").select("codigo_loja").eq("store_id", sid).maybeSingle();
+      if (id !== carga.current) return;
+      const modo = naLoja ? { forcar: true } : { apenasSalvos: true };
+      const r = await chamarRelatorio(sid, RELATORIO, { loja: (c as { codigo_loja?: string | null } | null)?.codigo_loja || 0, data: dia }, modo);
+      if (id !== carga.current) return;
+      const msg = avisoRelatorio(r);
+      if (msg) {
+        if (naLoja) setAviso(r.indisponivel ? "A consulta inventario_abertura ainda não foi instalada na ponte desta loja." : msg);
+        return;
+      }
+      const novoApoio: Partial<ApoioFiscal> = {};
+      const pc = await chamarRelatorio(sid, "pricing_tributario_piscofins", {}, modo);
+      if (!avisoRelatorio(pc) && pc.dados.length) novoApoio.pisCofins = lerApoio(pc.dados);
+      if (id !== carga.current) return;
+      setApoio(novoApoio);
+      setBruto(r.dados);
+      setConsultado({ data: dia, em: r.atualizadoEm ?? null, salvo: !!r.doCache });
+      setPagina(1);
+    } finally {
+      if (id === carga.current) setLoading(false);
+    }
+  };
+
+  // Regime: o que foi escolhido nesta tela; sem escolha, o regime salvo no Pricing Tributário.
+  const carregarOpcoes = async (sid: string) => {
+    let local: { regime?: RegimeCredito; custoBase?: CustoBase } = {};
+    try { local = JSON.parse(localStorage.getItem(chaveLocal(sid)) ?? "{}") ?? {}; } catch { local = {}; }
+    if (local.custoBase && CUSTOS.some((c) => c.valor === local.custoBase)) setCustoBase(local.custoBase);
+    if (local.regime && REGIMES_CREDITO.some((r) => r.valor === local.regime)) { setRegime(local.regime); return; }
+    const { data: cfg } = await tabelaConfig().select("config").eq("store_id", sid).maybeSingle();
+    setRegime(lerConfig(cfg?.config ?? null).regime);
+  };
+  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase }) => {
+    const novo = { regime, custoBase, ...parte };
+    if (parte.regime) setRegime(parte.regime);
+    if (parte.custoBase) setCustoBase(parte.custoBase);
+    try { if (storeId) localStorage.setItem(chaveLocal(storeId), JSON.stringify(novo)); } catch { /* navegador sem armazenamento */ }
+  };
+
+  useEffect(() => {
+    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({});
+    if (storeId) { carregarOpcoes(storeId); carregar(storeId, data, false); }
+    return () => { carga.current += 1; };
+    // Só a troca de loja relê o que está salvo; mudar a data espera o Atualizar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeId]);
+
+  const itens = useMemo(() => montarInventario(bruto ?? [], regime, custoBase, apoio).filter((i) => permiteDept(i.m1)), [bruto, regime, custoBase, apoio, permiteDept]);
+  const resumo = useMemo(() => resumirInventario(itens), [itens]);
+  const filtrados = useMemo(() => filtrarInventario(itens, filtros).sort((a, b) => b.credito - a.credito || b.valor - a.valor), [itens, filtros]);
+  const grafico = useMemo(() => creditoPorDepartamento(itens).slice(0, 20), [itens]);
+  const departamentos = useMemo(() => [...new Set(itens.map((i) => i.m1))].sort((a, b) => a.localeCompare(b, "pt-BR")), [itens]);
+  const setF = (parte: Partial<FiltrosInventario>) => { setFiltros((f) => ({ ...f, ...parte })); setPagina(1); };
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const visiveis = filtrados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
+
+  const nomeLoja = lojas.find((l) => l.id === storeId)?.name ?? "";
+  const nomeRegime = REGIMES_CREDITO.find((r) => r.valor === regime)?.nome ?? "";
+  const ehPrevia = !!consultado && consultado.data !== DATA_INVENTARIO;
+  const semCredito = regime === "SIMPLES";
+
+  const exportar = () => {
+    if (!itens.length || !consultado) return;
+    const wb = XLSX.utils.book_new();
+    const aba = (nome: string, linhas: Record<string, unknown>[], larguras: number[]) => {
+      const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ "Sem itens": "" }]);
+      ws["!cols"] = larguras.map((wch) => ({ wch }));
+      XLSX.utils.book_append_sheet(wb, ws, nome);
+    };
+    aba("Inventário", linhasLivro(itens), [10, 15, 44, 11, 14, 12, 14, 14, 20, 26]);
+    aba("Memória do crédito", linhasMemoria(itens), [10, 44, 11, 16, 14, 50, 12, 14, 14, 14, 14, 12, 12, 34]);
+    aba("Pendências", linhasPendencias(itens), [10, 15, 44, 20, 12, 12, 11, 70]);
+    salvarWorkbook(wb, `Inventário ${dataBr(consultado.data)} ${nomeLoja}`, [
+      ["Data do inventário", dataBr(consultado.data)],
+      ["Regime", nomeRegime],
+      ["Custo usado", CUSTOS.find((c) => c.valor === custoBase)?.nome ?? ""],
+      ["Valor do inventário", brl(resumo.valorInventario)],
+      ["Crédito de CBS (itens confirmados)", brl(resumo.creditoElegivel)],
+      ["Crédito a confirmar", brl(resumo.creditoConferir)],
+    ]);
+  };
+
+  return (
+    <ClientLayout storeName={nomeLoja}>
+      <div className="p-4 md:p-6 space-y-4">
+        <div>
+          <h1 className="text-xl md:text-2xl font-bold text-foreground">Inventário de 31/12</h1>
+          <p className="text-sm text-muted-foreground">
+            Posição de estoque para o Bloco H e para o crédito presumido de CBS sobre o estoque de abertura: o que acertar antes da contagem, quanto vale o inventário e quanto dele vira crédito.
+          </p>
+        </div>
+
+        <Card className="p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Loja</Label>
+              <Select value={storeId} onValueChange={(v) => { setStoreId(v); saveSelectedStore(v); }}>
+                <SelectTrigger className="h-9 w-[230px]" aria-label="Loja"><SelectValue placeholder="Selecione a loja" /></SelectTrigger>
+                <SelectContent className="max-h-72">{lojas.map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Regime em 2027</Label>
+              <Select value={regime} onValueChange={(v) => guardar({ regime: v as RegimeCredito })}>
+                <SelectTrigger className="h-9 w-[290px]" aria-label="Regime em 2027"><SelectValue /></SelectTrigger>
+                <SelectContent>{REGIMES_CREDITO.map((r) => <SelectItem key={r.valor} value={r.valor}>{r.nome}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Valor do item</Label>
+              <Select value={custoBase} onValueChange={(v) => guardar({ custoBase: v as CustoBase })}>
+                <SelectTrigger className="h-9 w-[330px]" aria-label="Valor do item"><SelectValue /></SelectTrigger>
+                <SelectContent>{CUSTOS.map((c) => <SelectItem key={c.valor} value={c.valor}>{c.nome}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="inv-data" className="text-xs text-muted-foreground">Posição em</Label>
+              <Input id="inv-data" type="date" className="h-9 w-[150px]" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
+            </div>
+            <Button onClick={() => carregar(storeId, data, true)} disabled={loading || !storeId || !data}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              {loading ? "Consultando…" : "Atualizar"}
+            </Button>
+            <Button variant="outline" onClick={exportar} disabled={!itens.length}>
+              <Download className="mr-2 h-4 w-4" /> Exportar (.xlsx)
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            O inventário que vale é o de {dataBr(DATA_INVENTARIO)}, contado nesse dia.
+            {consultado && ` · Posição de ${dataBr(consultado.data)}`}
+            {consultado?.em ? ` · ${consultado.salvo ? "leitura salva em" : "consultado em"} ${dataHoraBr(consultado.em)}` : ""}
+            {consultado && consultado.data !== data && <span className="ml-1 font-medium text-foreground">· A data mudou: clique em Atualizar.</span>}
+          </p>
+        </Card>
+
+        {aviso && (
+          <Card className="flex items-start gap-2 border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /><span>{aviso}</span>
+          </Card>
+        )}
+        {loading && !bruto && <Skeleton className="h-64 w-full" />}
+        {!loading && !bruto && !aviso && (
+          <Card className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
+            <Info className="h-4 w-4 shrink-0" /> Escolha a loja e o regime e clique em Atualizar para consultar o sistema da loja.
+          </Card>
+        )}
+
+        {bruto && consultado && (
+          <>
+            {ehPrevia && (
+              <Card className="flex items-start gap-2 border-sky-500/40 bg-sky-500/10 p-3 text-sm">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+                <span>Prévia com a posição de {dataBr(consultado.data)}. Serve para acertar o cadastro e planejar a contagem; os números finais são os de {dataBr(DATA_INVENTARIO)}.</span>
+              </Card>
+            )}
+            {resumo.comSaldoDeAgora > 0 && consultado.data < hoje && (
+              <Card className="flex items-start gap-2 border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                <span>{resumo.comSaldoDeAgora.toLocaleString("pt-BR")} itens não têm a posição de {dataBr(consultado.data)} gravada no sistema da loja e aparecem com o saldo de agora, que já inclui as vendas e compras posteriores.</span>
+              </Card>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+              {([
+                ["Itens com estoque", resumo.itens.toLocaleString("pt-BR"), ""],
+                ["Valor do inventário", brl(resumo.valorInventario), ""],
+                ["Base que gera crédito", semCredito ? "—" : brl(resumo.baseElegivel), ""],
+                [`Crédito de CBS (${ALIQUOTA_CREDITO.toLocaleString("pt-BR")}%)`, semCredito ? "—" : brl(resumo.creditoElegivel), "text-emerald-600 dark:text-emerald-400"],
+                [`Parcela mensal (1/${PARCELAS})`, semCredito ? "—" : brl(resumo.parcela), ""],
+                ["Crédito a confirmar", semCredito ? "—" : brl(resumo.creditoConferir), "text-amber-600 dark:text-amber-400"],
+              ] as [string, string, string][]).map(([rotulo, valor, cor]) => (
+                <Card key={rotulo} className="p-4">
+                  <p className="text-xs text-muted-foreground">{rotulo}</p>
+                  <p className={`mt-1 text-lg font-bold tabular-nums ${cor}`}>{valor}</p>
+                </Card>
+              ))}
+            </div>
+            {semCredito && (
+              <p className="text-xs text-muted-foreground">Loja no Simples com a CBS dentro do DAS não tem crédito sobre o estoque. O inventário continua valendo para o Livro de Inventário e para o balanço.</p>
+            )}
+
+            <Card className="p-4">
+              <h2 className="mb-2 text-sm font-semibold">Acertar antes da contagem</h2>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                {([
+                  ["Estoque negativo", resumo.negativos], ["Sem custo", resumo.semCusto], ["Sem NCM completo", resumo.semNcm], ["Com estoque e sem nota de compra", resumo.semNota],
+                ] as [string, number][]).map(([rotulo, n]) => (
+                  <div key={rotulo} className="rounded-md border border-border p-3">
+                    <p className="text-xs text-muted-foreground">{rotulo}</p>
+                    <p className={`mt-1 text-lg font-bold tabular-nums ${n > 0 ? "text-destructive" : ""}`}>{n.toLocaleString("pt-BR")}</p>
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            {!semCredito && grafico.length > 0 && (
+              <Card className="p-4">
+                <h2 className="mb-2 text-sm font-semibold">Crédito de CBS por departamento</h2>
+                <div style={{ height: Math.max(140, grafico.length * 36 + 50) }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={grafico} layout="vertical" margin={{ top: 4, right: 110, bottom: 4, left: 8 }}>
+                      <CartesianGrid horizontal={false} stroke="hsl(var(--border))" />
+                      <XAxis type="number" hide />
+                      <YAxis type="category" dataKey="nome" width={170} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} interval={0} />
+                      <ChartTooltip cursor={{ fill: "hsl(var(--muted) / 0.4)" }} formatter={(v: number, nome: string) => [brl(v), nome]}
+                        contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, color: "hsl(var(--popover-foreground))" }} />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Bar dataKey="elegivel" name="Gera crédito" stackId="c" fill="hsl(var(--primary))" isAnimationActive={false} />
+                      <Bar dataKey="conferir" name="A confirmar" stackId="c" fill="#f59e0b" radius={[0, 4, 4, 0]} isAnimationActive={false}>
+                        <LabelList position="right" valueAccessor={(d: { elegivel: number; conferir: number }) => d.elegivel + d.conferir}
+                          formatter={(v: number) => brl(v)} style={{ fontSize: 11, fill: "hsl(var(--foreground))" }} />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+            )}
+
+            <Card className="p-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Departamento</Label>
+                  <Select value={filtros.m1} onValueChange={(v) => setF({ m1: v })}>
+                    <SelectTrigger className="h-9 w-[200px]" aria-label="Departamento"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      <SelectItem value={TODOS}>Todos</SelectItem>
+                      {departamentos.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Crédito</Label>
+                  <Select value={filtros.situacao} onValueChange={(v) => setF({ situacao: v })}>
+                    <SelectTrigger className="h-9 w-[160px]" aria-label="Crédito"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={TODOS}>Todos</SelectItem>
+                      {Object.entries(NOME_SITUACAO).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="inv-busca" className="text-xs text-muted-foreground">Busca</Label>
+                  <div className="relative">
+                    <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input id="inv-busca" className="h-9 w-[230px] pl-8" placeholder="Descrição, código, EAN ou NCM" value={filtros.busca} onChange={(e) => setF({ busca: e.target.value })} />
+                  </div>
+                </div>
+                <label className="flex h-9 items-center gap-2 text-sm"><Switch checked={filtros.soPendencias} onCheckedChange={(v) => setF({ soPendencias: v })} /> Só com pendência</label>
+              </div>
+            </Card>
+
+            <Card className="p-0">
+              <p className="border-b border-border p-3 text-sm text-muted-foreground">{filtrados.length.toLocaleString("pt-BR")} de {itens.length.toLocaleString("pt-BR")} itens, do maior crédito para o menor</p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/50 text-left">
+                      {["Código", "Descrição", "Departamento", "NCM", "PIS/Cofins hoje"].map((c) => <th key={c} className="px-2 py-2 font-semibold whitespace-nowrap">{c}</th>)}
+                      {["Quantidade", "Valor unitário", "Valor total"].map((c) => <th key={c} className="px-2 py-2 text-right font-semibold whitespace-nowrap">{c}</th>)}
+                      <th className="px-2 py-2 font-semibold whitespace-nowrap">Crédito</th>
+                      <th className="px-2 py-2 text-right font-semibold whitespace-nowrap">Valor do crédito</th>
+                      <th className="px-2 py-2 font-semibold whitespace-nowrap">Última nota</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtrados.length === 0 && (
+                      <tr><td colSpan={11} className="p-6 text-center text-sm text-muted-foreground">{itens.length === 0 ? "A loja não devolveu produtos com estoque." : "Nenhum item nos filtros escolhidos."}</td></tr>
+                    )}
+                    {visiveis.map((i: ItemInventario) => (
+                      <tr key={i.uid} className="border-b border-border/60 hover:bg-muted/40">
+                        <td className="px-2 py-1.5 whitespace-nowrap tabular-nums">{i.codigo}</td>
+                        <td className="px-2 py-1.5 min-w-[240px]">
+                          <span className="font-medium">{i.descricao}</span>
+                          {i.pendencias.map((p) => (
+                            <span key={p} className="mt-0.5 flex items-start gap-1 text-[11px] text-destructive"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{p}</span>
+                          ))}
+                        </td>
+                        <td className="px-2 py-1.5 whitespace-nowrap">{i.m1}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap tabular-nums">{fmtNcm(i.ncm)}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap">
+                          {NOME_REGIME_HOJE[i.regimeHoje]}
+                          {i.origemHoje !== "erp" && <span className="ml-1 text-[10px] text-muted-foreground">{i.origemHoje === "ncm" ? "pelo NCM" : "sem cadastro"}</span>}
+                        </td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums whitespace-nowrap ${i.quantidade < 0 ? "text-destructive font-semibold" : ""}`}>
+                          {qtd(i.quantidade)}{i.saldoDeAgora && consultado.data < hoje && <span className="ml-1 text-[10px] text-muted-foreground">hoje</span>}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{brl(i.custo)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{brl(i.valor)}</td>
+                        <td className="px-2 py-1.5 min-w-[200px]">
+                          <Badge variant="outline" className={corSituacao[i.situacao]}>{NOME_SITUACAO[i.situacao]}</Badge>
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">{i.motivo}</span>
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold">{i.credito > 0 ? brl(i.credito) : "—"}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap">
+                          {i.ultimaNota ? <>{i.ultimaNota}<span className="ml-1 text-muted-foreground">{dataBr(i.ultimaEntrada)}</span></> : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {totalPaginas > 1 && (
+                <div className="flex items-center justify-end gap-2 border-t border-border p-3 text-sm">
+                  <Button variant="outline" size="sm" disabled={paginaAtual <= 1} onClick={() => setPagina(paginaAtual - 1)}>Anterior</Button>
+                  <span className="text-muted-foreground">Página {paginaAtual} de {totalPaginas}</span>
+                  <Button variant="outline" size="sm" disabled={paginaAtual >= totalPaginas} onClick={() => setPagina(paginaAtual + 1)}>Próxima</Button>
+                </div>
+              )}
+            </Card>
+            <p className="text-xs text-muted-foreground">
+              Apoio para a contagem e para a memória de cálculo. O Bloco H oficial sai do SPED Fiscal gerado pelo sistema da loja, e o crédito é escriturado pela contabilidade; itens importados, autopeças e os marcados como "Confirmar" precisam da decisão do contador.
+            </p>
+          </>
+        )}
+      </div>
+    </ClientLayout>
+  );
+}
