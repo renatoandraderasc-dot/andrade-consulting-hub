@@ -55,7 +55,8 @@ export default function ResultadoCampanha({ storeId, nome, inicio, fim, itens }:
   const aplicados = itens.filter((i) => i.preco_erp_antes !== null && i.preco_erp_antes !== undefined);
   const comecou = inicio <= hojeBrasilia();
 
-  const ler = async () => {
+  /** `reler` = botao Atualizar: busca tudo de novo na loja, sem usar leitura guardada. */
+  const ler = async (reler = false) => {
     setErro(null); setAviso(null);
     const periodos: PeriodoNomeado[] = periodosComparacao({ inicio, fim }, MESES_BASE);
     const codigos = aplicados.map((i) => String(i.codigo));
@@ -66,7 +67,11 @@ export default function ResultadoCampanha({ storeId, nome, inicio, fim, itens }:
       // A campanha em andamento e relida na loja; periodo ja encerrado pode vir da leitura guardada.
       const forcar = p.fim >= hojeBrasilia();
       setLendo(`Lendo as vendas: ${p.rotulo}…`);
-      const r = await chamarRelatorio(storeId, "overpricing_vendas", { inicio: p.inicio, fim: p.fim }, { forcar });
+      let r = await chamarRelatorio(storeId, "overpricing_vendas", { inicio: p.inicio, fim: p.fim }, { forcar: forcar || reler });
+      // Leitura guardada feita com a versao antiga da consulta (sem a coluna do custo): le de novo na loja.
+      if (!forcar && !reler && !r.erro && !r.offline && !r.indisponivel && r.dados.length && r.dados.every((l) => pick(l, "valor_custo_atual") === undefined)) {
+        r = await chamarRelatorio(storeId, "overpricing_vendas", { inicio: p.inicio, fim: p.fim }, { forcar: true });
+      }
       if (r.indisponivel) { setErro("A ponte desta loja ainda não tem a consulta overpricing_vendas instalada."); setLendo(null); return; }
       if (r.erro || r.offline) { setErro(`Não consegui ler as vendas de ${p.rotulo} na loja: ${r.erro ?? "sem conexão"}.`); setLendo(null); return; }
       for (const l of r.dados) {
@@ -80,7 +85,7 @@ export default function ResultadoCampanha({ storeId, nome, inicio, fim, itens }:
       setLendo(`Contando os cupons: ${p.rotulo}…`);
       const vistos = new Set<string>();
       for (let k = 0; k < codigos.length && !semCupons; k += LOTE_CUPONS) {
-        const c = await chamarRelatorio(storeId, "overpricing_cupons", { inicio: p.inicio, fim: p.fim, itens: codigos.slice(k, k + LOTE_CUPONS).join(",") }, { forcar });
+        const c = await chamarRelatorio(storeId, "overpricing_cupons", { inicio: p.inicio, fim: p.fim, itens: codigos.slice(k, k + LOTE_CUPONS).join(",") }, { forcar: forcar || reler });
         if (c.indisponivel || c.erro || c.offline) { semCupons = true; setAviso(c.indisponivel ? "A ponte desta loja ainda não tem a consulta overpricing_cupons: o resultado saiu sem a quantidade de cupons." : `Não consegui contar os cupons (${c.erro ?? "sem conexão"}): o resultado saiu sem essa parte.`); break; }
         for (const l of c.dados) { const id = String(pick(l, "cupom") ?? "").trim(); if (id) vistos.add(id); }
       }
@@ -123,7 +128,7 @@ export default function ResultadoCampanha({ storeId, nome, inicio, fim, itens }:
           <div className="text-xs text-muted-foreground">{aplicados.length} produtos enviados ao VR · {res ? `${res.periodos[0].periodo.rotulo}, comparado com o mesmo período de cada um dos ${MESES_BASE} meses anteriores` : `comparação com o mesmo período do mês nos ${MESES_BASE} meses anteriores`}</div>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" disabled={!!lendo} onClick={ler}><BarChart3 className="mr-2 h-4 w-4" /> {lendo ? "Lendo…" : res ? "Atualizar" : "Calcular resultado"}</Button>
+          <Button variant="outline" size="sm" disabled={!!lendo} onClick={() => ler(!!res)}><BarChart3 className="mr-2 h-4 w-4" /> {lendo ? "Lendo…" : res ? "Atualizar" : "Calcular resultado"}</Button>
           {res && <Button variant="outline" size="sm" onClick={exportar}><Download className="mr-2 h-4 w-4" /> Excel</Button>}
         </div>
       </div>
