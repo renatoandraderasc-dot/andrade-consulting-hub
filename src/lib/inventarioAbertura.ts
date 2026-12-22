@@ -29,6 +29,16 @@ export const REGIMES_CREDITO: { valor: RegimeCredito; nome: string }[] = [
   { valor: "REAL", nome: "Lucro Real" },
 ];
 
+/** De onde vem a quantidade do inventário. */
+export type BaseQuantidade = "SISTEMA" | "DINAMICO";
+export const BASES_QUANTIDADE: { valor: BaseQuantidade; nome: string }[] = [
+  { valor: "SISTEMA", nome: "Estoque do sistema" },
+  { valor: "DINAMICO", nome: "Estoque dinâmico (compras − vendas)" },
+];
+/** Estoque dinâmico por código (sem zeros à esquerda), só dos produtos em que ele foi calculado. */
+export type EstoqueDinamico = Map<string, number>;
+const chaveCodigo = (v: unknown) => String(v ?? "").trim().replace(/^0+(?=\d)/, "");
+
 export type Situacao = "ELEGIVEL" | "CONFERIR" | "FORA";
 export const NOME_SITUACAO: Record<Situacao, string> = { ELEGIVEL: "Gera crédito", CONFERIR: "Confirmar", FORA: "Não gera" };
 
@@ -66,6 +76,8 @@ export interface ItemInventario {
   quantidade: number;
   /** true quando a quantidade é o saldo de agora, não a posição da data pedida */
   saldoDeAgora: boolean;
+  /** true quando a quantidade é o estoque dinâmico (calculado), não o saldo do sistema */
+  dinamico: boolean;
   custo: number | null;
   valor: number;
   regimeHoje: RegimeHoje;
@@ -82,6 +94,44 @@ export interface ItemInventario {
 }
 
 const texto = (v: unknown) => String(v ?? "").trim();
+const objeto = (v: unknown): Record<string, unknown> => {
+  if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  // O WebSac devolve tudo como texto, inclusive o cadastro fiscal.
+  if (typeof v === "string" && v.trim().startsWith("{")) { try { return JSON.parse(v); } catch { return {}; } }
+  return {};
+};
+
+/**
+ * Como o ERP guarda a unidade do produto. VR: código do tipo de embalagem. WebSac: código da
+ * embalagem de venda ("emb:5") ou da unidade ("un:3"), resolvidos por montarUnidades.
+ */
+export function unidadeDoCadastro(fiscal: Record<string, unknown>): string {
+  const direto = fiscal.unidade ?? fiscal.id_tipoembalagem ?? fiscal.id_tipoembalagemvolume ?? fiscal.embalagem;
+  if (direto !== undefined && direto !== null && direto !== "") return texto(direto);
+  const emb = fiscal.codembalvda ?? fiscal.codembal;
+  if (emb !== undefined && emb !== null && emb !== "") return `emb:${texto(emb)}`;
+  const un = fiscal.codunidade;
+  return un !== undefined && un !== null && un !== "" ? `un:${texto(un)}` : "";
+}
+
+/**
+ * Junta as tabelas de unidade do ERP num só índice usado pelo Bloco H.
+ * VR: a tabela de tipos de embalagem já traz a sigla. WebSac: a embalagem aponta para a unidade.
+ */
+export function montarUnidades(
+  embalagens?: Map<string, Record<string, unknown>>, base?: Map<string, Record<string, unknown>>,
+): Map<string, Record<string, unknown>> | undefined {
+  if (!embalagens && !base) return undefined;
+  const m = new Map<string, Record<string, unknown>>();
+  for (const [id, u] of base ?? []) m.set(`un:${id}`, u);
+  for (const [id, e] of embalagens ?? []) {
+    m.set(id, e);
+    const un = e.codunidade !== undefined && e.codunidade !== null ? base?.get(texto(e.codunidade)) : undefined;
+    // Sem a tabela de unidades, a descrição da embalagem ("CAIXA C/12") não serve de sigla.
+    m.set(`emb:${id}`, un ?? (e.sigla ? e : {}));
+  }
+  return m;
+}
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function custoDo(l: unknown, base: CustoBase): number | null {
@@ -114,7 +164,11 @@ export function enquadrarCredito(regime: RegimeCredito, regimeHoje: RegimeHoje, 
   return { situacao: "ELEGIVEL", motivo: "Comprado sem crédito de PIS/Cofins (regime cumulativo)" };
 }
 
-export function montarInventario(dados: unknown[], regime: RegimeCredito, custoBase: CustoBase, apoio?: Partial<ApoioFiscal>): ItemInventario[] {
+export function montarInventario(
+  dados: unknown[], regime: RegimeCredito, custoBase: CustoBase, apoio?: Partial<ApoioFiscal>,
+  /** quando informado, a quantidade dos produtos calculados passa a ser o estoque dinâmico */
+  dinamico?: EstoqueDinamico,
+): ItemInventario[] {
   // A leitura fiscal (NCM e PIS/Cofins de hoje) é a mesma do Pricing Tributário.
   const fiscais = normalizarItens(dados, apoio);
   const porPosicao = new Map(fiscais.map((f) => [f.uid.split("|")[2], f]));
@@ -124,13 +178,14 @@ export function montarInventario(dados: unknown[], regime: RegimeCredito, custoB
     if (!f) return;
     const naData = numeroOuNulo(pick(l, "estoque_na_data"));
     const agora = numeroOuNulo(pick(l, "estoque_atual"));
-    const quantidade = naData ?? agora ?? 0;
+    const qtdDinamica = dinamico?.get(chaveCodigo(f.codigo));
+    const usaDinamico = qtdDinamica !== undefined && Number.isFinite(qtdDinamica);
+    const quantidade = usaDinamico ? Number(qtdDinamica.toFixed(3)) : naData ?? agora ?? 0;
     const custo = custoDo(l, custoBase);
-    const fiscal = (pick(l, "fiscal") ?? {}) as Record<string, unknown>;
-    const unidade = texto(fiscal.unidade ?? fiscal.id_tipoembalagem ?? fiscal.id_tipoembalagemvolume ?? fiscal.embalagem);
+    const unidade = unidadeDoCadastro(objeto(pick(l, "fiscal")));
     const ultimaNota = texto(pick(l, "ultima_nota"));
     const pendencias: string[] = [];
-    if (quantidade < 0) pendencias.push("Estoque negativo: contar e ajustar antes do inventário");
+    if (quantidade < 0) pendencias.push(usaDinamico ? "Estoque dinâmico negativo: vendeu mais do que comprou no período" : "Estoque negativo: contar e ajustar antes do inventário");
     if (custo === null) pendencias.push("Sem custo: o item entra com valor zero");
     if (digitosNcm(f.ncm).length < 8) pendencias.push("Sem NCM completo: o inventário exige NCM");
     if (quantidade > 0 && !ultimaNota) pendencias.push("Sem nota de compra nos últimos 24 meses: sem documento, não há crédito");
@@ -144,7 +199,7 @@ export function montarInventario(dados: unknown[], regime: RegimeCredito, custoB
     saida.push({
       uid: f.uid, loja: f.loja, codigo: f.codigo, ean: f.ean, descricao: f.descricao,
       m1: mercadologicoNivel1(l) || "SEM MERCADOLÓGICO", m2: mercadologicoNivel2(l),
-      ncm: f.ncm, unidade, quantidade, saldoDeAgora: naData === null, custo, valor,
+      ncm: f.ncm, unidade, quantidade, saldoDeAgora: !usaDinamico && naData === null, dinamico: usaDinamico, custo, valor,
       regimeHoje: f.regimeHoje, origemHoje: f.origemHoje,
       ultimaNota, ultimaEntrada: texto(pick(l, "ultima_entrada")).slice(0, 10), ultimoFornecedor: texto(pick(l, "ultimo_fornecedor")),
       pendencias, situacao, motivo, base, credito: r2(base * ALIQUOTA_CREDITO / 100),
@@ -169,10 +224,12 @@ export interface ResumoInventario {
   creditoConferir: number;
   /** quantos itens usam o saldo de agora por falta da posição da data */
   comSaldoDeAgora: number;
+  /** quantos itens usam o estoque dinâmico */
+  comDinamico: number;
 }
 
 export function resumirInventario(itens: ItemInventario[]): ResumoInventario {
-  const r: ResumoInventario = { itens: itens.length, itensValorados: 0, valorInventario: 0, negativos: 0, semCusto: 0, semNcm: 0, semNota: 0, baseElegivel: 0, creditoElegivel: 0, parcela: 0, baseConferir: 0, creditoConferir: 0, comSaldoDeAgora: 0 };
+  const r: ResumoInventario = { itens: itens.length, itensValorados: 0, valorInventario: 0, negativos: 0, semCusto: 0, semNcm: 0, semNota: 0, baseElegivel: 0, creditoElegivel: 0, parcela: 0, baseConferir: 0, creditoConferir: 0, comSaldoDeAgora: 0, comDinamico: 0 };
   for (const i of itens) {
     if (i.valor > 0) { r.itensValorados += 1; r.valorInventario += i.valor; }
     if (i.quantidade < 0) r.negativos += 1;
@@ -180,6 +237,7 @@ export function resumirInventario(itens: ItemInventario[]): ResumoInventario {
     if (digitosNcm(i.ncm).length < 8) r.semNcm += 1;
     if (i.quantidade > 0 && !i.ultimaNota) r.semNota += 1;
     if (i.saldoDeAgora) r.comSaldoDeAgora += 1;
+    if (i.dinamico) r.comDinamico += 1;
     if (i.situacao === "ELEGIVEL") { r.baseElegivel += i.base; r.creditoElegivel += i.credito; }
     if (i.situacao === "CONFERIR") { r.baseConferir += i.base; r.creditoConferir += i.credito; }
   }
@@ -220,7 +278,8 @@ const n = (v: number | null | undefined, casas = 2) => (v === null || v === unde
 export function linhasLivro(itens: ItemInventario[]) {
   return itens.filter((i) => i.quantidade > 0).map((i) => ({
     "Código": i.codigo, "EAN": i.ean, "Descrição": i.descricao, "NCM": i.ncm, "Unidade (cadastro)": i.unidade,
-    "Quantidade": n(i.quantidade, 3), "Valor unitário": n(i.custo, 4), "Valor total": n(i.valor), "Departamento": i.m1,
+    "Quantidade": n(i.quantidade, 3), "Base da quantidade": i.dinamico ? "Estoque dinâmico" : "Estoque do sistema",
+    "Valor unitário": n(i.custo, 4), "Valor total": n(i.valor), "Departamento": i.m1,
     "Origem": "Nacional (conferir importados)",
   }));
 }
