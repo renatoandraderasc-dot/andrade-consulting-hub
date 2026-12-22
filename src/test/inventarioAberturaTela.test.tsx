@@ -7,7 +7,12 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isGlob
 vi.mock("@/hooks/useDepartamentosPermitidos", () => ({ useDepartamentosPermitidos: () => ({ permiteDept: () => true }) }));
 vi.mock("@/lib/lojasPermitidas", () => ({ carregarLojasPermitidas: async () => [{ id: "s1", name: "Loja Teste" }] }));
 vi.mock("@/lib/selectedStore", () => ({ saveSelectedStore: () => {} }));
-vi.mock("@/lib/estoqueBase", () => ({ carregarBaseEstoque: async () => ({ estoque: new Map([["c:1", 4]]), ean: new Map(), calculados: new Set(["1"]) }) }));
+vi.mock("@/lib/estoqueDinamicoInventario", () => ({
+  carregarEstoqueDinamicoInventario: async (_s: string, o: { aoProgredir?: (f: number, t: number) => void }) => {
+    o.aoProgredir?.(2, 2);
+    return { estoque: new Map([["1", 4]]), comEntrada: 1, diasSemLeitura: ["2026-12-01"], inicio: "2026-09-23", fim: "2026-12-21" };
+  },
+}));
 vi.mock("@/integrations/supabase/client", () => {
   const tabela = (nome: string) => ({
     select: () => ({ eq: () => ({ maybeSingle: async () => (nome === "store_vr_config"
@@ -77,7 +82,8 @@ describe("tela Inventário de 31/12 com estoque dinâmico", () => {
     HTMLAnchorElement.prototype.click = () => {};
     render(<InventarioAbertura />);
     fireEvent.click(await screen.findByRole("button", { name: /Atualizar/ }));
-    expect(await screen.findByText(/Estoque dinâmico em 1 de 2 itens/)).toBeTruthy();
+    expect(await screen.findByText(/Estoque dinâmico em 1 de 2 itens: compras de 23\/09\/2026 a 21\/12\/2026/)).toBeTruthy();
+    expect(await screen.findByText(/não devolveu as vendas de 1 dias \(o mais recente, 01\/12\/2026\)/)).toBeTruthy();
     expect(screen.getByText(/quantidade pelo estoque dinâmico/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Baixar Bloco H/ }));
     const texto = await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsText(blobs[0]); });
