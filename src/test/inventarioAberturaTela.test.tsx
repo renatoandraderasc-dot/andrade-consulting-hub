@@ -45,5 +45,24 @@ describe("tela Inventário de 31/12", () => {
     expect(screen.getByText(/R\$\s0,77/)).toBeTruthy(); // parcela de 1/12
     expect(screen.getByText(/Estoque negativo: contar e ajustar/)).toBeTruthy();
     expect(screen.getAllByText("Gera crédito").length).toBeGreaterThan(0);
+    // Bloco H: só o item com saldo positivo entra; o botão gera o arquivo no leiaute da EFD
+    const blobs: Blob[] = [];
+    URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = () => {}; // o navegador de teste não baixa arquivos
+    fireEvent.change(screen.getByLabelText(/Conta contábil do estoque/), { target: { value: "1.1.03" } });
+    fireEvent.click(screen.getByRole("button", { name: /Baixar Bloco H/ }));
+    const texto = await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsText(blobs[0]); });
+    const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    const dia = hoje < "2026-12-31" ? hoje : "2026-12-31";
+    expect(texto.split("\r\n")).toEqual([
+      "|0190|UN|UNIDADE|",
+      "|0200|1|XAMPU 350ML|||UN|00|33051000||33||||",
+      "|H001|0|",
+      `|H005|${dia.slice(8, 10)}${dia.slice(5, 7)}${dia.slice(0, 4)}|100,00|01|`,
+      "|H010|1|UN|10,000|10,000000|100,00|0|||1.1.03||",
+      "|H990|4|",
+      "",
+    ]);
   });
 });
