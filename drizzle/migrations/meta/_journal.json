@@ -750,6 +750,13 @@
       "when": 1797904487468,
       "tag": "0106_pricing_tributario",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797943889309,
+      "tag": "0107_inventario_websac",
+      "breakpoints": true
     }
   ]
 }
