@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Download, Info, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Download, FileText, Info, RefreshCw, Search } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import ClientLayout from "@/components/ClientLayout";
@@ -11,6 +11,8 @@ import { saveSelectedStore } from "@/lib/selectedStore";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
 import { NOME_REGIME_HOJE, lerApoio, lerConfig, type ApoioFiscal } from "@/lib/pricingTributario";
+import { gerarBlocoH } from "@/lib/blocoH";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   ALIQUOTA_CREDITO, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
   creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, linhasLivro, linhasMemoria, linhasPendencias, montarInventario, resumirInventario,
@@ -57,6 +59,9 @@ export default function InventarioAbertura() {
 
   const [bruto, setBruto] = useState<unknown[] | null>(null);
   const [apoio, setApoio] = useState<Partial<ApoioFiscal>>({});
+  const [unidades, setUnidades] = useState<Map<string, Record<string, unknown>> | undefined>(undefined);
+  const [codCta, setCodCta] = useState("");
+  const [comCadastro, setComCadastro] = useState(true);
   const [consultado, setConsultado] = useState<{ data: string; em: string | null; salvo: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -92,7 +97,10 @@ export default function InventarioAbertura() {
       const novoApoio: Partial<ApoioFiscal> = {};
       const pc = await chamarRelatorio(sid, "pricing_tributario_piscofins", {}, modo);
       if (!avisoRelatorio(pc) && pc.dados.length) novoApoio.pisCofins = lerApoio(pc.dados);
+      // Unidades do ERP (opcional): sem elas o Bloco H sai com UN.
+      const un = await chamarRelatorio(sid, "inventario_abertura_unidades", {}, modo);
       if (id !== carga.current) return;
+      setUnidades(!avisoRelatorio(un) && un.dados.length ? lerApoio(un.dados) : undefined);
       setApoio(novoApoio);
       setBruto(r.dados);
       setConsultado({ data: dia, em: r.atualizadoEm ?? null, salvo: !!r.doCache });
@@ -104,22 +112,24 @@ export default function InventarioAbertura() {
 
   // Regime: o que foi escolhido nesta tela; sem escolha, o regime salvo no Pricing Tributário.
   const carregarOpcoes = async (sid: string) => {
-    let local: { regime?: RegimeCredito; custoBase?: CustoBase } = {};
+    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string } = {};
     try { local = JSON.parse(localStorage.getItem(chaveLocal(sid)) ?? "{}") ?? {}; } catch { local = {}; }
+    setCodCta(typeof local.codCta === "string" ? local.codCta : "");
     if (local.custoBase && CUSTOS.some((c) => c.valor === local.custoBase)) setCustoBase(local.custoBase);
     if (local.regime && REGIMES_CREDITO.some((r) => r.valor === local.regime)) { setRegime(local.regime); return; }
     const { data: cfg } = await tabelaConfig().select("config").eq("store_id", sid).maybeSingle();
     setRegime(lerConfig(cfg?.config ?? null).regime);
   };
-  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase }) => {
-    const novo = { regime, custoBase, ...parte };
+  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string }) => {
+    const novo = { regime, custoBase, codCta, ...parte };
+    if (parte.codCta !== undefined) setCodCta(parte.codCta);
     if (parte.regime) setRegime(parte.regime);
     if (parte.custoBase) setCustoBase(parte.custoBase);
     try { if (storeId) localStorage.setItem(chaveLocal(storeId), JSON.stringify(novo)); } catch { /* navegador sem armazenamento */ }
   };
 
   useEffect(() => {
-    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({});
+    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined);
     if (storeId) { carregarOpcoes(storeId); carregar(storeId, data, false); }
     return () => { carga.current += 1; };
     // Só a troca de loja relê o que está salvo; mudar a data espera o Atualizar.
@@ -140,6 +150,21 @@ export default function InventarioAbertura() {
   const nomeRegime = REGIMES_CREDITO.find((r) => r.valor === regime)?.nome ?? "";
   const ehPrevia = !!consultado && consultado.data !== DATA_INVENTARIO;
   const semCredito = regime === "SIMPLES";
+
+  // O arquivo é montado com TODOS os itens da loja, não só com os filtrados na tela.
+  const blocoH = useMemo(
+    () => (consultado ? gerarBlocoH(itens, { data: consultado.data, codCta, incluirCadastro: comCadastro, unidades }) : null),
+    [itens, consultado, codCta, comCadastro, unidades],
+  );
+  const baixarBlocoH = () => {
+    if (!blocoH || !consultado) return;
+    const url = URL.createObjectURL(new Blob([blocoH.texto], { type: "text/plain;charset=us-ascii" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `BlocoH_${consultado.data.replace(/-/g, "")}_${nomeLoja.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_")}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const exportar = () => {
     if (!itens.length || !consultado) return;
@@ -275,6 +300,40 @@ export default function InventarioAbertura() {
               </div>
             </Card>
 
+            {blocoH && (
+              <Card className="p-4">
+                <h2 className="text-sm font-semibold">Bloco H (arquivo para a EFD ICMS/IPI)</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Registros H001, H005, H010 e H990 com a data de {dataBr(consultado.data)} e motivo 01 (final do período). O bloco entra na escrituração de fevereiro, feita pela contabilidade; sozinho ele não é uma EFD.
+                </p>
+                <div className="mt-3 flex flex-wrap items-end gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="inv-cta" className="text-xs text-muted-foreground">Conta contábil do estoque (COD_CTA)</Label>
+                    <Input id="inv-cta" className="h-9 w-[230px]" placeholder="Ex.: 1.1.03.01" value={codCta} onChange={(e) => guardar({ codCta: e.target.value })} />
+                  </div>
+                  <label className="flex h-9 items-center gap-2 text-sm">
+                    <Checkbox checked={comCadastro} onCheckedChange={(v) => setComCadastro(v === true)} aria-label="Incluir o cadastro dos itens" />
+                    Incluir o cadastro dos itens (0190 e 0200)
+                  </label>
+                  <Button onClick={baixarBlocoH} disabled={blocoH.itens === 0}>
+                    <FileText className="mr-2 h-4 w-4" /> Baixar Bloco H (.txt)
+                  </Button>
+                </div>
+                <p className="mt-3 text-sm">
+                  <span className="font-semibold tabular-nums">{blocoH.itens.toLocaleString("pt-BR")}</span> itens no arquivo, valor total <span className="font-semibold tabular-nums">{brl(blocoH.valor)}</span>.
+                </p>
+                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                  {blocoH.fora.negativos + blocoH.fora.semCusto > 0 && (
+                    <li className="text-destructive">Ficaram fora: {blocoH.fora.negativos.toLocaleString("pt-BR")} com estoque negativo e {blocoH.fora.semCusto.toLocaleString("pt-BR")} sem custo.</li>
+                  )}
+                  {blocoH.unidadePadrao > 0 && <li className="text-amber-600 dark:text-amber-400">{blocoH.unidadePadrao.toLocaleString("pt-BR")} itens saem com a unidade UN porque a unidade do cadastro não foi reconhecida.</li>}
+                  {comCadastro && blocoH.semNcm > 0 && <li className="text-amber-600 dark:text-amber-400">{blocoH.semNcm.toLocaleString("pt-BR")} itens sem NCM completo no registro 0200.</li>}
+                  {!codCta.trim() && <li>Sem conta contábil: o campo COD_CTA é obrigatório nos perfis A e B da EFD.</li>}
+                  {ehPrevia && <li>Arquivo de prévia: a data do inventário no arquivo é {dataBr(consultado.data)}, não {dataBr(DATA_INVENTARIO)}.</li>}
+                </ul>
+              </Card>
+            )}
+
             {!semCredito && grafico.length > 0 && (
               <Card className="p-4">
                 <h2 className="mb-2 text-sm font-semibold">Crédito de CBS por departamento</h2>
@@ -390,7 +449,7 @@ export default function InventarioAbertura() {
               )}
             </Card>
             <p className="text-xs text-muted-foreground">
-              Apoio para a contagem e para a memória de cálculo. O Bloco H oficial sai do SPED Fiscal gerado pelo sistema da loja, e o crédito é escriturado pela contabilidade; itens importados, autopeças e os marcados como "Confirmar" precisam da decisão do contador.
+              Apoio para a contagem e para a memória de cálculo. O arquivo do Bloco H precisa usar os mesmos códigos de item e unidades da EFD da loja, e o crédito é escriturado pela contabilidade; itens importados, autopeças e os marcados como "Confirmar" precisam da decisão do contador.
             </p>
           </>
         )}
