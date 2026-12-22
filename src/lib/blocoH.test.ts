@@ -5,7 +5,7 @@ import type { ItemInventario } from "@/lib/inventarioAbertura";
 const item = (p: Partial<ItemInventario>): ItemInventario => ({
   uid: "u", loja: "1", codigo: "10", ean: "7894900011517", descricao: "COCA 2L", m1: "BEBIDAS", m2: "", ncm: "22021000", unidade: "0",
   quantidade: 55, saldoDeAgora: false, dinamico: false, custo: 6.5, valor: 357.5, regimeHoje: "MONOFASICO", origemHoje: "erp",
-  ultimaNota: "1", ultimaEntrada: "2026-12-20", ultimoFornecedor: "F", pendencias: [], situacao: "FORA", motivo: "", base: 0, credito: 0, ...p,
+  ultimaNota: "1", ultimaEntrada: "2026-12-20", ultimoFornecedor: "F", notas: [], qtdCoberta: null, pendencias: [], situacao: "FORA", motivo: "", base: 0, credito: 0, ...p,
 });
 const unidades = new Map<string, Record<string, unknown>>([["0", { id: 0, descricao: "UN" }], ["4", { id: 4, descricao: "Kg" }]]);
 

@@ -13,8 +13,9 @@ export const DATA_INVENTARIO = "2026-12-31";
 export const ALIQUOTA_CREDITO = 9.25;
 export const PARCELAS = 12;
 
-export type CustoBase = "SEM_IMPOSTO" | "COM_IMPOSTO" | "MEDIO";
+export type CustoBase = "SEM_IMPOSTO" | "COM_IMPOSTO" | "MEDIO" | "NOTAS";
 export const CUSTOS: { valor: CustoBase; nome: string }[] = [
+  { valor: "NOTAS", nome: "Custo das notas de compra que cobrem o estoque" },
   { valor: "SEM_IMPOSTO", nome: "Custo sem imposto (sem os impostos recuperáveis)" },
   { valor: "COM_IMPOSTO", nome: "Custo com imposto (custo de nota)" },
   { valor: "MEDIO", nome: "Custo médio com imposto" },
@@ -38,6 +39,78 @@ export const BASES_QUANTIDADE: { valor: BaseQuantidade; nome: string }[] = [
 /** Estoque dinâmico por código (sem zeros à esquerda), só dos produtos em que ele foi calculado. */
 export type EstoqueDinamico = Map<string, number>;
 const chaveCodigo = (v: unknown) => String(v ?? "").trim().replace(/^0+(?=\d)/, "");
+
+// ---------------------------------------------------------------- notas que cobrem o estoque
+
+/** Uma nota de compra de um produto, como a loja devolve na consulta inventario_notas. */
+export interface NotaCompra {
+  idNota: string;
+  numero: string;
+  serie: string;
+  /** chave de acesso da NF-e (44 dígitos), quando a nota tem */
+  chave: string;
+  data: string;
+  fornecedor: string;
+  cnpj: string;
+  tipo: string;
+  /** quantidade do produto na nota, na unidade de estoque */
+  quantidade: number;
+  custo: number;
+}
+/** Parte de uma nota usada para cobrir o estoque de um item. */
+export interface UsoNota extends NotaCompra { qtdUsada: number; valorUsado: number }
+/** Notas por código do produto (sem zeros à esquerda), da mais recente para a mais antiga. */
+export type NotasPorProduto = Map<string, NotaCompra[]>;
+
+export function lerNotas(dados: unknown[]): NotasPorProduto {
+  const m: NotasPorProduto = new Map();
+  const ordem = new Map<NotaCompra, number>();
+  (dados ?? []).forEach((l, i) => {
+    const cod = chaveCodigo(pick(l, "codigo", "id_produto", "codproduto"));
+    const quantidade = numeroOuNulo(pick(l, "quantidade", "qtd"));
+    if (!cod || quantidade === null || !(quantidade > 0)) return;
+    const chave = String(pick(l, "chave_nfe", "chave", "chavenfe") ?? "").replace(/\D/g, "");
+    const nota: NotaCompra = {
+      idNota: String(pick(l, "id_nota", "idnotafiscal") ?? "").trim(),
+      numero: String(pick(l, "numero_nota", "numeronota", "numero") ?? "").trim(),
+      serie: String(pick(l, "serie") ?? "").trim(),
+      chave: chave.length === 44 ? chave : "",
+      data: String(pick(l, "data_entrada", "dataentrada", "data") ?? "").slice(0, 10),
+      fornecedor: String(pick(l, "fornecedor") ?? "").trim(),
+      cnpj: String(pick(l, "cnpj_fornecedor", "cnpj") ?? "").replace(/\D/g, ""),
+      tipo: String(pick(l, "tipo_entrada") ?? "").trim(),
+      quantidade,
+      custo: numeroOuNulo(pick(l, "custo_unitario", "custo")) ?? 0,
+    };
+    ordem.set(nota, numeroOuNulo(pick(l, "ordem")) ?? i);
+    const lista = m.get(cod) ?? [];
+    lista.push(nota);
+    m.set(cod, lista);
+  });
+  for (const lista of m.values()) lista.sort((a, b) => (ordem.get(a)! - ordem.get(b)!) || b.data.localeCompare(a.data));
+  return m;
+}
+
+/**
+ * Cobre a quantidade em estoque com as notas de compra, da mais recente para a mais antiga, até a
+ * soma fechar. A última nota entra só na parte que falta. O que sobrar sem nota fica em `falta`.
+ */
+export function cobrirComNotas(quantidade: number, notas: NotaCompra[] | undefined): { usos: UsoNota[]; coberta: number; falta: number; valor: number } {
+  const usos: UsoNota[] = [];
+  const total = Math.round(Math.max(0, quantidade) * 1000);
+  let resta = total;
+  let valor = 0;
+  for (const nota of notas ?? []) {
+    if (resta <= 0) break;
+    const usada = Math.min(resta, Math.round(nota.quantidade * 1000));
+    if (usada <= 0) continue;
+    const valorUsado = Math.round((usada / 1000) * nota.custo * 100) / 100;
+    usos.push({ ...nota, qtdUsada: usada / 1000, valorUsado });
+    valor += valorUsado;
+    resta -= usada;
+  }
+  return { usos, coberta: (total - resta) / 1000, falta: resta / 1000, valor: Math.round(valor * 100) / 100 };
+}
 
 export type Situacao = "ELEGIVEL" | "CONFERIR" | "FORA";
 export const NOME_SITUACAO: Record<Situacao, string> = { ELEGIVEL: "Gera crédito", CONFERIR: "Confirmar", FORA: "Não gera" };
@@ -85,6 +158,10 @@ export interface ItemInventario {
   ultimaNota: string;
   ultimaEntrada: string;
   ultimoFornecedor: string;
+  /** notas de compra que cobrem o estoque (vazio quando a consulta de notas não foi lida) */
+  notas: UsoNota[];
+  /** quantidade coberta por nota; null quando a consulta de notas não foi lida */
+  qtdCoberta: number | null;
   pendencias: string[];
   situacao: Situacao;
   motivo: string;
@@ -138,7 +215,8 @@ function custoDo(l: unknown, base: CustoBase): number | null {
   const sem = numeroOuNulo(pick(l, "custo_sem_imposto"));
   const com = numeroOuNulo(pick(l, "custo_com_imposto"));
   const medio = numeroOuNulo(pick(l, "custo_medio_com_imposto"));
-  const ordem = base === "SEM_IMPOSTO" ? [sem, com, medio] : base === "COM_IMPOSTO" ? [com, medio, sem] : [medio, com, sem];
+  // "NOTAS" usa o custo das notas quando elas cobrem o item; a parte sem nota cai no custo com imposto.
+  const ordem = base === "SEM_IMPOSTO" ? [sem, com, medio] : base === "MEDIO" ? [medio, com, sem] : [com, medio, sem];
   return ordem.find((v) => v !== null && v > 0) ?? null;
 }
 
@@ -168,6 +246,8 @@ export function montarInventario(
   dados: unknown[], regime: RegimeCredito, custoBase: CustoBase, apoio?: Partial<ApoioFiscal>,
   /** quando informado, a quantidade dos produtos calculados passa a ser o estoque dinâmico */
   dinamico?: EstoqueDinamico,
+  /** quando informado, cada item é coberto pelas notas de compra e o crédito vale só para a parte coberta */
+  notasPorProduto?: NotasPorProduto,
 ): ItemInventario[] {
   // A leitura fiscal (NCM e PIS/Cofins de hoje) é a mesma do Pricing Tributário.
   const fiscais = normalizarItens(dados, apoio);
@@ -181,27 +261,39 @@ export function montarInventario(
     const qtdDinamica = dinamico?.get(chaveCodigo(f.codigo));
     const usaDinamico = qtdDinamica !== undefined && Number.isFinite(qtdDinamica);
     const quantidade = usaDinamico ? Number(qtdDinamica.toFixed(3)) : naData ?? agora ?? 0;
-    const custo = custoDo(l, custoBase);
+    const custoCadastro = custoDo(l, custoBase);
+    const cobertura = notasPorProduto && quantidade > 0 ? cobrirComNotas(quantidade, notasPorProduto.get(chaveCodigo(f.codigo))) : null;
+    // Custo das notas: valor das notas usadas mais a parte sem nota pelo custo do cadastro.
+    const valorPelasNotas = cobertura && custoBase === "NOTAS" && cobertura.coberta > 0 && (cobertura.falta === 0 || custoCadastro !== null)
+      ? r2(cobertura.valor + cobertura.falta * (custoCadastro ?? 0)) : null;
+    const custo = valorPelasNotas !== null ? valorPelasNotas / quantidade : custoCadastro;
     const unidade = unidadeDoCadastro(objeto(pick(l, "fiscal")));
-    const ultimaNota = texto(pick(l, "ultima_nota"));
+    const ultimaNota = cobertura ? (cobertura.usos[0]?.numero || cobertura.usos[0]?.idNota || "") : texto(pick(l, "ultima_nota"));
     const pendencias: string[] = [];
     if (quantidade < 0) pendencias.push(usaDinamico ? "Estoque dinâmico negativo: vendeu mais do que comprou no período" : "Estoque negativo: contar e ajustar antes do inventário");
     if (custo === null) pendencias.push("Sem custo: o item entra com valor zero");
     if (digitosNcm(f.ncm).length < 8) pendencias.push("Sem NCM completo: o inventário exige NCM");
-    if (quantidade > 0 && !ultimaNota) pendencias.push("Sem nota de compra nos últimos 24 meses: sem documento, não há crédito");
+    if (cobertura && cobertura.falta > 0 && cobertura.coberta > 0) pendencias.push(`Notas dos últimos 24 meses cobrem ${fmtQtd(cobertura.coberta)} de ${fmtQtd(quantidade)}: a diferença fica sem documento e sem crédito`);
+    else if (quantidade > 0 && !ultimaNota) pendencias.push("Sem nota de compra nos últimos 24 meses: sem documento, não há crédito");
+    if (cobertura?.usos.some((u) => !u.chave)) pendencias.push("Nota de compra sem chave de acesso gravada");
 
-    const valor = quantidade > 0 && custo !== null ? r2(quantidade * custo) : 0;
+    const valor = quantidade > 0 && custo !== null ? (valorPelasNotas ?? r2(quantidade * custo)) : 0;
     let { situacao, motivo } = enquadrarCredito(regime, f.regimeHoje, f.ncm);
     if (quantidade <= 0) { situacao = "FORA"; motivo = quantidade < 0 ? "Estoque negativo" : "Sem estoque"; }
     else if (custo === null) { situacao = "FORA"; motivo = "Sem custo cadastrado"; }
     else if (situacao === "ELEGIVEL" && !ultimaNota) { situacao = "CONFERIR"; motivo = `${motivo}; falta localizar a nota de compra`; }
-    const base = situacao === "FORA" ? 0 : valor;
+    // Com as notas lidas, o crédito vale só para a quantidade que tem nota.
+    const baseCoberta = !cobertura ? valor : valorPelasNotas !== null ? cobertura.valor : r2(valor * (cobertura.coberta / quantidade));
+    const base = situacao === "FORA" ? 0 : baseCoberta;
     saida.push({
       uid: f.uid, loja: f.loja, codigo: f.codigo, ean: f.ean, descricao: f.descricao,
       m1: mercadologicoNivel1(l) || "SEM MERCADOLÓGICO", m2: mercadologicoNivel2(l),
       ncm: f.ncm, unidade, quantidade, saldoDeAgora: !usaDinamico && naData === null, dinamico: usaDinamico, custo, valor,
       regimeHoje: f.regimeHoje, origemHoje: f.origemHoje,
-      ultimaNota, ultimaEntrada: texto(pick(l, "ultima_entrada")).slice(0, 10), ultimoFornecedor: texto(pick(l, "ultimo_fornecedor")),
+      ultimaNota,
+      ultimaEntrada: cobertura ? (cobertura.usos[0]?.data ?? "") : texto(pick(l, "ultima_entrada")).slice(0, 10),
+      ultimoFornecedor: cobertura ? (cobertura.usos[0]?.fornecedor ?? "") : texto(pick(l, "ultimo_fornecedor")),
+      notas: cobertura?.usos ?? [], qtdCoberta: cobertura ? cobertura.coberta : null,
       pendencias, situacao, motivo, base, credito: r2(base * ALIQUOTA_CREDITO / 100),
     });
   });
@@ -272,6 +364,7 @@ export function filtrarInventario(itens: ItemInventario[], f: FiltrosInventario)
   });
 }
 
+function fmtQtd(v: number) { return v.toLocaleString("pt-BR", { maximumFractionDigits: 3 }); }
 const n = (v: number | null | undefined, casas = 2) => (v === null || v === undefined || !Number.isFinite(v) ? "" : Number(v.toFixed(casas)));
 
 /** Aba 1: o inventário item a item, como o Livro de Inventário pede (só saldo positivo). */
@@ -282,6 +375,32 @@ export function linhasLivro(itens: ItemInventario[]) {
     "Valor unitário": n(i.custo, 4), "Valor total": n(i.valor), "Departamento": i.m1,
     "Origem": "Nacional (conferir importados)",
   }));
+}
+
+/**
+ * Memória de cálculo com as notas: uma linha por item e por nota usada, com número, série e chave.
+ * A quantidade usada de cada nota soma a quantidade coberta do item.
+ */
+export function linhasMemoriaNotas(itens: ItemInventario[]) {
+  const linhas: Record<string, unknown>[] = [];
+  for (const i of itens) {
+    if (i.situacao === "FORA" || i.qtdCoberta === null) continue;
+    const usado = i.notas.reduce((s, u) => s + u.valorUsado, 0);
+    const comum = { "Código": i.codigo, "EAN": i.ean, "Descrição": i.descricao, "NCM": i.ncm, "Situação": NOME_SITUACAO[i.situacao], "Hipótese / motivo": i.motivo, "Qtd em estoque": n(i.quantidade, 3), "Qtd coberta por nota": n(i.qtdCoberta, 3) };
+    if (!i.notas.length) { linhas.push({ ...comum, "Nº da nota": "SEM NOTA", "Série": "", "Chave de acesso": "", "Data da entrada": "", "Fornecedor": "", "CNPJ": "", "Qtd da nota": "", "Qtd usada": "", "Custo unitário da nota": "", "Base do crédito": 0, "Crédito (9,25%)": 0 }); continue; }
+    // A base de cada nota segue a proporção do valor usado; a última leva o centavo de diferença.
+    let resta = i.base;
+    i.notas.forEach((u, k) => {
+      const base = k === i.notas.length - 1 ? r2(resta) : (usado > 0 ? r2(i.base * (u.valorUsado / usado)) : 0);
+      resta -= base;
+      linhas.push({
+        ...comum, "Nº da nota": u.numero || u.idNota, "Série": u.serie, "Chave de acesso": u.chave, "Data da entrada": u.data,
+        "Fornecedor": u.fornecedor, "CNPJ": u.cnpj, "Qtd da nota": n(u.quantidade, 3), "Qtd usada": n(u.qtdUsada, 3),
+        "Custo unitário da nota": n(u.custo, 6), "Base do crédito": base, "Crédito (9,25%)": r2(base * ALIQUOTA_CREDITO / 100),
+      });
+    });
+  }
+  return linhas;
 }
 
 /** Aba 2: memória de cálculo do crédito, item a item, com a nota de compra. */

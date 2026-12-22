@@ -98,5 +98,37 @@
   {
    "linha": "{\"codunidade\": 3, \"descricao\": \"QUILOGRAMA\", \"sigla\": \"KG\"}"
   }
+ ],
+ "inventario_notas": [
+  {
+   "id_loja": "1",
+   "codigo": "1",
+   "ordem": "1",
+   "id_nota": "101",
+   "numero_nota": "9101",
+   "serie": "1",
+   "chave_nfe": "55555555555555555555555555555555555555555101",
+   "data_entrada": "2026-12-10",
+   "fornecedor": "DISTRIBUIDORA X",
+   "cnpj_fornecedor": "11.222.333/0001-44",
+   "tipo_entrada": "CP",
+   "quantidade": "12.0",
+   "custo_unitario": "10.5"
+  },
+  {
+   "id_loja": "1",
+   "codigo": "1",
+   "ordem": "2",
+   "id_nota": "100",
+   "numero_nota": "9100",
+   "serie": "1",
+   "chave_nfe": "55555555555555555555555555555555555555555100",
+   "data_entrada": "2026-11-01",
+   "fornecedor": "DISTRIBUIDORA X",
+   "cnpj_fornecedor": "11.222.333/0001-44",
+   "tipo_entrada": "CP",
+   "quantidade": "24.0",
+   "custo_unitario": "10.0"
+  }
  ]
 }
