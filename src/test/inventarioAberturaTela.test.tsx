@@ -7,6 +7,7 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isGlob
 vi.mock("@/hooks/useDepartamentosPermitidos", () => ({ useDepartamentosPermitidos: () => ({ permiteDept: () => true }) }));
 vi.mock("@/lib/lojasPermitidas", () => ({ carregarLojasPermitidas: async () => [{ id: "s1", name: "Loja Teste" }] }));
 vi.mock("@/lib/selectedStore", () => ({ saveSelectedStore: () => {} }));
+vi.mock("@/lib/estoqueBase", () => ({ carregarBaseEstoque: async () => ({ estoque: new Map([["c:1", 4]]), ean: new Map(), calculados: new Set(["1"]) }) }));
 vi.mock("@/integrations/supabase/client", () => {
   const tabela = (nome: string) => ({
     select: () => ({ eq: () => ({ maybeSingle: async () => (nome === "store_vr_config"
@@ -64,5 +65,23 @@ describe("tela Inventário de 31/12", () => {
       "|H990|4|",
       "",
     ]);
+  });
+});
+
+describe("tela Inventário de 31/12 com estoque dinâmico", () => {
+  it("usa o estoque dinâmico no Bloco H quando a opção está escolhida", async () => {
+    localStorage.setItem("inventario_abertura:s1", JSON.stringify({ baseQtd: "DINAMICO", codCta: "1.1.03" }));
+    const blobs: Blob[] = [];
+    URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = () => {};
+    render(<InventarioAbertura />);
+    fireEvent.click(await screen.findByRole("button", { name: /Atualizar/ }));
+    expect(await screen.findByText(/Estoque dinâmico em 1 de 2 itens/)).toBeTruthy();
+    expect(screen.getByText(/quantidade pelo estoque dinâmico/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Baixar Bloco H/ }));
+    const texto = await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsText(blobs[0]); });
+    expect(texto).toContain("|H010|1|UN|4,000|10,000000|40,00|0|||1.1.03||");
+    expect(texto).toMatch(/\|H005\|\d{8}\|40,00\|01\|/);
   });
 });

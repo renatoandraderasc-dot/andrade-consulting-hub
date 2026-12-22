@@ -64,6 +64,21 @@ describe("inventário e crédito", () => {
     const simples = resumirInventario(montarInventario(dados, "SIMPLES", "SEM_IMPOSTO", apoio));
     expect(simples.creditoElegivel + simples.creditoConferir).toBe(0);
   });
+  it("estoque dinâmico troca a quantidade só dos produtos calculados", () => {
+    const dinamico = new Map<string, number>([["1", 7.5], ["4", -2], ["3", 0]]);
+    const itens = montarInventario(dados, "PRESUMIDO", "SEM_IMPOSTO", apoio, dinamico);
+    const por = Object.fromEntries(itens.map((i) => [i.codigo, i]));
+    expect(por["1"]).toMatchObject({ quantidade: 7.5, dinamico: true, saldoDeAgora: false, valor: 75, credito: 6.94 });
+    expect(por["2"]).toMatchObject({ quantidade: 100, dinamico: false, saldoDeAgora: true }); // sem cálculo: fica o sistema
+    expect(por["3"]).toMatchObject({ quantidade: 0, dinamico: true, valor: 0, motivo: "Sem estoque" });
+    expect(por["4"]).toMatchObject({ quantidade: -2, dinamico: true, valor: 0, situacao: "FORA" });
+    expect(por["4"].pendencias[0]).toMatch(/dinâmico negativo/);
+    expect(resumirInventario(itens)).toMatchObject({ comDinamico: 3, valorInventario: 1115 });
+    expect(linhasLivro(itens)[0]).toMatchObject({ "Quantidade": 7.5, "Base da quantidade": "Estoque dinâmico" });
+    // código com zeros à esquerda casa com a chave sem zeros
+    const z = montarInventario([linha({ codigo: "0012", descricao: "X", estoque_atual: 1, fiscal: {} })], "PRESUMIDO", "SEM_IMPOSTO", apoio, new Map([["12", 9]]));
+    expect(z[0].quantidade).toBe(9);
+  });
   it("custo escolhido muda o valor; filtros e planilhas", () => {
     const com = montarInventario(dados, "PRESUMIDO", "COM_IMPOSTO", apoio);
     expect(com.find((i) => i.codigo === "1")!.valor).toBe(120);

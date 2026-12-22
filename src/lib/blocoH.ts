@@ -49,7 +49,7 @@ const linha = (campos: (string | number)[]) => `|${campos.join("|")}|`;
 /** Sigla da unidade: a da tabela do ERP, o próprio texto do cadastro, ou UN. */
 export function siglaUnidade(bruta: string, unidades?: Map<string, Record<string, unknown>>): { sigla: string; padrao: boolean } {
   const doErp = bruta && unidades ? unidades.get(bruta) : undefined;
-  const texto = doErp ? String(doErp.descricao ?? doErp.sigla ?? doErp.abreviacao ?? "") : /[a-z]/i.test(bruta) ? bruta : "";
+  const texto = doErp ? String(doErp.sigla ?? doErp.abreviacao ?? doErp.descricao ?? "") : /[a-z]/i.test(bruta) && !bruta.includes(":") ? bruta : "";
   const sigla = limparTexto(texto).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
   return sigla ? { sigla, padrao: false } : { sigla: "UN", padrao: true };
 }

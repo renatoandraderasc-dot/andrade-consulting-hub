@@ -140,7 +140,8 @@ export function lerApoio(dados: unknown[]): Map<string, Record<string, unknown>>
   const m = new Map<string, Record<string, unknown>>();
   for (const l of dados ?? []) {
     const linha = objeto((l as Record<string, unknown>)?.linha ?? l);
-    const id = texto(linha.id);
+    // VR usa "id"; o WebSac usa o código da própria tabela.
+    const id = texto(linha.id ?? linha.codpiscofins ?? linha.codncm ?? linha.codembal ?? linha.codunidade);
     if (id) m.set(id, linha);
   }
   return m;
@@ -158,13 +159,14 @@ export function ncmDoCadastro(fiscal: Record<string, unknown>, apoioNcm?: Map<st
   };
   const direto = partes(fiscal) || digitosNcm(fiscal.ncm ?? fiscal.codigoncm ?? fiscal.codigo_ncm);
   if (direto.length >= 4) return direto.slice(0, 8);
-  const id = texto(fiscal.id_ncm);
+  const id = texto(fiscal.id_ncm ?? fiscal.codncm);
   const linha = id && apoioNcm ? apoioNcm.get(id) : undefined;
   if (linha) {
-    const viaTabela = partes(linha) || digitosNcm(linha.ncm ?? linha.codigo);
+    const viaTabela = partes(linha) || digitosNcm(linha.ncm ?? linha.codigoncm ?? linha.codigo);
     if (viaTabela.length >= 4) return viaTabela.slice(0, 8);
   }
-  return "";
+  // Sem a tabela, um código de 8 dígitos já é o próprio NCM.
+  return !linha && /^\d{8}$/.test(id) ? id : "";
 }
 
 /** Regime de PIS/Cofins pelo CST ou pela descrição da situação tributária cadastrada no ERP. */
@@ -226,11 +228,11 @@ export function normalizarItens(dados: unknown[], apoio?: Partial<ApoioFiscal>):
     const alertas: string[] = [];
 
     // ---- hoje (PIS/Cofins) ----
-    const idTipo = texto(fiscal.id_tipopiscofins ?? fiscal.id_tipopiscofinsdebito ?? fiscal.id_piscofins);
+    const idTipo = texto(fiscal.id_tipopiscofins ?? fiscal.id_tipopiscofinsdebito ?? fiscal.id_piscofins ?? fiscal.codpiscofinssai ?? fiscal.codpiscofins);
     const linhaTipo = idTipo && apoio?.pisCofins ? apoio.pisCofins.get(idTipo) : undefined;
     const cstDireto = fiscal.cstpiscofins ?? fiscal.cst_pis ?? fiscal.cstpis ?? fiscal.cst_piscofins ?? fiscal.cstpiscofinsdebito;
     const peloErp = linhaTipo
-      ? regimePorCadastro(linhaTipo.cst ?? linhaTipo.cstdebito ?? linhaTipo.cst_debito ?? linhaTipo.cstsaida, linhaTipo.descricao)
+      ? regimePorCadastro(linhaTipo.cst ?? linhaTipo.cstdebito ?? linhaTipo.cst_debito ?? linhaTipo.cstsaida ?? linhaTipo.codcst ?? linhaTipo.cstpiscofins, linhaTipo.descricao)
       : regimePorCadastro(cstDireto, "");
     const peloNcm = regimeHojePorNcm(ncm);
     let regimeHoje: RegimeHoje = "TRIBUTADO";
@@ -241,7 +243,7 @@ export function normalizarItens(dados: unknown[], apoio?: Partial<ApoioFiscal>):
     }
     if (!peloErp && peloNcm?.conferir) alertas.push(peloNcm.conferir);
     const cadastroErp = linhaTipo
-      ? [texto(linhaTipo.cst ?? linhaTipo.cstdebito), texto(linhaTipo.descricao)].filter(Boolean).join(" · ")
+      ? [texto(linhaTipo.cst ?? linhaTipo.cstdebito ?? linhaTipo.codcst), texto(linhaTipo.descricao)].filter(Boolean).join(" · ")
       : cstDireto !== undefined && cstDireto !== null && cstDireto !== "" ? `CST ${texto(cstDireto)}` : idTipo ? `tipo ${idTipo}` : "";
 
     // ---- 2027 ----

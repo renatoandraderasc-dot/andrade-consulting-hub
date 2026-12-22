@@ -12,11 +12,12 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
 import { NOME_REGIME_HOJE, lerApoio, lerConfig, type ApoioFiscal } from "@/lib/pricingTributario";
 import { gerarBlocoH } from "@/lib/blocoH";
+import { carregarBaseEstoque } from "@/lib/estoqueBase";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  ALIQUOTA_CREDITO, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
-  creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, linhasLivro, linhasMemoria, linhasPendencias, montarInventario, resumirInventario,
-  type CustoBase, type FiltrosInventario, type ItemInventario, type RegimeCredito, type Situacao,
+  ALIQUOTA_CREDITO, BASES_QUANTIDADE, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
+  creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, linhasLivro, linhasMemoria, linhasPendencias, montarInventario, montarUnidades, resumirInventario,
+  type BaseQuantidade, type CustoBase, type EstoqueDinamico, type FiltrosInventario, type ItemInventario, type RegimeCredito, type Situacao,
 } from "@/lib/inventarioAbertura";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -61,6 +62,10 @@ export default function InventarioAbertura() {
   const [apoio, setApoio] = useState<Partial<ApoioFiscal>>({});
   const [unidades, setUnidades] = useState<Map<string, Record<string, unknown>> | undefined>(undefined);
   const [codCta, setCodCta] = useState("");
+  const [baseQtd, setBaseQtd] = useState<BaseQuantidade>("SISTEMA");
+  const [dinamico, setDinamico] = useState<EstoqueDinamico | null>(null);
+  const [carregandoDinamico, setCarregandoDinamico] = useState(false);
+  const cargaDinamico = useRef(0);
   const [comCadastro, setComCadastro] = useState(true);
   const [consultado, setConsultado] = useState<{ data: string; em: string | null; salvo: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -97,10 +102,23 @@ export default function InventarioAbertura() {
       const novoApoio: Partial<ApoioFiscal> = {};
       const pc = await chamarRelatorio(sid, "pricing_tributario_piscofins", {}, modo);
       if (!avisoRelatorio(pc) && pc.dados.length) novoApoio.pisCofins = lerApoio(pc.dados);
+      // NCM em tabela à parte (WebSac, ou VR com id_ncm): opcional.
+      const amostra = r.dados.slice(0, 200).map((l) => {
+        const f = (l as { fiscal?: unknown })?.fiscal;
+        try { return (typeof f === "string" ? JSON.parse(f) : f) as Record<string, unknown> | null; } catch { return null; }
+      });
+      if (amostra.some((f) => f && (f.id_ncm != null || f.codncm != null) && f.ncm1 == null && f.ncm == null)) {
+        const n = await chamarRelatorio(sid, "pricing_tributario_ncm", {}, modo);
+        if (!avisoRelatorio(n) && n.dados.length) novoApoio.ncm = lerApoio(n.dados);
+      }
       // Unidades do ERP (opcional): sem elas o Bloco H sai com UN.
       const un = await chamarRelatorio(sid, "inventario_abertura_unidades", {}, modo);
+      const temUn = !avisoRelatorio(un) && un.dados.length > 0;
+      // No WebSac a embalagem aponta para a unidade, que fica em outra tabela.
+      const apontaUnidade = temUn && un.dados.slice(0, 20).some((l) => /codunidade/.test(JSON.stringify(l)));
+      const ub = apontaUnidade ? await chamarRelatorio(sid, "inventario_abertura_unidades_base", {}, modo) : null;
       if (id !== carga.current) return;
-      setUnidades(!avisoRelatorio(un) && un.dados.length ? lerApoio(un.dados) : undefined);
+      setUnidades(montarUnidades(temUn ? lerApoio(un.dados) : undefined, ub && !avisoRelatorio(ub) && ub.dados.length ? lerApoio(ub.dados) : undefined));
       setApoio(novoApoio);
       setBruto(r.dados);
       setConsultado({ data: dia, em: r.atualizadoEm ?? null, salvo: !!r.doCache });
@@ -112,16 +130,18 @@ export default function InventarioAbertura() {
 
   // Regime: o que foi escolhido nesta tela; sem escolha, o regime salvo no Pricing Tributário.
   const carregarOpcoes = async (sid: string) => {
-    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string } = {};
+    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade } = {};
     try { local = JSON.parse(localStorage.getItem(chaveLocal(sid)) ?? "{}") ?? {}; } catch { local = {}; }
     setCodCta(typeof local.codCta === "string" ? local.codCta : "");
+    setBaseQtd(local.baseQtd === "DINAMICO" ? "DINAMICO" : "SISTEMA");
     if (local.custoBase && CUSTOS.some((c) => c.valor === local.custoBase)) setCustoBase(local.custoBase);
     if (local.regime && REGIMES_CREDITO.some((r) => r.valor === local.regime)) { setRegime(local.regime); return; }
     const { data: cfg } = await tabelaConfig().select("config").eq("store_id", sid).maybeSingle();
     setRegime(lerConfig(cfg?.config ?? null).regime);
   };
-  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string }) => {
-    const novo = { regime, custoBase, codCta, ...parte };
+  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade }) => {
+    const novo = { regime, custoBase, codCta, baseQtd, ...parte };
+    if (parte.baseQtd) setBaseQtd(parte.baseQtd);
     if (parte.codCta !== undefined) setCodCta(parte.codCta);
     if (parte.regime) setRegime(parte.regime);
     if (parte.custoBase) setCustoBase(parte.custoBase);
@@ -129,14 +149,35 @@ export default function InventarioAbertura() {
   };
 
   useEffect(() => {
-    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined);
+    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setDinamico(null);
     if (storeId) { carregarOpcoes(storeId); carregar(storeId, data, false); }
     return () => { carga.current += 1; };
     // Só a troca de loja relê o que está salvo; mudar a data espera o Atualizar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId]);
 
-  const itens = useMemo(() => montarInventario(bruto ?? [], regime, custoBase, apoio).filter((i) => permiteDept(i.m1)), [bruto, regime, custoBase, apoio, permiteDept]);
+  // Estoque dinâmico: o mesmo cálculo das telas de Gestão de Produtos (compras dos últimos 90 dias
+  // menos as vendas desde a última entrada, até ontem). Só carrega quando a opção é escolhida.
+  useEffect(() => {
+    if (baseQtd !== "DINAMICO" || !storeId || !bruto || dinamico) return;
+    const id = ++cargaDinamico.current;
+    setCarregandoDinamico(true);
+    carregarBaseEstoque(storeId)
+      .then((b) => {
+        if (id !== cargaDinamico.current) return;
+        const m: EstoqueDinamico = new Map();
+        for (const cod of b.calculados) { const v = b.estoque.get(`c:${cod}`); if (v !== undefined) m.set(cod, v); }
+        setDinamico(m);
+      })
+      .catch(() => { if (id === cargaDinamico.current) setDinamico(new Map()); })
+      .finally(() => { if (id === cargaDinamico.current) setCarregandoDinamico(false); });
+  }, [baseQtd, storeId, bruto, dinamico]);
+
+  const usaDinamico = baseQtd === "DINAMICO" && !!dinamico;
+  const itens = useMemo(
+    () => montarInventario(bruto ?? [], regime, custoBase, apoio, usaDinamico ? dinamico! : undefined).filter((i) => permiteDept(i.m1)),
+    [bruto, regime, custoBase, apoio, permiteDept, usaDinamico, dinamico],
+  );
   const resumo = useMemo(() => resumirInventario(itens), [itens]);
   const filtrados = useMemo(() => filtrarInventario(itens, filtros).sort((a, b) => b.credito - a.credito || b.valor - a.valor), [itens, filtros]);
   const grafico = useMemo(() => creditoPorDepartamento(itens).slice(0, 20), [itens]);
@@ -181,6 +222,7 @@ export default function InventarioAbertura() {
       ["Data do inventário", dataBr(consultado.data)],
       ["Regime", nomeRegime],
       ["Custo usado", CUSTOS.find((c) => c.valor === custoBase)?.nome ?? ""],
+      ["Quantidade", usaDinamico ? `Estoque dinâmico em ${resumo.comDinamico} itens; estoque do sistema nos demais` : "Estoque do sistema"],
       ["Valor do inventário", brl(resumo.valorInventario)],
       ["Crédito de CBS (itens confirmados)", brl(resumo.creditoElegivel)],
       ["Crédito a confirmar", brl(resumo.creditoConferir)],
@@ -221,6 +263,13 @@ export default function InventarioAbertura() {
               </Select>
             </div>
             <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Quantidade</Label>
+              <Select value={baseQtd} onValueChange={(v) => guardar({ baseQtd: v as BaseQuantidade })}>
+                <SelectTrigger className="h-9 w-[280px]" aria-label="Quantidade"><SelectValue /></SelectTrigger>
+                <SelectContent>{BASES_QUANTIDADE.map((b) => <SelectItem key={b.valor} value={b.valor}>{b.nome}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
               <Label htmlFor="inv-data" className="text-xs text-muted-foreground">Posição em</Label>
               <Input id="inv-data" type="date" className="h-9 w-[150px]" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
             </div>
@@ -258,6 +307,17 @@ export default function InventarioAbertura() {
               <Card className="flex items-start gap-2 border-sky-500/40 bg-sky-500/10 p-3 text-sm">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
                 <span>Prévia com a posição de {dataBr(consultado.data)}. Serve para acertar o cadastro e planejar a contagem; os números finais são os de {dataBr(DATA_INVENTARIO)}.</span>
+              </Card>
+            )}
+            {baseQtd === "DINAMICO" && (
+              <Card className="flex items-start gap-2 border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                <span>
+                  {carregandoDinamico || !dinamico
+                    ? "Calculando o estoque dinâmico…"
+                    : `Estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} de ${resumo.itens.toLocaleString("pt-BR")} itens: compras dos últimos 90 dias menos as vendas desde a última entrada, até ontem. Os demais, sem entrada nesse período, seguem com o estoque do sistema.`}
+                  {" "}É uma estimativa: não enxerga perdas, quebras, trocas nem o saldo anterior ao período. O inventário que vale para o fisco é a contagem física de {dataBr(DATA_INVENTARIO)}.
+                </span>
               </Card>
             )}
             {resumo.comSaldoDeAgora > 0 && consultado.data < hoje && (
@@ -315,12 +375,12 @@ export default function InventarioAbertura() {
                     <Checkbox checked={comCadastro} onCheckedChange={(v) => setComCadastro(v === true)} aria-label="Incluir o cadastro dos itens" />
                     Incluir o cadastro dos itens (0190 e 0200)
                   </label>
-                  <Button onClick={baixarBlocoH} disabled={blocoH.itens === 0}>
+                  <Button onClick={baixarBlocoH} disabled={blocoH.itens === 0 || (baseQtd === "DINAMICO" && !dinamico)}>
                     <FileText className="mr-2 h-4 w-4" /> Baixar Bloco H (.txt)
                   </Button>
                 </div>
                 <p className="mt-3 text-sm">
-                  <span className="font-semibold tabular-nums">{blocoH.itens.toLocaleString("pt-BR")}</span> itens no arquivo, valor total <span className="font-semibold tabular-nums">{brl(blocoH.valor)}</span>.
+                  <span className="font-semibold tabular-nums">{blocoH.itens.toLocaleString("pt-BR")}</span> itens no arquivo ({usaDinamico ? "quantidade pelo estoque dinâmico" : "quantidade pelo estoque do sistema"}), valor total <span className="font-semibold tabular-nums">{brl(blocoH.valor)}</span>.
                 </p>
                 <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                   {blocoH.fora.negativos + blocoH.fora.semCusto > 0 && (
@@ -423,7 +483,7 @@ export default function InventarioAbertura() {
                           {i.origemHoje !== "erp" && <span className="ml-1 text-[10px] text-muted-foreground">{i.origemHoje === "ncm" ? "pelo NCM" : "sem cadastro"}</span>}
                         </td>
                         <td className={`px-2 py-1.5 text-right tabular-nums whitespace-nowrap ${i.quantidade < 0 ? "text-destructive font-semibold" : ""}`}>
-                          {qtd(i.quantidade)}{i.saldoDeAgora && consultado.data < hoje && <span className="ml-1 text-[10px] text-muted-foreground">hoje</span>}
+                          {qtd(i.quantidade)}{i.dinamico && <span className="ml-1 text-[10px] text-muted-foreground">dinâmico</span>}{i.saldoDeAgora && consultado.data < hoje && <span className="ml-1 text-[10px] text-muted-foreground">hoje</span>}
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{brl(i.custo)}</td>
                         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{brl(i.valor)}</td>

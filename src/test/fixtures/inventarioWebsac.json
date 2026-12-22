@@ -1,0 +1,102 @@
+{
+ "inventario_abertura": [
+  {
+   "id_loja": "1",
+   "codigo": "1",
+   "codigo_barras": "7891234567895",
+   "descricao": "XAMPU 350ML \"SUAVE\"",
+   "m1_departamento": "PERFUMARIA",
+   "m2_grupo": "CABELO",
+   "estoque_atual": "10.0",
+   "estoque_na_data": null,
+   "custo_com_imposto": "10.123456",
+   "custo_sem_imposto": null,
+   "custo_medio_com_imposto": "10.123456",
+   "preco_atual": "15.9",
+   "ultima_nota": "101",
+   "ultima_entrada": "2026-12-10",
+   "ultimo_fornecedor": "DISTRIBUIDORA X",
+   "ultimo_custo": "10.5",
+   "fiscal": "{\"codncm\": 10, \"codpiscofinssai\": 2, \"codpiscofinsent\": 2, \"codembalvda\": 5, \"codembalcpa\": 6}"
+  },
+  {
+   "id_loja": "1",
+   "codigo": "3",
+   "codigo_barras": "7896006711117",
+   "descricao": "ARROZ 5KG",
+   "m1_departamento": "MERCEARIA",
+   "m2_grupo": null,
+   "estoque_atual": "5.0",
+   "estoque_na_data": null,
+   "custo_com_imposto": "22.0",
+   "custo_sem_imposto": null,
+   "custo_medio_com_imposto": "22.0",
+   "preco_atual": "27.9",
+   "ultima_nota": null,
+   "ultima_entrada": null,
+   "ultimo_fornecedor": null,
+   "ultimo_custo": null,
+   "fiscal": "{\"codncm\": 11, \"codpiscofinssai\": 1, \"codpiscofinsent\": 1, \"codembalvda\": 5, \"codembalcpa\": 6}"
+  },
+  {
+   "id_loja": "1",
+   "codigo": "7",
+   "codigo_barras": null,
+   "descricao": "PATINHO KG",
+   "m1_departamento": "MERCEARIA",
+   "m2_grupo": null,
+   "estoque_atual": "12.346",
+   "estoque_na_data": null,
+   "custo_com_imposto": "31.5",
+   "custo_sem_imposto": null,
+   "custo_medio_com_imposto": "31.5",
+   "preco_atual": "45.0",
+   "ultima_nota": null,
+   "ultima_entrada": null,
+   "ultimo_fornecedor": null,
+   "ultimo_custo": null,
+   "fiscal": "{\"codncm\": 12, \"codpiscofinssai\": 1, \"codpiscofinsent\": 1, \"codembalvda\": 7, \"codembalcpa\": 7}"
+  }
+ ],
+ "pricing_tributario_piscofins": [
+  {
+   "linha": "{\"codpiscofins\": 1, \"descricao\": \"ALIQUOTA ZERO\", \"codcst\": \"06\"}"
+  },
+  {
+   "linha": "{\"codpiscofins\": 2, \"descricao\": \"MONOFASICO\", \"codcst\": \"04\"}"
+  }
+ ],
+ "pricing_tributario_ncm": [
+  {
+   "linha": "{\"codncm\": 10, \"codigoncm\": \"3305.10.00\", \"descricao\": \"XAMPUS\"}"
+  },
+  {
+   "linha": "{\"codncm\": 11, \"codigoncm\": \"10063021\", \"descricao\": \"ARROZ\"}"
+  },
+  {
+   "linha": "{\"codncm\": 12, \"codigoncm\": \"02013000\", \"descricao\": \"CARNE\"}"
+  }
+ ],
+ "inventario_abertura_unidades": [
+  {
+   "linha": "{\"codembal\": 5, \"descricao\": \"UNIDADE\", \"quantidade\": 1, \"codunidade\": 1}"
+  },
+  {
+   "linha": "{\"codembal\": 6, \"descricao\": \"CAIXA C/12\", \"quantidade\": 12, \"codunidade\": 2}"
+  },
+  {
+   "linha": "{\"codembal\": 7, \"descricao\": \"QUILO\", \"quantidade\": 1, \"codunidade\": 3}"
+  }
+ ],
+ "inventario_abertura_unidades_base": [
+  {
+   "linha": "{\"codunidade\": 1, \"descricao\": \"UNIDADE\", \"sigla\": \"UN\"}"
+  },
+  {
+   "linha": "{\"codunidade\": 2, \"descricao\": \"CAIXA\", \"sigla\": \"CX\"}"
+  },
+  {
+   "linha": "{\"codunidade\": 3, \"descricao\": \"QUILOGRAMA\", \"sigla\": \"KG\"}"
+  }
+ ]
+}
