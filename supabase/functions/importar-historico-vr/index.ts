@@ -7,6 +7,8 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja } from "../_shared/consultaLoja.ts";
+import { consultarComCache, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
+import { chaveDia, diasEntre } from "../_shared/hubDados.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -54,9 +56,24 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, serviceKey);
 
+    // Only a signed-in admin or a user approved for this store may import: the
+    // function queries the store's system and writes realized sales.
+    const authorization = req.headers.get("Authorization") ?? "";
+    if (authorization !== `Bearer ${serviceKey}`) {
+      if (!authorization.startsWith("Bearer ")) return json({ erro: "Não autenticado" }, 401);
+      const { data: sessao, error: sessaoErro } = await supabase.auth.getUser(authorization.slice(7));
+      const userId = sessao?.user?.id;
+      if (sessaoErro || !userId) return json({ erro: "Sessão inválida" }, 401);
+      const [{ data: papeis }, { data: acesso }] = await Promise.all([
+        supabase.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin"),
+        supabase.from("user_store_access").select("id").eq("user_id", userId).eq("store_id", store_id).eq("approved", true).limit(1),
+      ]);
+      if (!papeis?.length && !acesso?.length) return json({ erro: "Sem permissão para esta loja" }, 403);
+    }
+
     const { data: cfg, error: cfgErr } = await supabase
       .from("store_vr_config")
-      .select("api_url, api_key, sistema, codigo_loja")
+      .select("api_url, api_key, sistema, codigo_loja, modo_sync")
       .eq("store_id", store_id)
       .single();
     if (cfgErr || !cfg) return json({ erro: "loja sem conexao cadastrada" }, 400);
@@ -83,28 +100,44 @@ Deno.serve(async (req) => {
 
     let linhas: Record<string, string>[] = [];
     let mixLinhas: Record<string, string>[] = [];
-    try {
-      linhas = await buscar("vendas_secao_periodo", true);
-    } catch (e) {
-      return json({ erro: e instanceof Error ? e.message : String(e) }, 502);
-    }
-    // Pontes (ex.: DIRECTOR) que devolvem o periodo totalizado, sem data:
-    // le dia a dia pelo vendas_secao_dia.
-    if (linhas.length > 0 && !linhas.some((l) => pick(l, "data", "dia"))) {
-      const porDia: Record<string, string>[] = [];
-      for (let d = new Date(`${inicio}T12:00:00Z`); d.toISOString().slice(0, 10) <= fim; d.setUTCDate(d.getUTCDate() + 1)) {
-        const dia = d.toISOString().slice(0, 10);
-        const r = await consultarRelatorioLoja({
-          supabaseUrl, serviceKey, storeId: store_id, relatorio: "vendas_secao_dia",
-          params: { data: dia }, cfg, timeoutMs: 60000,
-        });
-        if (!r.ok) return json({ erro: `${r.erro ?? "falha"} em ${dia}` }, 502);
-        for (const l of r.dados as Record<string, string>[]) porDia.push({ data: dia, ...l });
+    const dias = diasEntre(inicio, fim);
+    // Stores whose period report has no day column are read one day at a time; the
+    // days already saved in the Hub (single-day readings) are reused, never asked again.
+    const { count: diasNoHub } = await supabase.from("relatorio_cache").select("id", { count: "exact", head: true })
+      .eq("store_id", store_id).eq("relatorio", "vendas_secao_dia")
+      // The keys are JSON strings: each one goes quoted with its inner quotes escaped, or the filter matches no row.
+      .filter("params_chave", "in", `(${dias.map((d) => `"${chaveDia({ fim: d, inicio: d }).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(",")})`);
+    let porDia = (diasNoHub ?? 0) > 0;
+    if (!porDia) {
+      try {
+        linhas = await buscar("vendas_secao_periodo", true);
+      } catch (e) {
+        return json({ erro: e instanceof Error ? e.message : String(e) }, 502);
       }
-      linhas = porDia;
+      porDia = linhas.length > 0 && !linhas.some((l) => pick(l, "data", "dia"));
+    }
+    if (porDia) {
+      const lidas: Record<string, string>[] = [];
+      const comeco = Date.now();
+      let faltam = 0;
+      for (const dia of dias) {
+        // The function answers within the gateway limit: what does not fit is reported, not guessed.
+        if (Date.now() - comeco > 100000) { faltam++; continue; }
+        const r = await consultarComCache({
+          supabaseUrl, serviceKey, storeId: store_id, relatorio: "vendas_secao_dia",
+          params: { inicio: dia, fim: dia }, cfg: cfg as ConfigLojaCache, origem: "manual", timeoutMs: 60000,
+        });
+        if (!r.ok) return json({ erro: `${r.erro ?? "falha"} em ${dia}. Os dias já lidos ficaram salvos; carregue o histórico em Conexões e Dados e importe de novo.` }, 502);
+        for (const l of r.dados as Record<string, string>[]) lidas.push({ ...l, data: dia });
+      }
+      if (faltam > 0) {
+        return json({ erro: `Faltam ${faltam} dias deste período no Hub. Os dias já lidos ficaram salvos; carregue o histórico em Conexões e Dados (Dados do cliente) e importe de novo.` }, 502);
+      }
+      linhas = lidas;
     }
     // Positivacao de mix: produtos distintos vendidos pela 1a vez no dia
-    mixLinhas = await buscar("mix_positivacao_periodo", false).catch(() => []);
+    // (day-by-day stores already bring the mix in each sales row; a month-long extra query would only time out)
+    mixLinhas = porDia ? [] : await buscar("mix_positivacao_periodo", false).catch(() => []);
 
     // --- agrega por (data, departamento) + total da LOJA -------
     const acc = new Map<string, { date: string; department: string; vendas: number; lucro: number; volume: number; mix: number }>();

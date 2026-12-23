@@ -757,6 +757,48 @@
       "when": 1797943889309,
       "tag": "0107_inventario_websac",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797945743928,
+      "tag": "0108_admin_dados_loja",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1798019187237,
+      "tag": "0109_admin_apagar_leituras_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1798019205137,
+      "tag": "0110_admin_apagar_leituras_demo_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798019464583,
+      "tag": "0111_admin_ajustes_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798019644876,
+      "tag": "0112_proteger_ajustes_cliente_exclusao",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798020183192,
+      "tag": "0113_ajustar_dado_cliente_sem_sql_dinamico",
+      "breakpoints": true
     }
   ]
 }

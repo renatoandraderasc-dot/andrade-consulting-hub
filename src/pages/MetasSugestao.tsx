@@ -360,7 +360,7 @@ const MetasSugestao = () => {
         {isLoading && <p className="text-sm text-muted-foreground">Carregando histórico da loja…</p>}
         {(data?.aviso || error) && (
           <div className="flex items-center gap-2 text-sm text-amber-500 bg-amber-500/10 border border-amber-500/30 rounded p-3">
-            <AlertTriangle className="w-4 h-4" /> Relatório não disponível para esta loja.
+            <AlertTriangle className="w-4 h-4 shrink-0" /> {data?.aviso ?? "Relatório não disponível para esta loja."}
           </div>
         )}
 

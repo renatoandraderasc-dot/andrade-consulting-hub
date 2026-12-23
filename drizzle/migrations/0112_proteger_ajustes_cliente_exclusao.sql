@@ -1,0 +1,3 @@
+CREATE OR REPLACE FUNCTION public.proteger_exclusao_ajustes_cliente() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN IF OLD.ajustes_manuais <> '{}'::jsonb THEN RAISE EXCEPTION 'Registro com ajuste manual protegido. Libere a correção em Dados do cliente antes de substituir por importação.'; END IF; RETURN OLD; END $$;
+CREATE TRIGGER proteger_exclusao_ajustes_diarios BEFORE DELETE ON public.store_daily_metrics FOR EACH ROW EXECUTE FUNCTION public.proteger_exclusao_ajustes_cliente();
+CREATE TRIGGER proteger_exclusao_ajustes_mensais BEFORE DELETE ON public.store_metrics FOR EACH ROW EXECUTE FUNCTION public.proteger_exclusao_ajustes_cliente();

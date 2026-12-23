@@ -1,0 +1,1 @@
+DO $body$ DECLARE v_def text; BEGIN SELECT pg_get_functiondef('public.admin_apagar_leituras_cliente(uuid,text,date,date,text,text)'::regprocedure) INTO v_def; v_def:=replace(v_def,'public.is_demo_user(auth.uid())','public.is_demo_account()'); EXECUTE v_def; END $body$;

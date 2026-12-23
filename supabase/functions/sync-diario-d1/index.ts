@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@4";
 import { consultarComCache, ontemBrasilia, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
-import { planejarSincronizacao, type TarefaSync } from "../_shared/hubDados.ts";
+import { planejarSincronizacao, planejarHistorico, GRUPOS_HISTORICO, type TarefaSync } from "../_shared/hubDados.ts";
 import { permiteSincronizar } from "../_shared/syncAutorizacao.ts";
 import { DIARIOS_OPCIONAIS } from "../_shared/hubDados.ts";
 import { gravarOfertasDoErp } from "../_shared/ofertasErp.ts";
@@ -13,7 +13,12 @@ const Body = z.object({
   action: z.enum(["start", "resume"]).default("start"),
   job_id: z.string().uuid().optional(),
   so_existentes: z.boolean().optional(),
-  backfill: z.object({ inicio: DataISO, fim: DataISO }).refine(v => v.inicio <= v.fim && (Date.parse(v.fim) - Date.parse(v.inicio)) / 86400000 < 366, "Intervalo inválido ou maior que 366 dias").optional(),
+  backfill: z.object({
+    inicio: DataISO, fim: DataISO,
+    // Present only for the historical load of "Dados do cliente"; absent keeps the old backfill.
+    grupos: z.array(z.enum(GRUPOS_HISTORICO as [string, ...string[]])).min(1).optional(),
+    renovar: z.boolean().optional(),
+  }).refine(v => v.inicio <= v.fim && (Date.parse(v.fim) - Date.parse(v.inicio)) / 86400000 < 366, "Intervalo inválido ou maior que 366 dias").optional(),
 });
 
 Deno.serve(async req => {
@@ -121,16 +126,17 @@ Deno.serve(async req => {
       EdgeRuntime.waitUntil(executar(body.job_id));
       return json({ ok: true, job_id: body.job_id, store_id: storeId });
     }
-    let q = service.from("store_vr_config").select("store_id, enabled, modo_sync").neq("enabled", false);
+    let q = service.from("store_vr_config").select("store_id, enabled, modo_sync, sistema").neq("enabled", false);
     q = storeId ? q.eq("store_id", storeId) : q.eq("modo_sync", "diario_d1");
     const { data: configs, error } = await q;
     if (error) return json({ erro: "Não foi possível carregar as lojas" }, 500);
     if (!configs?.length) return json({ erro: "Loja sem conexão ativa cadastrada" }, 400);
     const jobs: { id: string; store_id: string }[] = [];
+    let jaAtiva = false;
     const d1 = ontemBrasilia();
     for (const cfg of configs) {
       const { data: active } = await service.from("store_sync_jobs").select("id, store_id").eq("store_id", cfg.store_id).in("status", ["pending", "running"]).maybeSingle();
-      if (active) { jobs.push(active); continue; }
+      if (active) { jobs.push(active); jaAtiva = true; continue; }
       const existentes: TarefaSync[] = [];
       for (let offset = 0; ; offset += 1000) {
         const { data: page, error: cacheError } = await service.from("relatorio_cache").select("relatorio, params").eq("store_id", cfg.store_id).order("id").range(offset, offset + 999);
@@ -138,7 +144,12 @@ Deno.serve(async req => {
         existentes.push(...(page ?? []).map(r => ({ relatorio: r.relatorio, params: r.params as Record<string, unknown> })));
         if ((page?.length ?? 0) < 1000) break;
       }
-      const tasks = planejarSincronizacao(d1, existentes, body.so_existentes, body.backfill);
+      const historico = body.backfill?.grupos;
+      const tasks = historico
+        ? planejarHistorico(d1, existentes, { inicio: body.backfill!.inicio, fim: body.backfill!.fim, grupos: historico as never, renovar: body.backfill!.renovar, sistema: cfg.sistema })
+        : planejarSincronizacao(d1, existentes, body.so_existentes, body.backfill);
+      // Historical load with everything already saved: nothing to ask the store, no job.
+      if (historico && !tasks.length) return json({ ok: true, d1, nada: true, jobs: [] });
       const { data: created, error: createError } = await service.from("store_sync_jobs").insert({ store_id: cfg.store_id, d1, tasks, total: tasks.length }).select("id, store_id").single();
       if (createError) {
         if (createError.code !== "23505") throw new Error("Não foi possível iniciar a sincronização");
@@ -149,7 +160,7 @@ Deno.serve(async req => {
     // Network-wide requests remain sequential to avoid saturating stores that
     // share the same bridge; individual requests continue independently.
     EdgeRuntime.waitUntil((async () => { for (const job of jobs) await executar(job.id); })());
-    return json({ ok: true, d1, jobs, job_id: jobs[0]?.id });
+    return json({ ok: true, d1, jobs, job_id: jobs[0]?.id, ja_ativa: jaAtiva });
   } catch (e) {
     return json({ erro: e instanceof Error ? e.message : "Erro ao iniciar sincronização" }, 500);
   }
