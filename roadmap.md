@@ -5,4 +5,5 @@
 
 # Dados dos clientes — histórico
 - [ ] Sm Mega: aguardando o Renato pedir a carga do histórico em Conexões e Dados › Dados do cliente (12 meses por vez: 2026 e depois 2025). A loja responde ~20s por dia, então cada ano leva horas; a Sugestão de Metas usa o que já estiver salvo.
-- [ ] Aguardando resposta do Renato: a manutenção deve também permitir apagar dados salvos? (em uso: só carregar e ler de novo com confirmação)
+- [x] Exclusão por cliente, relatório e período com prévia e confirmação; conferida no navegador sem apagar dados reais e em testes com dados fictícios.
+- [ ] Ajustes manuais: aguardando Renato indicar se quer corrigir metas/realizado, relatórios da loja ou ambos.

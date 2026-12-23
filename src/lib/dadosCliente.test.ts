@@ -2,13 +2,27 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
-import { celulaRelatorio, gruposPadrao, pedidoDeCarga, type RelatorioMes } from "./dadosCliente";
+import { celulaRelatorio, gruposPadrao, pedidoDeCarga, pedidoExclusao, type RelatorioMes } from "./dadosCliente";
 import { planejarHistorico } from "../../supabase/functions/_shared/hubDados";
 import { avisoHistorico, historicoPorMes } from "./metasHistorico";
 
 const linha = (p: Partial<RelatorioMes>): RelatorioMes => ({
   relatorio: "vendas_secao_dia", mes: "2026-11", dias: 0, dias_vazios: 0, periodos: 0,
   periodo_inicio: null, periodo_fim: null, linhas: 0, atualizado_em: null, ...p,
+});
+
+describe("exclusão de leituras por período", () => {
+  it("limita o pedido ao relatório e aos meses escolhidos", () => {
+    expect(pedidoExclusao("2024-02", "2024-02", "ranking_produtos")).toEqual({ p_relatorio: "ranking_produtos", p_inicio: "2024-02-01", p_fim: "2024-02-29" });
+  });
+  it("recusa período invertido ou meses inválidos", () => {
+    expect(() => pedidoExclusao("2026-12", "2026-11", "ranking_produtos")).toThrow();
+    expect(() => pedidoExclusao("2026-13", "2026-13", "ranking_produtos")).toThrow();
+  });
+  it("exige relatório explícito e no máximo 12 meses", () => {
+    expect(() => pedidoExclusao("2026-01", "2026-12", "")).toThrow();
+    expect(() => pedidoExclusao("2025-01", "2026-01", "ranking_produtos")).toThrow(/12 meses/);
+  });
 });
 
 describe("carga do histórico do cliente", () => {

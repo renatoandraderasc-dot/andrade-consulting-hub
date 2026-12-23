@@ -29,6 +29,19 @@ export interface DadosCliente {
   lancamentos: { mes: string; lancamentos: number; atualizado_em: string | null }[];
 }
 
+export interface PreviaExclusao { leituras: number; linhas: number; token: string }
+
+/** Delete whole saved readings only; never split an ERP total across dates. */
+export function pedidoExclusao(de: string, ate: string, relatorio: string) {
+  const mesValido = (m: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+  if (!mesValido(de) || !mesValido(ate) || de > ate) throw new Error("Informe um período válido para apagar.");
+  const meses = (Number(ate.slice(0, 4)) - Number(de.slice(0, 4))) * 12 + Number(ate.slice(5)) - Number(de.slice(5)) + 1;
+  if (meses > 12) throw new Error("Apague até 12 meses por vez.");
+  if (!relatorio.trim() || relatorio.length > 100) throw new Error("Escolha o relatório a apagar.");
+  const [a, m] = ate.split("-").map(Number);
+  return { p_relatorio: relatorio, p_inicio: `${de}-01`, p_fim: `${ate}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}` };
+}
+
 export async function lerDadosCliente(storeId: string): Promise<DadosCliente> {
   const { data, error } = await supabase.rpc("admin_dados_loja", { p_store: storeId });
   if (error) throw new Error("Não foi possível ler os dados salvos deste cliente.");

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import ApagarLeituras from "./ApagarLeituras";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Database, History, RefreshCw } from "lucide-react";
@@ -182,6 +183,8 @@ export default function DadosClienteDialog({ loja, job, ocupado, podeCarregar, o
             </p>
           )}
         </section>
+
+        <ApagarLeituras loja={loja} relatorios={painel.linhas.map((l) => l.relatorio)} de={de} ate={ate} bloqueado={ocupado || emAndamento} />
 
         <section aria-label="Dados salvos" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">

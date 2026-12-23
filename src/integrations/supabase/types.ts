@@ -7186,6 +7186,17 @@ export type Database = {
       }
     }
     Functions: {
+      admin_apagar_leituras_cliente: {
+        Args: {
+          p_confirmacao?: string
+          p_fim: string
+          p_inicio: string
+          p_relatorio: string
+          p_store: string
+          p_token?: string
+        }
+        Returns: Json
+      }
       admin_dados_loja: { Args: { p_store: string }; Returns: Json }
       admin_store_sync_summary: {
         Args: Record<PropertyKey, never>

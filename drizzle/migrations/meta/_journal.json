@@ -764,6 +764,20 @@
       "when": 1797945743928,
       "tag": "0108_admin_dados_loja",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1798019187237,
+      "tag": "0109_admin_apagar_leituras_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1798019205137,
+      "tag": "0110_admin_apagar_leituras_demo_guard",
+      "breakpoints": true
     }
   ]
 }
