@@ -1,9 +1,11 @@
 // Estoque dinâmico para o Inventário de 31/12: compra do período menos as vendas desde a última
 // entrada de cada produto, até ontem (D-1).
-// A conta precisa das vendas de TODOS os dias desde a entrada. As telas que carregam sozinhas só
-// usam os dias já salvos no Hub (e desistem quando faltam muitos); aqui a pessoa escolheu a opção,
-// então os dias que faltam são buscados na loja, um por vez, e ficam salvos para a próxima vez.
-import { chamarRelatorio, pick } from "@/lib/vrReport";
+// A conta precisa das vendas de TODOS os dias desde a entrada. A loja soma essas vendas numa
+// consulta só (vendas_desde_entrada). Enquanto a ponte não tiver essa consulta, vale o caminho
+// antigo: os dias que faltam no Hub são buscados na loja, um por vez, e ficam salvos.
+// A regra é a mesma nos dois caminhos: compra e última entrada vêm da consulta estoque_dinamico.
+import { supabase } from "@/integrations/supabase/client";
+import { chamarRelatorio, num, pick } from "@/lib/vrReport";
 import { lerDiasSalvos, ontemIso } from "@/lib/hubDiario";
 import { estoquePorEntrada, type EntradaProduto } from "@/lib/estoqueVendas";
 
@@ -17,11 +19,49 @@ export interface ResultadoDinamico {
   /** período de compras considerado */
   inicio: string;
   fim: string;
+  /** true quando as vendas vieram somadas da loja numa consulta só */
+  consultaUnica?: boolean;
+  /** produtos cuja data de entrada a consulta única não devolveu; ficam com o estoque do sistema */
+  semVendaLida?: number;
 }
 
 const diaIso = (v: unknown) => { const s = String(v ?? "").slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ""; };
 const somarDias = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const LIMITE = 200000;
+const semZeros = (v: unknown) => { const s = String(v ?? "").trim(); return s.replace(/^0+/, "") || s; };
+/** Abaixo disso a consulta única não bate com as entradas da loja e não é usada. */
+const MINIMO_ENCONTRADO = 0.9;
+
+/**
+ * Vendas desde a entrada somadas pela loja, numa consulta só: uma linha por produto e data de
+ * entrada. Devolve null quando a ponte ainda não tem a consulta, quando ela falha ou quando as
+ * datas não batem com as entradas (aí vale o caminho dia a dia).
+ */
+async function estoquePelaConsultaUnica(
+  storeId: string, entradas: EntradaProduto[], inicio: string, fim: string,
+): Promise<{ estoque: Map<string, number>; semVendaLida: number } | null> {
+  const { data: cfg } = await supabase.from("store_vr_config").select("codigo_loja").eq("store_id", storeId).maybeSingle();
+  const loja = (cfg as { codigo_loja?: string | null } | null)?.codigo_loja || 0;
+  const r = await chamarRelatorio(storeId, "vendas_desde_entrada", { loja, inicio, fim }).catch(() => null);
+  if (!r || r.erro || r.offline || r.indisponivel || r.aviso || !r.dados.length) return null;
+  const vendido = new Map<string, number>();
+  for (const l of r.dados) {
+    const cod = semZeros(pick(l, "codigo", "id_produto", "codproduto"));
+    const data = diaIso(pick(l, "data_entrada", "data", "ultima_compra"));
+    if (cod && data) vendido.set(`${cod}|${data}`, num(pick(l, "qtd_venda", "quantidade", "volume")));
+  }
+  const estoque = new Map<string, number>();
+  let validas = 0;
+  for (const e of entradas) {
+    if (e.qtd === undefined || e.qtd === null || String(e.qtd).trim() === "") continue;
+    validas += 1;
+    const cod = semZeros(e.codigo);
+    const venda = vendido.get(`${cod}|${e.data}`);
+    if (venda !== undefined) estoque.set(cod, num(e.qtd) - venda);
+  }
+  if (!validas || estoque.size < validas * MINIMO_ENCONTRADO) return null;
+  return { estoque, semVendaLida: validas - estoque.size };
+}
 
 /** Períodos de compra oferecidos na tela, em dias até ontem. */
 export const PERIODOS_DINAMICO = [30, 60, 90, 180, 365] as const;
@@ -50,6 +90,10 @@ export async function carregarEstoqueDinamicoInventario(
   }
   const vazio = { estoque: new Map<string, number>(), comEntrada: entradas.length, diasSemLeitura: [], inicio, fim };
   if (!entradas.length) return vazio;
+
+  const unica = await estoquePelaConsultaUnica(storeId, entradas, inicio, fim);
+  if (!continua()) return vazio;
+  if (unica) return { estoque: unica.estoque, comEntrada: entradas.length, diasSemLeitura: [], inicio, fim, consultaUnica: true, semVendaLida: unica.semVendaLida };
 
   const dias: string[] = [];
   for (let d = primeira < inicio ? inicio : primeira; d <= fim && dias.length < periodo; d = somarDias(d, 1)) dias.push(d);

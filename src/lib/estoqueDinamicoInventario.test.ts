@@ -8,11 +8,22 @@ vi.mock("@/lib/hubDiario", () => ({
   ontemIso: () => "2026-12-21",
   lerDiasSalvos: async (_s: string, _r: string, dias: string[]) => new Map(dias.filter((d) => salvosNoHub.has(d)).map((d) => [d, salvosNoHub.get(d)!])),
 }));
+let codigoLoja: string | null = "3";
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { codigo_loja: codigoLoja }, error: null }) }) }) }) },
+}));
+// Consulta única da loja: null = a ponte ainda não tem a consulta.
+let unica: unknown[] | null = null;
 vi.mock("@/lib/vrReport", async (original) => ({
   ...(await original<typeof import("@/lib/vrReport")>()),
   chamarRelatorio: async (_s: string, relatorio: string, p: { inicio: string; fim: string }) => {
     const base = { erro: null as string | null, offline: false, indisponivel: false, aviso: null };
     if (relatorio === "estoque_dinamico") { chamadas.push(`dinamico:${p.inicio}:${p.fim}`); return { ...base, dados: entradas }; }
+    if (relatorio === "vendas_desde_entrada") {
+      if (unica === null) return { ...base, indisponivel: true, dados: [] };
+      chamadas.push(`unica:${(p as { loja?: unknown }).loja}:${p.inicio}:${p.fim}`);
+      return { ...base, dados: unica };
+    }
     chamadas.push(p.inicio);
     const d = naLoja.get(p.inicio);
     return d === "erro" || d === undefined ? { ...base, erro: "sem resposta", dados: [] } : { ...base, dados: d };
@@ -23,7 +34,51 @@ import { carregarEstoqueDinamicoInventario, periodoValido } from "@/lib/estoqueD
 
 const venda = (codigo: number, quantidade: number) => ({ codigo, quantidade });
 
-beforeEach(() => { salvosNoHub.clear(); naLoja.clear(); chamadas.length = 0; });
+beforeEach(() => { salvosNoHub.clear(); naLoja.clear(); chamadas.length = 0; unica = null; codigoLoja = "3"; });
+
+describe("estoque dinâmico do inventário — consulta única", () => {
+  const dozeEntradas = () => Array.from({ length: 12 }, (_, i) => ({ codigo: 100 + i, ultima_compra: "2026-12-10T03:00:00.000Z", qtd_compra: 50 }));
+
+  it("usa as vendas somadas pela loja e não pede nenhum dia", async () => {
+    entradas = [
+      { codigo: 10, ultima_compra: "2026-12-18T03:00:00.000Z", qtd_compra: "100.000" },
+      { codigo: "0020", ultima_compra: "2026-12-20", qtd_compra: "8" },
+      { codigo: 30, ultima_compra: null, qtd_compra: "5" },
+    ];
+    // O WebSac manda tudo como texto; o VR manda número. Datas anteriores do mesmo produto são ignoradas.
+    unica = [
+      { codigo: 10, data_entrada: "2026-11-02", qtd_venda: 400 },
+      { codigo: 10, data_entrada: "2026-12-18", qtd_venda: "15.000" },
+      { codigo: 20, data_entrada: "2026-12-20", qtd_venda: 3.5 },
+    ];
+    const r = await carregarEstoqueDinamicoInventario("s1");
+    expect(chamadas).toEqual(["dinamico:2026-09-23:2026-12-21", "unica:3:2026-09-23:2026-12-21"]);
+    // mesmo resultado do caminho dia a dia do teste abaixo: 100 − 15 e 8 − 3,5
+    expect([...r.estoque.entries()].sort()).toEqual([["10", 85], ["20", 4.5]]);
+    expect(r).toMatchObject({ comEntrada: 2, diasSemLeitura: [], consultaUnica: true, semVendaLida: 0 });
+  });
+
+  it("loja sem código cadastrado consulta todas (0); produto sem a data devolvida fica sem cálculo", async () => {
+    codigoLoja = null;
+    entradas = dozeEntradas();
+    unica = entradas.slice(0, 11).map((e, i) => ({ codigo: (e as { codigo: number }).codigo, data_entrada: "2026-12-10", qtd_venda: i }));
+    const r = await carregarEstoqueDinamicoInventario("s1", { dias: 30 });
+    expect(chamadas[1]).toBe("unica:0:2026-11-22:2026-12-21");
+    expect(r.estoque.size).toBe(11);
+    expect(r.estoque.get("110")).toBe(40);
+    expect(r).toMatchObject({ consultaUnica: true, semVendaLida: 1 });
+  });
+
+  it("datas que não batem com as entradas da loja: descarta a consulta única e vai dia a dia", async () => {
+    entradas = dozeEntradas();
+    unica = entradas.slice(0, 5).map((e) => ({ codigo: (e as { codigo: number }).codigo, data_entrada: "2026-12-10", qtd_venda: 1 }));
+    for (let d = 10; d <= 21; d++) naLoja.set(`2026-12-${d}`, [venda(100, 2)]);
+    const r = await carregarEstoqueDinamicoInventario("s1");
+    expect(r.consultaUnica).toBeUndefined();
+    expect(chamadas.filter((c) => /^2026-12-\d\d$/.test(c))).toHaveLength(12);
+    expect(r.estoque.get("100")).toBe(26);
+  });
+});
 
 describe("estoque dinâmico do inventário", () => {
   it("busca na loja os dias que faltam, um por vez, e calcula compra menos vendas desde a entrada", async () => {

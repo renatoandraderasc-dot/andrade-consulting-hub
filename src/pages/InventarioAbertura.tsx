@@ -357,6 +357,10 @@ export default function InventarioAbertura() {
                     : infoDinamico?.erro
                       ? `Não foi possível calcular o estoque dinâmico (${infoDinamico.erro}). Todos os itens seguem com o estoque do sistema.`
                       : `Estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} de ${resumo.itens.toLocaleString("pt-BR")} itens: compras de ${dataBr(infoDinamico?.r?.inicio ?? "")} a ${dataBr(infoDinamico?.r?.fim ?? "")} menos as vendas desde a última entrada. Os demais, sem compra nesse período, seguem com o estoque do sistema.`}
+                  {!carregandoDinamico && infoDinamico?.r && !infoDinamico.r.consultaUnica && !infoDinamico.erro &&
+                    " As vendas foram buscadas na loja dia a dia, porque a ponte desta loja ainda não tem a consulta vendas_desde_entrada, que traz tudo de uma vez."}
+                  {!carregandoDinamico && infoDinamico?.r?.consultaUnica && (infoDinamico.r.semVendaLida ?? 0) > 0 &&
+                    ` Em ${(infoDinamico.r.semVendaLida ?? 0).toLocaleString("pt-BR")} produtos a loja não devolveu as vendas desde a entrada; eles seguem com o estoque do sistema.`}
                   {!carregandoDinamico && infoDinamico?.r && infoDinamico.r.diasSemLeitura.length > 0 &&
                     ` A loja não devolveu as vendas de ${infoDinamico.r.diasSemLeitura.length.toLocaleString("pt-BR")} dias (o mais recente, ${dataBr(infoDinamico.r.diasSemLeitura[infoDinamico.r.diasSemLeitura.length - 1])}); produtos com entrada até esse dia ficaram sem cálculo. Para tentar de novo, troque para "Estoque do sistema" e volte para "Estoque dinâmico".`}
                   {" "}É uma estimativa: soma todas as compras do período e desconta só as vendas depois da última entrada, então produto comprado várias vezes no período fica com quantidade maior que a real, e quanto mais longo o período, maior a diferença. Também não enxerga perdas, quebras, trocas nem o saldo anterior ao período. O inventário que vale para o fisco é a contagem física de {dataBr(DATA_INVENTARIO)}.
