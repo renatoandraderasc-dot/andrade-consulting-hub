@@ -15,7 +15,7 @@ beforeAll(async () => {
     CREATE TABLE stores(id uuid, name text);
     CREATE TABLE store_sync_jobs(store_id uuid,status text);
     CREATE TABLE relatorio_cache(id bigint,store_id uuid,relatorio text,params jsonb,params_chave text,fim date,linhas int,dados jsonb,atualizado_em timestamptz);
-    CREATE TABLE store_daily_metrics(id uuid,store_id uuid,date date,department text,meta_vendas numeric,realizado_vendas numeric);
+    CREATE TABLE store_daily_metrics(id uuid,store_id uuid,date date,department text,meta_vendas numeric,realizado_vendas numeric,meta_lucro numeric,realizado_lucro numeric,meta_margem_pct numeric,realizado_margem_pct numeric,meta_volume numeric,realizado_volume numeric,meta_mix numeric,realizado_mix numeric);
     CREATE TABLE store_metrics(id uuid,store_id uuid,year int,month int,faturamento numeric,margem numeric,meta_faturamento numeric,clientes int,ticket_medio numeric,updated_at timestamptz);
     INSERT INTO stores VALUES ('${loja}','Cliente Teste'),('${outra}','Outro Cliente');
     INSERT INTO relatorio_cache VALUES (1,'${loja}','ranking_produtos','{"inicio":"2026-11-01","fim":"2026-11-01"}','chave','2026-11-01',2,'[{"codigo":123,"descricao":"Produto Teste","venda":"100.00","custo":50},{"codigo":456,"venda":200}]',now());

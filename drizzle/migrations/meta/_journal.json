@@ -792,6 +792,13 @@
       "when": 1798019644876,
       "tag": "0112_proteger_ajustes_cliente_exclusao",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798020183192,
+      "tag": "0113_ajustar_dado_cliente_sem_sql_dinamico",
+      "breakpoints": true
     }
   ]
 }

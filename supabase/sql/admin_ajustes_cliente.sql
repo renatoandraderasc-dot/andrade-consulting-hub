@@ -90,10 +90,10 @@ BEGIN
   v_ajustes:=v_row->'ajustes_manuais';
   IF p_liberar THEN v_ajustes:=v_ajustes-p_campo; ELSE v_ajustes:=v_ajustes||jsonb_build_object(p_campo,p_valor); END IF;
   IF p_tipo='diario' THEN
-    IF NOT p_liberar THEN EXECUTE format('UPDATE public.store_daily_metrics SET %I=$1 WHERE id=$2 AND store_id=$3',p_campo) USING p_valor,p_id::uuid,p_store; END IF;
+    IF NOT p_liberar THEN UPDATE public.store_daily_metrics SET meta_vendas=CASE WHEN p_campo='meta_vendas' THEN p_valor ELSE meta_vendas END,realizado_vendas=CASE WHEN p_campo='realizado_vendas' THEN p_valor ELSE realizado_vendas END,meta_lucro=CASE WHEN p_campo='meta_lucro' THEN p_valor ELSE meta_lucro END,realizado_lucro=CASE WHEN p_campo='realizado_lucro' THEN p_valor ELSE realizado_lucro END,meta_margem_pct=CASE WHEN p_campo='meta_margem_pct' THEN p_valor ELSE meta_margem_pct END,realizado_margem_pct=CASE WHEN p_campo='realizado_margem_pct' THEN p_valor ELSE realizado_margem_pct END,meta_volume=CASE WHEN p_campo='meta_volume' THEN p_valor ELSE meta_volume END,realizado_volume=CASE WHEN p_campo='realizado_volume' THEN p_valor ELSE realizado_volume END,meta_mix=CASE WHEN p_campo='meta_mix' THEN p_valor ELSE meta_mix END,realizado_mix=CASE WHEN p_campo='realizado_mix' THEN p_valor ELSE realizado_mix END WHERE id=p_id::uuid AND store_id=p_store; END IF;
     UPDATE store_daily_metrics SET ajustes_manuais=v_ajustes WHERE id=p_id::uuid AND store_id=p_store;
   ELSE
-    IF NOT p_liberar THEN EXECUTE format('UPDATE public.store_metrics SET %I=$1 WHERE id=$2 AND store_id=$3',p_campo) USING p_valor,p_id::uuid,p_store; END IF;
+    IF NOT p_liberar THEN UPDATE public.store_metrics SET faturamento=CASE WHEN p_campo='faturamento' THEN p_valor ELSE faturamento END,margem=CASE WHEN p_campo='margem' THEN p_valor ELSE margem END,meta_faturamento=CASE WHEN p_campo='meta_faturamento' THEN p_valor ELSE meta_faturamento END,ticket_medio=CASE WHEN p_campo='ticket_medio' THEN p_valor ELSE ticket_medio END,clientes=CASE WHEN p_campo='clientes' THEN p_valor::integer ELSE clientes END WHERE id=p_id::uuid AND store_id=p_store; END IF;
     UPDATE store_metrics SET ajustes_manuais=v_ajustes,updated_at=now() WHERE id=p_id::uuid AND store_id=p_store;
   END IF;
  END IF;
