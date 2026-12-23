@@ -97,3 +97,19 @@ describe("descontarTransferencias", () => {
     expect(r[0].estoqueDinamico).toBe(50); expect(r[0].progresso).toBe(75);
   });
 });
+
+describe("regra única: vendas desde a primeira entrada do período", () => {
+  const base = { codigo: "7", ultimaCompra: "", qtdCompra: 0, valorCompra: 0, qtdVenda: 0, valorVenda: 0, progresso: 0, estoqueDinamico: 0 };
+  it("duas entradas no período: soma as duas compras e conta as vendas desde a primeira", async () => {
+    // 100 em 01/10 e 100 em 15/11; vendeu 90 entre as entradas e 30 depois
+    const [l] = aplicarComprasFiltradas([base], [
+      { codigo: "7", qtd_compra: 100, valor_compra: 500, data_entrada: "2026-11-15" },
+      { codigo: "7", qtd_compra: 100, valor_compra: 500, data_entrada: "2026-10-01" },
+    ]);
+    expect(l).toMatchObject({ qtdCompra: 200, ultimaCompra: "2026-11-15", primeiraCompra: "2026-10-01" });
+    const consultar = vi.fn().mockResolvedValue({ dados: [{ codigo: "7", quantidade: 120 }], indisponivel: false, offline: false, erro: null });
+    const [r] = await complementarVendasEstoque([l], "2026-10-01", "2026-12-22", "2026-12-22", consultar);
+    expect(consultar).toHaveBeenCalledWith("ranking_produtos", { inicio: "2026-10-01", fim: "2026-12-22", limite: 200000 });
+    expect(r).toMatchObject({ qtdVenda: 120, estoqueDinamico: 80, ultimaCompra: "2026-11-15" });
+  });
+});

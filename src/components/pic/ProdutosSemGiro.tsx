@@ -6,7 +6,7 @@ import { carregarBaseEstoque, type BaseEstoque } from "@/lib/estoqueBase";
 import { estaForaMix, useForaMix } from "@/lib/foraMix";
 
 // Estoque e codigo de barras por produto (carregarBaseEstoque):
-// compras dos ultimos 90 dias - vendas desde a ultima entrada ate ontem;
+// compras dos ultimos 90 dias - vendas desde a primeira entrada do periodo ate ontem;
 // sem entrada no periodo, estoque do cadastro da loja.
 // Chave: codigo reduzido normalizado (sem zeros a esquerda) ou EAN.
 const chaveCod = (v: unknown) => {

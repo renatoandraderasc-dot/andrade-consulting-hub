@@ -2,6 +2,8 @@ import { num, pick, type RelatorioResultado } from "@/lib/vrReport";
 
 export interface EstoqueVendaLinha {
   codigo: string; ultimaCompra: string; qtdCompra: number; valorCompra: number;
+  /** Primeira entrada dentro do período: é dela que as vendas são contadas. */
+  primeiraCompra?: string;
   qtdVenda: number; valorVenda: number; progresso: number; estoqueDinamico: number;
   /** Saídas por transferência entre lojas no período, já descontadas de qtdCompra. */
   qtdTransferida?: number;
@@ -12,23 +14,38 @@ const dataValida = (v: unknown): string => {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) ? s : "";
 };
 
-/** A análise de entradas é a fonte de compras em unidades e datas reais, nunca primeira_compra. */
+/**
+ * REGRA ÚNICA DO ESTOQUE DINÂMICO: todas as compras do período menos as vendas desde a PRIMEIRA
+ * entrada do período, até D-1. Contar só desde a última entrada deixava de abater o que foi
+ * vendido entre uma entrada e outra.
+ */
+/** Data em que a contagem das vendas começa: a primeira entrada do período; sem ela, a última. */
+export function dataInicioVendas(linha: unknown): string {
+  return dataValida(pick(linha, "primeira_compra", "data_primeira_compra", "dt_primeira_compra", "primeira_entrada"))
+    || dataValida(pick(linha, "ultima_compra", "data_ultima_compra", "dt_ultima_compra", "ultima_entrada"));
+}
+/** true quando a loja informa a primeira entrada do período na própria linha. */
+export const temPrimeiraEntrada = (linha: unknown): boolean =>
+  !!dataValida(pick(linha, "primeira_compra", "data_primeira_compra", "dt_primeira_compra", "primeira_entrada"));
+
+/** A análise de entradas é a fonte de compras em unidades e datas reais, nunca o campo pronto da ponte. */
 export function aplicarComprasFiltradas<T extends EstoqueVendaLinha>(linhas: T[], compras: unknown[]): T[] {
-  const mapa = new Map<string, { qtd: number; valor: number; data: string }>();
+  const mapa = new Map<string, { qtd: number; valor: number; data: string; primeira: string }>();
   for (const l of compras) {
     const cod = codigo(l);
     if (!cod) continue;
-    const cur = mapa.get(cod) ?? { qtd: 0, valor: 0, data: "" };
+    const cur = mapa.get(cod) ?? { qtd: 0, valor: 0, data: "", primeira: "" };
     cur.qtd += num(pick(l, "qtd_compra", "quantidade"));
     cur.valor += num(pick(l, "valor_compra", "valor_total"));
     const data = dataValida(pick(l, "data_entrada", "ultima_compra", "data_ultima_compra"));
     if (data > cur.data) cur.data = data;
+    if (data && (!cur.primeira || data < cur.primeira)) cur.primeira = data;
     mapa.set(cod, cur);
   }
   return linhas.flatMap(l => {
     const c = mapa.get(l.codigo);
     if (!c) return [];
-    return [{ ...l, qtdCompra: c.qtd, valorCompra: c.valor, ultimaCompra: c.data || l.ultimaCompra }];
+    return [{ ...l, qtdCompra: c.qtd, valorCompra: c.valor, ultimaCompra: c.data || l.ultimaCompra, primeiraCompra: c.primeira || l.primeiraCompra }];
   });
 }
 
@@ -38,7 +55,7 @@ const conferir = (r: RelatorioResultado) => {
 };
 
 /**
- * Vendas sempre recalculadas: da última entrada DENTRO do período filtrado de compras
+ * Vendas sempre recalculadas: da PRIMEIRA entrada DENTRO do período filtrado de compras
  * (data vinda de aplicarComprasFiltradas) até D-1. Entradas posteriores ao filtro não
  * mudam o início, pois o estoque dinâmico mede o que resta das compras do período.
  */
@@ -49,7 +66,7 @@ export async function complementarVendasEstoque<T extends EstoqueVendaLinha>(
   const grupos = new Map<string, Set<string>>();
   const semVendaAinda = new Set<string>();
   for (const l of linhas) {
-    const data = dataValida(l.ultimaCompra);
+    const data = dataValida(l.primeiraCompra) || dataValida(l.ultimaCompra);
     if (!data) throw new Error(`Última entrada não disponível para o produto ${l.codigo}. Mantivemos os dados anteriores.`);
     // Entrada de hoje: ainda não há dia fechado de venda depois dela.
     if (data > d1) { semVendaAinda.add(l.codigo); continue; }
@@ -87,7 +104,7 @@ const semZeros = (v: unknown) => { const s = String(v ?? "").trim(); return s.re
 
 /**
  * Estoque dinâmico a partir das vendas guardadas dia a dia: compra do período − vendas
- * da última entrada até D-1. Produto sem data/quantidade de entrada, ou com algum dia de
+ * da data de entrada informada (a primeira do período) até D-1. Produto sem data/quantidade de entrada, ou com algum dia de
  * venda ausente desde a entrada, fica fora do resultado (desconhecido, nunca zero).
  */
 export async function estoquePorEntrada(
