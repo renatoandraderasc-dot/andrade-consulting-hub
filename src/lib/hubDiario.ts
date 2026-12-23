@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { RELATORIOS_DIARIOS, diasEntre, juntarDias, chaveDia, type LinhaHub } from "../../supabase/functions/_shared/hubDados";
+import { RELATORIOS_DIARIOS, diasEntre, juntarDias, chaveDia, diaVazioProvisorio, type LinhaHub } from "../../supabase/functions/_shared/hubDados";
 export { RELATORIOS_DIARIOS, diasEntre, agregarDias } from "../../supabase/functions/_shared/hubDados";
 
 // ============================================================
@@ -41,7 +41,8 @@ export function leituraCompleta(params: Record<string, unknown>, atualizadoEm: s
 }
 
 /** Limite de linhas não é um filtro; leituras truncadas nunca servem como total. */
-export function selecionarLeituraHub(registros: RegistroHub[], params: Record<string, unknown>): LeituraHub | null {
+/** Com `relatorio`, dia de venda salvo vazio cedo demais não vale como leitura (a loja pode não ter enviado o dia ainda). */
+export function selecionarLeituraHub(registros: RegistroHub[], params: Record<string, unknown>, relatorio = ""): LeituraHub | null {
   const normalizar = (p: Record<string, unknown>) => chaveDia(Object.fromEntries(Object.entries(p).filter(([k]) => k !== "limite")));
   const chave = normalizar(params);
   const candidatos = registros.filter(r => {
@@ -49,7 +50,8 @@ export function selecionarLeituraHub(registros: RegistroHub[], params: Record<st
     const p = r.params as Record<string, unknown>;
     const dados = linhasHub(r.dados);
     const limite = Number(p.limite) || 0;
-    return dados !== null && (!limite || dados.length < limite) && normalizar(p) === chave && leituraCompleta(p, r.atualizado_em);
+    return dados !== null && (!limite || dados.length < limite) && normalizar(p) === chave && leituraCompleta(p, r.atualizado_em)
+      && !diaVazioProvisorio(relatorio, p, dados.length, r.atualizado_em);
   }).sort((a, b) => b.atualizado_em.localeCompare(a.atualizado_em));
   const atual = candidatos[0];
   return atual ? { dados: linhasHub(atual.dados) ?? [], atualizadoEm: atual.atualizado_em } : null;
@@ -65,7 +67,7 @@ export async function lerRelatorioSalvo(storeId: string, relatorio: string, para
   }
   const { data, error } = await query.order("atualizado_em", { ascending: false });
   if (error || !data) return null;
-  return selecionarLeituraHub(data, params);
+  return selecionarLeituraHub(data, params, relatorio);
 }
 
 /**
@@ -84,7 +86,7 @@ export async function lerDiasSalvos(storeId: string, relatorio: string, dias: st
       .eq("store_id", storeId).eq("relatorio", relatorio).filter("params_chave", "in", listaDeChaves(chaves));
     if (error || !data) continue;
     for (const dia of bloco) {
-      const leitura = selecionarLeituraHub(data, { inicio: dia, fim: dia });
+      const leitura = selecionarLeituraHub(data, { inicio: dia, fim: dia }, relatorio);
       if (leitura) salvos.set(dia, leitura.dados);
     }
   }
@@ -104,7 +106,8 @@ async function montarDiasDoHub(storeId: string, relatorio: string, params: Recor
   const { data, error } = await supabase.from("relatorio_cache")
     .select("params_chave, params, dados, atualizado_em")
     .eq("store_id", storeId).eq("relatorio", relatorio).filter("params_chave", "in", listaDeChaves(chaves));
-  if (error || !data || data.length < dias.length || data.some(r => !leituraCompleta(r.params as Record<string, unknown>, r.atualizado_em) || linhasHub(r.dados) === null)) return null;
+  if (error || !data || data.length < dias.length || data.some(r => !leituraCompleta(r.params as Record<string, unknown>, r.atualizado_em) || linhasHub(r.dados) === null
+    || diaVazioProvisorio(relatorio, r.params, linhasHub(r.dados)?.length, r.atualizado_em))) return null;
   const ordenados = [...data].sort((a, b) => a.params_chave.localeCompare(b.params_chave));
   const linhas: LinhaHub[][] = ordenados.map(r => Array.isArray(r.dados)
     ? r.dados.filter((v): v is Record<string, import("@/integrations/supabase/types").Json> => v !== null && typeof v === "object" && !Array.isArray(v))

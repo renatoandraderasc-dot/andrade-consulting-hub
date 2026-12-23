@@ -10,7 +10,7 @@
 // ============================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { consultarRelatorioLoja, type ConfigLoja, type ResultadoConsulta } from "./consultaLoja.ts";
-import { bloqueioPassageiro, diario, diasEntre, escolherLeituraAnterior, houveVenda, juntarDias, paramsParaLoja, precisaConferirVenda } from "./hubDados.ts";
+import { bloqueioPassageiro, diaVazioProvisorio, diario, diasEntre, escolherLeituraAnterior, houveVenda, juntarDias, paramsParaLoja, precisaConferirVenda } from "./hubDados.ts";
 
 export interface ConfigLojaCache extends ConfigLoja {
   modo_sync?: string | null;
@@ -101,7 +101,7 @@ export async function consultarComCache(opts: {
   if (!forcar) {
     const { data } = await service
       .from("relatorio_cache")
-      .select("dados, atualizado_em")
+      .select("dados, linhas, atualizado_em")
       .eq("store_id", storeId)
       .eq("relatorio", relatorio)
       .eq("params_chave", chave)
@@ -112,7 +112,9 @@ export async function consultarComCache(opts: {
       ? new Intl.DateTimeFormat("en-CA", { timeZone: FUSO }).format(new Date(data.atualizado_em as string))
       : null;
     const incompleto = !!(gravadoEm && rec.fim && gravadoEm <= rec.fim);
-    if (data && !incompleto) {
+    // Empty sales day read too early: the store may not have had the day's sales yet.
+    const provisorio = !!data && diaVazioProvisorio(relatorio, rec.params, data.linhas as number | null, data.atualizado_em as string);
+    if (data && !incompleto && !provisorio) {
       return {
         ok: true,
         dados: (data.dados as Record<string, unknown>[]) ?? [],

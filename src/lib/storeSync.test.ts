@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agregarDias, houveVenda, juntarDias, paramsParaLoja, planejarSincronizacao, precisaConferirVenda } from "../../supabase/functions/_shared/hubDados";
+import { agregarDias, diaVazioProvisorio, houveVenda, juntarDias, paramsParaLoja, planejarSincronizacao, precisaConferirVenda } from "../../supabase/functions/_shared/hubDados";
 import { permiteSincronizar } from "../../supabase/functions/_shared/syncAutorizacao";
 
 describe("sincronização por loja", () => {
@@ -17,6 +17,15 @@ describe("sincronização por loja", () => {
     expect(compras).toHaveLength(12);
     expect(compras.every(t => t.params.inicio === t.params.fim)).toBe(true);
     expect(compras.some(t => t.params.fim === "2026-11-13")).toBe(false);
+  });
+  it("dia de venda salvo vazio cedo demais é pedido de novo; depois de 7 dias vale como dia sem venda", () => {
+    const dia = { inicio: "2026-12-18", fim: "2026-12-18" };
+    expect(diaVazioProvisorio("ranking_produtos", dia, 0, "2026-12-21T12:48:54Z")).toBe(true);
+    expect(diaVazioProvisorio("ranking_produtos", { ...dia, limite: 200000 }, 0, "2026-12-25T12:00:00Z")).toBe(true);
+    expect(diaVazioProvisorio("ranking_produtos", dia, 0, "2026-12-26T12:00:00Z")).toBe(false);
+    expect(diaVazioProvisorio("ranking_produtos", dia, 621, "2026-12-21T12:48:54Z")).toBe(false);
+    expect(diaVazioProvisorio("ranking_produtos", { inicio: "2026-12-01", fim: "2026-12-18" }, 0, "2026-12-21T12:48:54Z")).toBe(false);
+    expect(diaVazioProvisorio("analise_compras", dia, 0, "2026-12-21T12:48:54Z")).toBe(false);
   });
   it("reusa dias já salvos em vez de repetir histórico", () => {
     const tasks = planejarSincronizacao("2026-11-12", [{ relatorio: "ranking_produtos", params: { inicio: "2026-11-01", fim: "2026-11-01" } }]);

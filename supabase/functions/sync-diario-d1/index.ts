@@ -2,7 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@4";
 import { consultarComCache, ontemBrasilia, type ConfigLojaCache } from "../_shared/cacheRelatorio.ts";
-import { planejarSincronizacao, planejarHistorico, GRUPOS_HISTORICO, type TarefaSync } from "../_shared/hubDados.ts";
+import { diaVazioProvisorio, planejarSincronizacao, planejarHistorico, GRUPOS_HISTORICO, type TarefaSync } from "../_shared/hubDados.ts";
 import { permiteSincronizar } from "../_shared/syncAutorizacao.ts";
 import { DIARIOS_OPCIONAIS } from "../_shared/hubDados.ts";
 import { gravarOfertasDoErp } from "../_shared/ofertasErp.ts";
@@ -139,9 +139,10 @@ Deno.serve(async req => {
       if (active) { jobs.push(active); jaAtiva = true; continue; }
       const existentes: TarefaSync[] = [];
       for (let offset = 0; ; offset += 1000) {
-        const { data: page, error: cacheError } = await service.from("relatorio_cache").select("relatorio, params").eq("store_id", cfg.store_id).order("id").range(offset, offset + 999);
+        const { data: page, error: cacheError } = await service.from("relatorio_cache").select("relatorio, params, linhas, atualizado_em").eq("store_id", cfg.store_id).order("id").range(offset, offset + 999);
         if (cacheError) throw new Error("Não foi possível ler o Hub");
-        existentes.push(...(page ?? []).map(r => ({ relatorio: r.relatorio, params: r.params as Record<string, unknown> })));
+        // An empty sales day read too early does not count as saved: it is asked again.
+        existentes.push(...(page ?? []).filter(r => !diaVazioProvisorio(r.relatorio, r.params, r.linhas, r.atualizado_em)).map(r => ({ relatorio: r.relatorio, params: r.params as Record<string, unknown> })));
         if ((page?.length ?? 0) < 1000) break;
       }
       const historico = body.backfill?.grupos;

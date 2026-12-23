@@ -29,6 +29,24 @@ export function houveVenda(linhas: LinhaHub[]): boolean {
 export const precisaConferirVenda = (relatorio: string, params: Record<string, unknown>, linhas: number) =>
   relatorio === "ranking_produtos" && linhas === 0 && typeof params.inicio === "string" && params.inicio === params.fim;
 
+/**
+ * Some stores copy the day's sales to the queried database days later, so a day read too early
+ * answers "nothing sold" in every report. An empty sales day saved up to this many days after the
+ * day is not a final reading: it is asked again instead of being reused.
+ */
+export const DIAS_VAZIO_PROVISORIO = 7;
+const VENDAS_POR_DIA: readonly string[] = ["ranking_produtos", "vendas_secao_dia"];
+export function diaVazioProvisorio(relatorio: string, params: unknown, linhas: number | null | undefined, atualizadoEm: string | null | undefined): boolean {
+  if (!VENDAS_POR_DIA.includes(relatorio) || linhas !== 0 || !params || typeof params !== "object") return false;
+  const p = params as Record<string, unknown>;
+  const dia = String(p.inicio ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia !== String(p.fim ?? "")) return false;
+  const lido = Date.parse(String(atualizadoEm ?? ""));
+  if (!Number.isFinite(lido)) return true;
+  const gravado = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(lido));
+  return (Date.parse(`${gravado}T12:00:00Z`) - Date.parse(`${dia}T12:00:00Z`)) / 86400000 <= DIAS_VAZIO_PROVISORIO;
+}
+
 export function diasEntre(inicio: string, fim: string): string[] {
   const dias: string[] = [];
   const d = new Date(`${inicio}T12:00:00Z`);
