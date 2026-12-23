@@ -1,7 +1,9 @@
 import { ALIAS_EAN, chamarRelatorio, pick } from "@/lib/vrReport";
 import { carregarBaseCatalogo, normalizarCodigo } from "@/lib/catalogoProdutos";
 import { lerDiasSalvos, ontemIso } from "@/lib/hubDiario";
-import { estoquePorEntrada, type EntradaProduto } from "@/lib/estoqueVendas";
+import { dataInicioVendas, estoquePorEntrada, type EntradaProduto } from "@/lib/estoqueVendas";
+import { lerVendasDesdePrimeiraEntrada } from "@/lib/estoqueDinamicoInventario";
+import { num } from "@/lib/vrReport";
 
 export interface BaseEstoque {
   estoque: Map<string, number>; ean: Map<string, string>;
@@ -27,7 +29,8 @@ async function lerDiasDeVenda(storeId: string, dias: string[]): Promise<Map<stri
 
 /**
  * Estoque por produto para as listas de produtos sem giro / em queda:
- * compras dos últimos 90 dias − vendas desde a última entrada até ontem (D-1).
+ * compras dos últimos 90 dias − vendas desde a primeira entrada do período até ontem (D-1).
+ * Com a consulta vendas_desde_entrada na ponte, a loja já devolve essa soma numa chamada só.
  * Sem entrada no período ou sem vendas completas, usa o estoque do cadastro da loja.
  * Chaves: `c:<código sem zeros à esquerda>` e `e:<EAN>`.
  */
@@ -50,11 +53,22 @@ export async function carregarBaseEstoque(storeId: string): Promise<BaseEstoque>
     if (!cod) continue;
     entradas.push({
       codigo: cod,
-      data: String(pick(linha, "ultima_compra", "data_ultima_compra", "dt_ultima_compra", "ultima_entrada") ?? ""),
+      data: dataInicioVendas(linha),
       qtd: pick(linha, "qtd_compra", "qtd_comprada", "quantidade_compra", "qtd_ultima_entrada"),
     });
   }
-  const calculado = await estoquePorEntrada(entradas, d1, dias => lerDiasDeVenda(storeId, dias)).catch(() => new Map<string, number>());
+  // Consulta única da loja: primeira entrada do período e vendas desde ela. Sem ela, dia a dia.
+  const primeira = entradas.length ? await lerVendasDesdePrimeiraEntrada(storeId, inicio, d1).catch(() => null) : null;
+  const calculado = new Map<string, number>();
+  const semConsulta: EntradaProduto[] = [];
+  for (const e of entradas) {
+    const p = primeira?.get(e.codigo);
+    if (p && e.qtd !== undefined && e.qtd !== null && String(e.qtd).trim() !== "") calculado.set(e.codigo, num(e.qtd) - p.venda);
+    else semConsulta.push(e);
+  }
+  if (!primeira) {
+    for (const [cod, valor] of await estoquePorEntrada(semConsulta, d1, dias => lerDiasDeVenda(storeId, dias)).catch(() => new Map<string, number>())) calculado.set(cod, valor);
+  }
   for (const [cod, valor] of calculado) {
     estoque.set(`c:${cod}`, valor);
     calculados.add(cod);

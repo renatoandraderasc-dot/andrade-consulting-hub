@@ -471,7 +471,7 @@ const EstoqueDinamico = () => {
             </TooltipTrigger>
             <TooltipContent className="max-w-xs">
               As compras respeitam o intervalo de datas selecionado. As vendas são contadas
-              da data da última entrada de cada produto até ontem (D-1), ignorando o fim do intervalo.
+              da data da primeira entrada de cada produto no período até ontem (D-1), ignorando o fim do intervalo.
             </TooltipContent>
           </Tooltip>
         </div>

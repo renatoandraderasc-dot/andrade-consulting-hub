@@ -45,15 +45,16 @@ describe("estoque dinâmico do inventário — consulta única", () => {
       { codigo: "0020", ultima_compra: "2026-12-20", qtd_compra: "8" },
       { codigo: 30, ultima_compra: null, qtd_compra: "5" },
     ];
-    // O WebSac manda tudo como texto; o VR manda número. Datas anteriores do mesmo produto são ignoradas.
+    // O WebSac manda tudo como texto; o VR manda número. Vale a PRIMEIRA entrada do período:
+    // o produto 10 entrou em 02/11 e em 18/12; as vendas contam desde 02/11.
     unica = [
-      { codigo: 10, data_entrada: "2026-11-02", qtd_venda: 400 },
-      { codigo: 10, data_entrada: "2026-12-18", qtd_venda: "15.000" },
+      { codigo: 10, data_entrada: "2026-12-18", qtd_venda: 4 },
+      { codigo: 10, data_entrada: "2026-11-02", qtd_venda: "15.000" },
       { codigo: 20, data_entrada: "2026-12-20", qtd_venda: 3.5 },
     ];
     const r = await carregarEstoqueDinamicoInventario("s1");
     expect(chamadas).toEqual(["dinamico:2026-09-23:2026-12-21", "unica:3:2026-09-23:2026-12-21"]);
-    // mesmo resultado do caminho dia a dia do teste abaixo: 100 − 15 e 8 − 3,5
+    // 100 comprados − 15 vendidos desde a primeira entrada; 8 − 3,5
     expect([...r.estoque.entries()].sort()).toEqual([["10", 85], ["20", 4.5]]);
     expect(r).toMatchObject({ comEntrada: 2, diasSemLeitura: [], consultaUnica: true, semVendaLida: 0 });
   });
@@ -69,12 +70,14 @@ describe("estoque dinâmico do inventário — consulta única", () => {
     expect(r).toMatchObject({ consultaUnica: true, semVendaLida: 1 });
   });
 
-  it("datas que não batem com as entradas da loja: descarta a consulta única e vai dia a dia", async () => {
+  it("consulta única que não cobre as entradas da loja: descarta e vai dia a dia", async () => {
     entradas = dozeEntradas();
     unica = entradas.slice(0, 5).map((e) => ({ codigo: (e as { codigo: number }).codigo, data_entrada: "2026-12-10", qtd_venda: 1 }));
     for (let d = 10; d <= 21; d++) naLoja.set(`2026-12-${d}`, [venda(100, 2)]);
     const r = await carregarEstoqueDinamicoInventario("s1");
     expect(r.consultaUnica).toBeUndefined();
+    // a loja não informou a primeira entrada: a tela avisa que a conta saiu desde a última
+    expect(r.desdeUltimaEntrada).toBe(true);
     expect(chamadas.filter((c) => /^2026-12-\d\d$/.test(c))).toHaveLength(12);
     expect(r.estoque.get("100")).toBe(26);
   });
@@ -138,5 +141,15 @@ describe("estoque dinâmico do inventário", () => {
     const r = await carregarEstoqueDinamicoInventario("s1");
     expect(r.estoque.size).toBe(0);
     expect(chamadas).toHaveLength(1);
+  });
+
+  it("dia a dia: quando a loja informa a primeira entrada do período, as vendas contam desde ela", async () => {
+    entradas = [{ codigo: 10, primeira_compra: "2026-12-19", ultima_compra: "2026-12-21", qtd_compra: 100 }];
+    naLoja.set("2026-12-19", [venda(10, 30)]);
+    naLoja.set("2026-12-20", [venda(10, 20)]);
+    naLoja.set("2026-12-21", [venda(10, 5)]);
+    const r = await carregarEstoqueDinamicoInventario("s1");
+    expect(r.estoque.get("10")).toBe(45);
+    expect(r.desdeUltimaEntrada).toBeUndefined();
   });
 });
