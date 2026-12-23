@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import ApagarLeituras from "./ApagarLeituras";
+import AjustarDados from "./AjustarDados";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Database, History, RefreshCw } from "lucide-react";
@@ -184,6 +185,7 @@ export default function DadosClienteDialog({ loja, job, ocupado, podeCarregar, o
           )}
         </section>
 
+        <AjustarDados loja={loja} relatorios={[...new Set((data?.relatorios ?? []).map((r) => r.relatorio))]} de={de} ate={ate} bloqueado={ocupado || emAndamento} />
         <ApagarLeituras loja={loja} relatorios={painel.linhas.map((l) => l.relatorio)} de={de} ate={ate} bloqueado={ocupado || emAndamento} />
 
         <section aria-label="Dados salvos" className="space-y-3">

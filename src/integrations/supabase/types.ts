@@ -5447,6 +5447,7 @@ export type Database = {
       }
       relatorio_cache: {
         Row: {
+          ajuste_manual: boolean
           atualizado_em: string
           dados: NonNullable<Json>
           fim: string | null
@@ -5460,6 +5461,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ajuste_manual?: boolean
           atualizado_em?: string
           dados?: NonNullable<Json>
           fim?: string | null
@@ -5472,6 +5474,7 @@ export type Database = {
           store_id: string
         }
         Update: {
+          ajuste_manual?: boolean
           atualizado_em?: string
           dados?: NonNullable<Json>
           fim?: string | null
@@ -5736,6 +5739,7 @@ export type Database = {
       }
       store_daily_metrics: {
         Row: {
+          ajustes_manuais: NonNullable<Json>
           created_at: string
           date: string
           department: string
@@ -5765,6 +5769,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ajustes_manuais?: NonNullable<Json>
           created_at?: string
           date: string
           department: string
@@ -5793,6 +5798,7 @@ export type Database = {
           tipo_dia?: string
         }
         Update: {
+          ajustes_manuais?: NonNullable<Json>
           created_at?: string
           date?: string
           department?: string
@@ -5908,6 +5914,7 @@ export type Database = {
       }
       store_metrics: {
         Row: {
+          ajustes_manuais: NonNullable<Json>
           clientes: number | null
           created_at: string
           faturamento: number | null
@@ -5922,6 +5929,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ajustes_manuais?: NonNullable<Json>
           clientes?: number | null
           created_at?: string
           faturamento?: number | null
@@ -5935,6 +5943,7 @@ export type Database = {
           year: number
         }
         Update: {
+          ajustes_manuais?: NonNullable<Json>
           clientes?: number | null
           created_at?: string
           faturamento?: number | null
@@ -7186,6 +7195,20 @@ export type Database = {
       }
     }
     Functions: {
+      admin_ajustar_dado_cliente: {
+        Args: {
+          p_campo: string
+          p_confirmacao: string
+          p_id: string
+          p_indice: number
+          p_liberar?: boolean
+          p_store: string
+          p_tipo: string
+          p_token: string
+          p_valor: number
+        }
+        Returns: undefined
+      }
       admin_apagar_leituras_cliente: {
         Args: {
           p_confirmacao?: string
@@ -7194,6 +7217,19 @@ export type Database = {
           p_relatorio: string
           p_store: string
           p_token?: string
+        }
+        Returns: Json
+      }
+      admin_dados_edicao: {
+        Args: {
+          p_busca?: string
+          p_fim: string
+          p_inicio: string
+          p_leitura?: number
+          p_offset?: number
+          p_relatorio?: string
+          p_store: string
+          p_tipo: string
         }
         Returns: Json
       }

@@ -778,6 +778,20 @@
       "when": 1798019205137,
       "tag": "0110_admin_apagar_leituras_demo_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798019464583,
+      "tag": "0111_admin_ajustes_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798019644876,
+      "tag": "0112_proteger_ajustes_cliente_exclusao",
+      "breakpoints": true
     }
   ]
 }
