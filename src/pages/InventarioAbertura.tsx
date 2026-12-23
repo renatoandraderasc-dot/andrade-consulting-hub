@@ -16,8 +16,8 @@ import { PERIODOS_DINAMICO, PERIODO_DINAMICO_PADRAO, carregarEstoqueDinamicoInve
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   ALIQUOTA_CREDITO, BASES_QUANTIDADE, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
-  creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, linhasLivro, linhasMemoria, linhasPendencias, montarInventario, montarUnidades, resumirInventario,
-  type BaseQuantidade, type CustoBase, type EstoqueDinamico, type FiltrosInventario, type ItemInventario, type RegimeCredito, type Situacao,
+  creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, lerNotas, linhasLivro, linhasMemoria, linhasMemoriaNotas, linhasPendencias, montarInventario, montarUnidades, resumirInventario,
+  type BaseQuantidade, type CustoBase, type EstoqueDinamico, type FiltrosInventario, type ItemInventario, type NotasPorProduto, type RegimeCredito, type Situacao,
 } from "@/lib/inventarioAbertura";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,9 @@ export default function InventarioAbertura() {
   const [bruto, setBruto] = useState<unknown[] | null>(null);
   const [apoio, setApoio] = useState<Partial<ApoioFiscal>>({});
   const [unidades, setUnidades] = useState<Map<string, Record<string, unknown>> | undefined>(undefined);
+  // Notas de compra que cobrem o estoque; null enquanto a consulta inventario_notas não tiver sido lida.
+  const [notas, setNotas] = useState<NotasPorProduto | null>(null);
+  const [semConsultaNotas, setSemConsultaNotas] = useState(false);
   const [codCta, setCodCta] = useState("");
   const [baseQtd, setBaseQtd] = useState<BaseQuantidade>("SISTEMA");
   const [diasDinamico, setDiasDinamico] = useState<number>(PERIODO_DINAMICO_PADRAO);
@@ -95,7 +98,8 @@ export default function InventarioAbertura() {
       const { data: c } = await supabase.from("store_vr_config").select("codigo_loja").eq("store_id", sid).maybeSingle();
       if (id !== carga.current) return;
       const modo = naLoja ? { forcar: true } : { apenasSalvos: true };
-      const r = await chamarRelatorio(sid, RELATORIO, { loja: (c as { codigo_loja?: string | null } | null)?.codigo_loja || 0, data: dia }, modo);
+      const parametros = { loja: (c as { codigo_loja?: string | null } | null)?.codigo_loja || 0, data: dia };
+      const r = await chamarRelatorio(sid, RELATORIO, parametros, modo);
       if (id !== carga.current) return;
       const msg = avisoRelatorio(r);
       if (msg) {
@@ -120,7 +124,12 @@ export default function InventarioAbertura() {
       // No WebSac a embalagem aponta para a unidade, que fica em outra tabela.
       const apontaUnidade = temUn && un.dados.slice(0, 20).some((l) => /codunidade/.test(JSON.stringify(l)));
       const ub = apontaUnidade ? await chamarRelatorio(sid, "inventario_abertura_unidades_base", {}, modo) : null;
+      // Notas que cobrem o estoque (opcional): sem a consulta, vale só a última nota de cada item.
+      const nt = await chamarRelatorio(sid, "inventario_notas", parametros, modo);
+      const erroNotas = avisoRelatorio(nt);
       if (id !== carga.current) return;
+      setNotas(erroNotas ? null : lerNotas(nt.dados));
+      setSemConsultaNotas(naLoja && !!erroNotas);
       setUnidades(montarUnidades(temUn ? lerApoio(un.dados) : undefined, ub && !avisoRelatorio(ub) && ub.dados.length ? lerApoio(ub.dados) : undefined));
       setApoio(novoApoio);
       setBruto(r.dados);
@@ -154,7 +163,7 @@ export default function InventarioAbertura() {
   };
 
   useEffect(() => {
-    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setDinamico(null); setInfoDinamico(null); setProgresso(null);
+    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setNotas(null); setSemConsultaNotas(false); setDinamico(null); setInfoDinamico(null); setProgresso(null);
     cargaDinamico.current += 1; setCarregandoDinamico(false);
     if (storeId) { carregarOpcoes(storeId); carregar(storeId, data, false); }
     return () => { carga.current += 1; };
@@ -182,8 +191,8 @@ export default function InventarioAbertura() {
 
   const usaDinamico = baseQtd === "DINAMICO" && !!dinamico;
   const itens = useMemo(
-    () => montarInventario(bruto ?? [], regime, custoBase, apoio, usaDinamico ? dinamico! : undefined).filter((i) => permiteDept(i.m1)),
-    [bruto, regime, custoBase, apoio, permiteDept, usaDinamico, dinamico],
+    () => montarInventario(bruto ?? [], regime, custoBase, apoio, usaDinamico ? dinamico! : undefined, notas ?? undefined).filter((i) => permiteDept(i.m1)),
+    [bruto, regime, custoBase, apoio, permiteDept, usaDinamico, dinamico, notas],
   );
   const resumo = useMemo(() => resumirInventario(itens), [itens]);
   const filtrados = useMemo(() => filtrarInventario(itens, filtros).sort((a, b) => b.credito - a.credito || b.valor - a.valor), [itens, filtros]);
@@ -214,6 +223,16 @@ export default function InventarioAbertura() {
     URL.revokeObjectURL(url);
   };
 
+  const cobertura = useMemo(() => {
+    const c = { total: 0, parcial: 0, semNota: 0, semChave: 0 };
+    for (const i of itens) {
+      if (i.qtdCoberta === null || i.quantidade <= 0) continue;
+      if (i.qtdCoberta >= i.quantidade) c.total += 1; else if (i.qtdCoberta > 0) c.parcial += 1; else c.semNota += 1;
+      if (i.notas.some((u) => !u.chave)) c.semChave += 1;
+    }
+    return c;
+  }, [itens]);
+
   const exportar = () => {
     if (!itens.length || !consultado) return;
     const wb = XLSX.utils.book_new();
@@ -224,12 +243,14 @@ export default function InventarioAbertura() {
     };
     aba("Inventário", linhasLivro(itens), [10, 15, 44, 11, 14, 12, 14, 14, 20, 26]);
     aba("Memória do crédito", linhasMemoria(itens), [10, 44, 11, 16, 14, 50, 12, 14, 14, 14, 14, 12, 12, 34]);
+    if (notas) aba("Notas do estoque", linhasMemoriaNotas(itens), [10, 15, 44, 11, 14, 50, 13, 13, 12, 7, 48, 12, 34, 16, 12, 12, 14, 14, 14]);
     aba("Pendências", linhasPendencias(itens), [10, 15, 44, 20, 12, 12, 11, 70]);
     salvarWorkbook(wb, `Inventário ${dataBr(consultado.data)} ${nomeLoja}`, [
       ["Data do inventário", dataBr(consultado.data)],
       ["Regime", nomeRegime],
       ["Custo usado", CUSTOS.find((c) => c.valor === custoBase)?.nome ?? ""],
       ["Quantidade", usaDinamico ? `Estoque dinâmico (compras dos últimos ${diasDinamico} dias) em ${resumo.comDinamico} itens; estoque do sistema nos demais` : "Estoque do sistema"],
+      ["Notas de compra", notas ? `Estoque coberto pelas notas da mais recente para a mais antiga: ${cobertura.total} itens cobertos, ${cobertura.parcial} em parte, ${cobertura.semNota} sem nota (aba Notas do estoque)` : "Só a última nota de cada item"],
       ["Valor do inventário", brl(resumo.valorInventario)],
       ["Crédito de CBS (itens confirmados)", brl(resumo.creditoElegivel)],
       ["Crédito a confirmar", brl(resumo.creditoConferir)],
@@ -368,6 +389,16 @@ export default function InventarioAbertura() {
               <p className="text-xs text-muted-foreground">Loja no Simples com a CBS dentro do DAS não tem crédito sobre o estoque. O inventário continua valendo para o Livro de Inventário e para o balanço.</p>
             )}
 
+            {notas && (
+              <p className="text-xs text-muted-foreground">
+                Notas de compra: {cobertura.total.toLocaleString("pt-BR")} itens com o estoque todo coberto, {cobertura.parcial.toLocaleString("pt-BR")} cobertos em parte e {cobertura.semNota.toLocaleString("pt-BR")} sem nota nos últimos 24 meses
+                {cobertura.semChave > 0 ? `; ${cobertura.semChave.toLocaleString("pt-BR")} com nota sem chave de acesso gravada` : ""}. O crédito vale só para a quantidade que tem nota. Número, série e chave de cada nota saem na aba Notas do estoque do Excel.
+              </p>
+            )}
+            {semConsultaNotas && (
+              <p className="text-xs text-destructive">A consulta inventario_notas ainda não está na ponte desta loja: a tela mostra só a última nota de cada item, sem conferir se ela cobre o estoque.</p>
+            )}
+
             <Card className="p-4">
               <h2 className="mb-2 text-sm font-semibold">Acertar antes da contagem</h2>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -482,7 +513,7 @@ export default function InventarioAbertura() {
                       {["Quantidade", "Valor unitário", "Valor total"].map((c) => <th key={c} className="px-2 py-2 text-right font-semibold whitespace-nowrap">{c}</th>)}
                       <th className="px-2 py-2 font-semibold whitespace-nowrap">Crédito</th>
                       <th className="px-2 py-2 text-right font-semibold whitespace-nowrap">Valor do crédito</th>
-                      <th className="px-2 py-2 font-semibold whitespace-nowrap">Última nota</th>
+                      <th className="px-2 py-2 font-semibold whitespace-nowrap">{notas ? "Notas que cobrem o estoque" : "Última nota"}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -515,7 +546,17 @@ export default function InventarioAbertura() {
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold">{i.credito > 0 ? brl(i.credito) : "—"}</td>
                         <td className="px-2 py-1.5 whitespace-nowrap">
-                          {i.ultimaNota ? <>{i.ultimaNota}<span className="ml-1 text-muted-foreground">{dataBr(i.ultimaEntrada)}</span></> : "—"}
+                          {i.qtdCoberta !== null && i.quantidade > 0 ? (
+                            <>
+                              {i.notas.slice(0, 3).map((u) => (
+                                <span key={`${u.idNota}-${u.numero}`} className="block" title={u.chave ? `Chave ${u.chave}` : "Nota sem chave de acesso gravada"}>
+                                  {u.numero || u.idNota}<span className="ml-1 text-muted-foreground">{dataBr(u.data)} · {u.qtdUsada.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} de {u.quantidade.toLocaleString("pt-BR", { maximumFractionDigits: 3 })}</span>
+                                </span>
+                              ))}
+                              {i.notas.length > 3 && <span className="block text-muted-foreground">mais {i.notas.length - 3} notas</span>}
+                              {i.qtdCoberta < i.quantidade && <span className="block text-destructive">{(i.quantidade - i.qtdCoberta).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} sem nota</span>}
+                            </>
+                          ) : i.ultimaNota ? <>{i.ultimaNota}<span className="ml-1 text-muted-foreground">{dataBr(i.ultimaEntrada)}</span></> : "—"}
                         </td>
                       </tr>
                     ))}

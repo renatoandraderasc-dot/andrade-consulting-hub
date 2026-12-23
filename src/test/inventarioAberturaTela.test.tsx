@@ -35,6 +35,10 @@ vi.mock("@/lib/vrReport", () => ({
     const base = { indisponivel: false, offline: false, erro: null as string | null, atualizadoEm: "2026-12-21T12:00:00Z", doCache: false };
     if (!opts.forcar) return { ...base, dados: [], erro: "Ainda não salvo." };
     if (relatorio === "pricing_tributario_piscofins") return { ...base, dados: [{ linha: { id: 2, descricao: "MONOFASICO", cst: 4 } }, { linha: { id: 0, descricao: "TRIBUTADO", cst: 1 } }] };
+    if (relatorio === "inventario_notas") return { ...base, dados: [
+      { codigo: 1, ordem: 1, id_nota: 7, numero_nota: 123, serie: "1", chave_nfe: "3".repeat(44), data_entrada: "2026-12-10", fornecedor: "FORN", quantidade: 6, custo_unitario: 10 },
+      { codigo: 1, ordem: 2, id_nota: 6, numero_nota: 98, serie: "1", chave_nfe: "", data_entrada: "2026-10-02", fornecedor: "FORN", quantidade: 24, custo_unitario: 9 },
+    ] };
     return { ...base, dados: [
       { id_loja: 1, codigo: 1, descricao: "XAMPU 350ML", mercadologico1: "PERFUMARIA", estoque_atual: 10, estoque_na_data: null, custo_sem_imposto: 10, ultima_nota: 123, ultima_entrada: "2026-12-10", fiscal: { ncm1: 3305, ncm2: 10, ncm3: 0, id_tipopiscofins: 2 } },
       { id_loja: 1, codigo: 5, descricao: "ITEM NEGATIVO", mercadologico1: "LIMPEZA", estoque_atual: -3, estoque_na_data: null, custo_sem_imposto: 4, ultima_nota: 9, ultima_entrada: "2026-11-01", fiscal: { ncm1: 3402, ncm2: 20, ncm3: 0, id_tipopiscofins: 0 } },
@@ -56,6 +60,13 @@ describe("tela Inventário de 31/12", () => {
     expect(screen.getByText(/R\$\s0,77/)).toBeTruthy(); // parcela de 1/12
     expect(screen.getByText(/Estoque negativo: contar e ajustar/)).toBeTruthy();
     expect(screen.getAllByText("Gera crédito").length).toBeGreaterThan(0);
+    // as notas cobrem o estoque de 10: 6 da nota 123 e 4 das 24 da nota 98
+    expect(screen.getByText("Notas que cobrem o estoque")).toBeTruthy();
+    expect(screen.getByText(/6 de 6/)).toBeTruthy();
+    expect(screen.getByText(/4 de 24/)).toBeTruthy();
+    expect(screen.getByText(/1 itens com o estoque todo coberto/)).toBeTruthy();
+    expect(screen.getByText(/1 com nota sem chave de acesso gravada/)).toBeTruthy();
+    expect(chamadas.some((c) => c.startsWith("inventario_notas:loja"))).toBe(true);
     // Bloco H: só o item com saldo positivo entra; o botão gera o arquivo no leiaute da EFD
     const blobs: Blob[] = [];
     URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
