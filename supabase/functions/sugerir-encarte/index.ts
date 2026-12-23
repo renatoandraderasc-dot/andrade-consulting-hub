@@ -8,6 +8,7 @@
 //         completar?: { slots, manter, excluir }  -> so devolve itens para as posicoes pedidas, sem gravar }
 // Chamada interna (agenda automatica): Authorization com a service role key + agenda_id.
 // ============================================================
+import { diaVazioProvisorio } from "../_shared/hubDados.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import {
@@ -766,11 +767,13 @@ Deno.serve(async (req) => {
         const salvos = new Set(diasSalvos);
         const ontem = ontemBrasilia();
         // A day saved with no product was confirmed as "no sales" (shop closed): it counts as covered.
-        const semVenda = await paginar((de, ate) => service.from("relatorio_cache").select("fim, params")
+        const semVenda = await paginar((de, ate) => service.from("relatorio_cache").select("fim, params, linhas, atualizado_em")
           .eq("store_id", store_id).eq("relatorio", "ranking_produtos").eq("linhas", 0)
           .gt("fim", desdeEstoque).lte("fim", ontem).order("id").range(de, ate));
         for (const r of semVenda) {
           const pr = (r.params ?? {}) as Row;
+          // read too early, the store may not have had the day yet: not confirmed, the balance stays unchecked
+          if (diaVazioProvisorio("ranking_produtos", pr, 0, txt((r as Row).atualizado_em))) continue;
           if (dataIso(pr.inicio) === dataIso(pr.fim) && dataIso(pr.fim) === txt(r.fim)) salvos.add(txt(r.fim));
         }
         let completo = !!primeiroDia && primeiroDia <= desdeEstoque;

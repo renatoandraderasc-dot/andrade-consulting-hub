@@ -1,3 +1,4 @@
+import { diaVazioProvisorio } from "../_shared/hubDados.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
@@ -101,10 +102,12 @@ Deno.serve(async (req) => {
       const ini = addDias(ate, -60), fim = addDias(ate, -1);
       // Escolhe a leitura de cada dia sem trazer as linhas; depois lê poucas por vez e guarda só código e nome
       // de quem vendeu, para lojas grandes não estourarem a memória da função.
-      const { data } = await db.from("relatorio_cache").select("id,params,atualizado_em").eq("store_id", store).eq("relatorio", "ranking_produtos").gte("fim", ini).lte("fim", fim).order("atualizado_em", { ascending: false }).limit(1000);
+      const { data } = await db.from("relatorio_cache").select("id,params,linhas,atualizado_em").eq("store_id", store).eq("relatorio", "ranking_produtos").gte("fim", ini).lte("fim", fim).order("atualizado_em", { ascending: false }).limit(1000);
       const ids = new Map<string, string>();
       for (const r of data || []) {
         const pr = (r.params || {}) as Record<string, string>;
+        // An empty day read too early is not a day without sales: it stays out of the count.
+        if (diaVazioProvisorio("ranking_produtos", pr, r.linhas as number | null, r.atualizado_em as string)) continue;
         if (pr.inicio === pr.fim && !ids.has(pr.fim)) ids.set(pr.fim, r.id as string);
       }
       const dias: Record<string, unknown>[][] = [];
