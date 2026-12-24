@@ -63,6 +63,7 @@ export const navGroups: NavGroup[] = [
       { key: "painel_analitico", path: "/painel-analitico", label: "Painel Analítico", icon: BarChart3 },
       { key: "painel_comparativo", path: "/painel-comparativo", label: "Comparativo", icon: TrendingUp },
       { key: "comparativo_produtos", path: "/comparativo-produtos", label: "Comparativo por Produto", icon: GitCompare },
+      { key: "resultados_canais", path: "/resultados-canais", label: "Resultados por Canal", icon: BarChart3 },
       { key: "capilaridade_mix", path: "/capilaridade-mix", label: "Capilaridade de Mix", icon: Layers },
       { key: "sugestao_mix", path: "/sugestao-mix", label: "Sugestão de Mix", icon: Lightbulb },
     ],
