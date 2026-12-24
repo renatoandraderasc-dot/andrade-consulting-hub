@@ -8,3 +8,8 @@
 - [x] Exclusão por cliente, relatório e período com prévia e confirmação; conferida no navegador sem apagar dados reais e em testes com dados fictícios.
 - [x] Ajustes de metas, realizado e relatórios com confirmação e proteção contra importações; testes com dados fictícios passaram e prévias foram conferidas no navegador sem gravar dados reais.
 - Olivo: meses de dez/2023 a mai/2025 acima de R$ 1 milhão na Análise Anual (loja sempre foi uma só) — revisar a consulta da loja; aguarda conferência com o relatório do sistema da loja.
+
+# Galpão da Cerveja
+- [x] Cadastrar três unidades com nomes provisórios Loja 1/2/3; códigos Alterdata 001/002/003 guardados como requisito, sem conexão ainda.
+- [x] Disponibilizar acesso à visão de rede limitada às três unidades, sem uma quarta loja física; testes de seleção passaram. Conferência visual não concluída: a sessão restaurada voltou ao login.
+- [ ] Conexão Alterdata: aguarda compatibilidade das consultas da ponte e credenciais por canal seguro; não ativar como VR.

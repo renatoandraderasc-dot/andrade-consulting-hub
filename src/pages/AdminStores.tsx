@@ -1,15 +1,16 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Store, Plus, Pencil, Trash2, Eye, Wifi } from "lucide-react";
+import { Store, Plus, Pencil, Trash2, Eye, Wifi, Network } from "lucide-react";
 import ClientLayout from "@/components/ClientLayout";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import LojaFormDialog from "@/components/admin/LojaFormDialog";
 import { MODOS_SYNC, type ConexaoSalva } from "@/lib/lojaCadastro";
+import { redesCadastro } from "@/lib/redesCadastro";
 import {
   PicDisplayMap,
   PicDisplayMode,
@@ -135,6 +136,20 @@ const AdminStores = () => {
         </div>
 
         <div className="space-y-2">
+          {redesCadastro(stores).map((rede) => (
+            <div key={rede.nome} className="bg-card border border-border rounded-xl p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Network className="w-4 h-4 text-primary shrink-0" />
+                <div>
+                  <p className="font-body font-semibold text-sm">{rede.nome} — Rede</p>
+                  <p className="text-xs text-muted-foreground">Soma de {rede.ids.length} lojas · não é uma loja física</p>
+                </div>
+              </div>
+              <Button variant="outline" size="sm" asChild>
+                <Link to={`/admin/rede?${new URLSearchParams({ rede: rede.nome, lojas: rede.ids.join(",") })}`}>Abrir rede</Link>
+              </Button>
+            </div>
+          ))}
           {stores.map((store, i) => {
             const cfg = conexoes[store.id];
             const teste = testes[store.id];

@@ -1,6 +1,6 @@
 import { fmtMargem } from "@/lib/formatoMargem";
 import { Fragment as FragmentWithKey, useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import {
@@ -11,6 +11,7 @@ import { RefreshCw, Download, ChevronDown, ChevronRight, Network } from "lucide-
 import ClientLayout from "@/components/ClientLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { lojasDaRede } from "@/lib/redesCadastro";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -121,6 +122,9 @@ const tipoDe = (k: MetricKey) => METRICAS.find((m) => m.key === k)!.tipo;
 
 // ================================================================= página
 const AdminRedeContent = () => {
+  const [searchParams] = useSearchParams();
+  const idsRede = searchParams.has("lojas") ? searchParams.get("lojas")!.split(",").filter(Boolean) : null;
+  const nomeRede = searchParams.get("rede");
   const anoAtual = new Date().getFullYear();
   const [ano, setAno] = useState(anoAtual);
   const [metrica0, setMetrica0] = useState<MetricKey>("faturamento");
@@ -154,11 +158,15 @@ const AdminRedeContent = () => {
   const atualizarAgora = async () => {
     setSincronizando(true);
     try {
-      const { data, error } = await supabase.functions.invoke("sync-rede-mensal", {
-        body: { ano },
-      });
-      if (error) throw error;
-      const res = (data?.resultados || []) as { loja: string; status: string }[];
+      const res: { loja: string; status: string }[] = [];
+      const pedidos = idsRede === null ? [undefined] : ativas.map((l) => l.id);
+      for (const store_id of pedidos) {
+        const { data, error } = await supabase.functions.invoke("sync-rede-mensal", {
+          body: { ano, ...(store_id ? { store_id } : {}) },
+        });
+        if (error) throw error;
+        res.push(...(data?.resultados || []));
+      }
       const ok = res.filter((r) => r.status === "ok");
       const falhas = res.filter((r) => r.status !== "ok");
       toast.success(`${ok.length} loja(s) atualizada(s)`, {
@@ -179,8 +187,8 @@ const AdminRedeContent = () => {
   // lojas que possuem dados no ano + todas as cadastradas com conexão
   const lojasVisiveis = useMemo(() => {
     const comDados = new Set(rows.map((r) => r.store_id));
-    return lojas.filter((l) => comDados.has(l.id) || selecionadas?.has(l.id) || true);
-  }, [lojas, rows, selecionadas]);
+    return lojasDaRede(lojas, idsRede).filter((l) => comDados.has(l.id) || selecionadas?.has(l.id) || true);
+  }, [lojas, rows, selecionadas, searchParams]);
 
   const ativas = useMemo(
     () => lojasVisiveis.filter((l) => (selecionadas ? selecionadas.has(l.id) : true)),
@@ -320,7 +328,7 @@ const AdminRedeContent = () => {
       <div className="flex flex-wrap items-end gap-3">
         <div className="mr-auto">
           <h1 className="text-2xl font-semibold flex items-center gap-2">
-            <Network className="w-5 h-5 text-primary" /> Visão da Rede
+            <Network className="w-5 h-5 text-primary" /> {nomeRede ? `${nomeRede} — Rede` : "Visão da Rede"}
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             {ultimaAtualizacao ? `Atualizado em ${ultimaAtualizacao}` : "Sem dados sincronizados"}
