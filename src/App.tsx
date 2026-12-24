@@ -48,6 +48,8 @@ import Relatorios from "./pages/Relatorios";
 import PainelAnalitico from "./pages/PainelAnalitico";
 import PainelComparativo from "./pages/PainelComparativo";
 import ComparativoProdutos from "./pages/ComparativoProdutos";
+import ResultadosCanais from "./pages/ResultadosCanais";
+import SaudeFinanceira from "./pages/SaudeFinanceira";
 import Repricing from "./pages/Repricing";
 import AdministracaoPrecos from "./pages/AdministracaoPrecos";
 import Pricing from "./pages/Pricing";
@@ -166,6 +168,8 @@ const App = () => (
             <Route path="/painel-analitico" element={g("painel_analitico", <PainelAnalitico />)} />
             <Route path="/painel-comparativo" element={g("painel_comparativo", <PainelComparativo />)} />
             <Route path="/comparativo-produtos" element={g("comparativo_produtos", <ComparativoProdutos />)} />
+            <Route path="/resultados-canais" element={g("resultados_canais", <ResultadosCanais />)} />
+            <Route path="/saude-financeira" element={g("saude_financeira", <SaudeFinanceira />)} />
             <Route path="/precificacao/pricing" element={g("pricing", <Pricing />)} />
             <Route path="/precificacao/festas" element={g("precificacao_festas", <OportunidadeFestas />)} />
             <Route path="/precificacao/overpricing" element={g("overpricing", <Overpricing />)} />
