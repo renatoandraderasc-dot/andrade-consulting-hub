@@ -29,6 +29,7 @@ export const APP_MODULES = [
   { key: "comparativo_produtos", label: "Comparativo de Departamentos e Produtos", path: "/comparativo-produtos" },
   { key: "resultados_canais", label: "Resultados por Canal", path: "/resultados-canais" },
   { key: "saude_financeira", label: "Saúde Financeira", path: "/saude-financeira" },
+  { key: "jornada_financeira", label: "Jornada Financeira", path: "/jornada-financeira" },
   { key: "pic", label: "PIC", path: "/pic" },
   { key: "pic_percentual", label: "PIC: somente % (visualizador)", path: "/pic" },
   { key: "pic_padaria", label: "Dashboard Padaria", path: "/pic/padaria" },
