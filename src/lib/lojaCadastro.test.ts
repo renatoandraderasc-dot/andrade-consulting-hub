@@ -27,6 +27,11 @@ describe("cadastro de loja", () => {
     expect(validarLoja({ ...completa, sistema: "ORACLE", codigoLoja: "1" }, ctx)).toEqual([]);
   });
 
+  it("aceita Alterdata como sistema da loja", () => {
+    expect(validarLoja({ ...completa, sistema: "ALTERDATA", codigoLoja: "1" }, ctx)).toEqual([]);
+    expect(validarLoja({ ...completa, sistema: "OUTRO" }, ctx)).toContain("Escolha o sistema da loja.");
+  });
+
   it("ao editar, chave em branco mantém a que já está salva", () => {
     const f = { ...completa, apiKey: "" };
     expect(validarLoja(f, { outrosNomes: [], temConexao: true })).toEqual([]);

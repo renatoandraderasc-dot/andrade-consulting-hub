@@ -12,4 +12,6 @@
 # Galpão da Cerveja
 - [x] Cadastrar três unidades com nomes provisórios Loja 1/2/3; códigos Alterdata 001/002/003 guardados como requisito, sem conexão ainda.
 - [x] Disponibilizar acesso à visão de rede limitada às três unidades, sem uma quarta loja física; testes de seleção passaram. Conferência visual não concluída: a sessão restaurada voltou ao login.
-- [ ] Conexão Alterdata: aguarda compatibilidade das consultas da ponte e credenciais por canal seguro; não ativar como VR.
+- [x] Consultas da ponte Alterdata conferidas (9 arquivos): mesmo contrato das pontes VR (/relatorios, loja 1/2/3 = empresa 001/002/003); ponte respondeu online sem chave (401). Sistema ALTERDATA incluído no cadastro; conexão das três lojas preparada com endereço e código, sem chave e desativada.
+- [ ] Aguardando o Renato: digitar a chave em Cadastro de Lojas (editar cada loja), marcar como ativa e sincronizar em Conexões; depois cadastrar o de-para dos grupos em departamentos com os nomes reais.
+- [ ] Aguardando o Renato: salvar kpis_periodo.sql e cupons_e_ticket.sql (em Arquivos) na pasta de consultas da ponte — escritas pelo padrão das outras, não executadas no banco da loja. Sem compras, estoque e DRE na ponte ainda.

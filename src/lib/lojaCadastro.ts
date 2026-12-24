@@ -1,5 +1,5 @@
 /** Cadastro de loja: dados da loja e da conexão com o sistema dela. Regras puras, sem acesso a banco. */
-export const SISTEMAS = ["VR", "ORACLE", "WEBSAC", "DIRECTOR", "SISCOMP"] as const;
+export const SISTEMAS = ["VR", "ORACLE", "WEBSAC", "DIRECTOR", "SISCOMP", "ALTERDATA"] as const;
 
 export const MODOS_SYNC = [
   { value: "ao_vivo", label: "Consulta ao sistema na hora" },
