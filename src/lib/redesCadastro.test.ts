@@ -9,8 +9,11 @@ const lojas = [
 ];
 
 describe("rede virtual", () => {
-  it("agrupa as três unidades, sem adicionar uma quarta loja física", () => {
+  it("agrupa as três unidades enquanto a rede não tem cadastro próprio", () => {
     expect(redesCadastro(lojas)).toEqual([{ nome: "Galpão da Cerveja", ids: ["1", "2", "3"] }]);
+  });
+  it("não repete a rede quando ela já está cadastrada como loja", () => {
+    expect(redesCadastro([...lojas, { id: "5", name: "Galpão da Cerveja — Rede (3 lojas)" }])).toEqual([]);
   });
   it("limita a rede às três lojas mesmo ao selecionar todos", () => {
     expect(lojasDaRede(lojas, ["1", "2", "3"]).map((l) => l.id)).toEqual(["1", "2", "3"]);

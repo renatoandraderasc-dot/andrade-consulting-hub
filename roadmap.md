@@ -15,3 +15,5 @@
 - [x] Consultas da ponte Alterdata conferidas (9 arquivos): mesmo contrato das pontes VR (/relatorios, loja 1/2/3 = empresa 001/002/003); ponte respondeu online sem chave (401). Sistema ALTERDATA incluído no cadastro; conexão das três lojas preparada com endereço e código, sem chave e desativada.
 - [ ] Aguardando o Renato: digitar a chave em Cadastro de Lojas (editar cada loja), marcar como ativa e sincronizar em Conexões; depois cadastrar o de-para dos grupos em departamentos com os nomes reais.
 - [ ] Aguardando o Renato: salvar kpis_periodo.sql e cupons_e_ticket.sql (em Arquivos) na pasta de consultas da ponte — escritas pelo padrão das outras, não executadas no banco da loja. Sem compras, estoque e DRE na ponte ainda.
+- [x] Rede cadastrada como loja ("Galpão da Cerveja — Rede (3 lojas)"), no padrão de Popular/Dom Bosco: grupo com as três unidades e conexão código 0, desativada e sem chave.
+- [ ] Aguardando o Renato: as consultas da ponte, com código 0, somam todas as empresas do Alterdata, inclusive a 900. Confirmar se a 900 tem vendas; se tiver, ajustar as consultas para deixá-la fora da rede.
