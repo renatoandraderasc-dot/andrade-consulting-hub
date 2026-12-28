@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveSelectedStore } from "@/lib/selectedStore";
 import { useNavigate } from "react-router-dom";
-import { Maximize, Pause, Play, ChevronLeft, ChevronRight, Newspaper, PackageX } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Maximize, Pause, Play, ChevronLeft, ChevronRight, Newspaper, PackageX, Wifi, AlertTriangle, Clock3 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useVrRealizado, LOJA, canonDept } from "@/hooks/useVrRealizado";
@@ -11,6 +12,7 @@ import { useDepartamentosPermitidos } from "@/hooks/useDepartamentosPermitidos";
 import { useHierarquiaVendas } from "@/hooks/useHierarquiaVendas";
 import { carregarDepartamentosLoja } from "@/lib/departamentosLoja";
 import { semVendaTv } from "@/lib/produtosSemVenda";
+import { picTvStatus } from "@/lib/picTvStatus";
 import TvWeather from "@/components/pic/TvWeather";
 import andradeLogo from "@/assets/andrade-logo.png";
 
@@ -97,7 +99,23 @@ export default function PicTvCanal() {
     return () => { ativo = false; };
   }, [user]);
 
-  const { data: vr, refresh } = useVrRealizado(storeId, ref.ini, ref.ontem);
+  const { data: vr, refresh, loading: vrLoading, offline, errorMsg, updatedAt, deCache } = useVrRealizado(storeId, ref.ini, ref.ontem);
+  const conexaoLoja = useQuery({
+    queryKey: ["pic-tv-canal-status", storeId],
+    enabled: !!storeId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("vr_sync_status")
+        .select("enabled, online, last_check_at").eq("store_id", storeId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    refetchInterval: REFRESH_MS,
+  });
+  const status = picTvStatus({
+    agora: now, carregando: !storeId || vrLoading || conexaoLoja.isLoading,
+    falhou: offline || !!errorMsg, doCache: deCache, leituraEm: updatedAt,
+    configuracao: conexaoLoja.data,
+  });
   const deptsConfig = usePicDepartments(storeId);
   const [deptsLoja, setDeptsLoja] = useState<string[]>([]);
   useEffect(() => { if (storeId) carregarDepartamentosLoja(storeId).then(setDeptsLoja); }, [storeId]);
@@ -252,6 +270,22 @@ export default function PicTvCanal() {
           </div>
         </div>
       </header>
+
+      <aside aria-label="Status da loja" className="mb-4 rounded-lg border border-border bg-card px-4 py-3" style={{ fontSize: "clamp(16px,1.3vw,28px)" }}>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <span className={`inline-flex items-center gap-2 font-semibold ${status.conexao === "Loja conectada" ? "text-success" : "text-warning"}`}>
+            <Wifi className="h-[1em] w-[1em]" />{status.conexao}
+          </span>
+          <span className={`inline-flex items-center gap-2 ${status.atualizada ? "text-success" : "text-warning"}`}>
+            <Clock3 className="h-[1em] w-[1em]" />{status.atualizacao}
+          </span>
+          {updatedAt && <span className="text-muted-foreground">Última leitura: {updatedAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}</span>}
+        </div>
+        {status.avisar && <div role="alert" className="mt-3 flex items-start gap-3 font-semibold text-warning">
+          <AlertTriangle className="mt-1 h-[1.2em] w-[1.2em] shrink-0" />
+          <p>Avise o gestor da loja: verifique se a aplicação de conexão está ligada no computador da loja. Se estiver desligada, ligue a aplicação e mantenha o computador conectado à internet. Se já estiver ligada, peça para conferir a conexão e a atualização dos dados.</p>
+        </div>}
+      </aside>
 
       <main key={idx} className="flex-1 min-h-0">
         {cena.tipo === "noticias" && <CenaNoticias noticia={noticia} loja={loja} soPct={soPct} />}
