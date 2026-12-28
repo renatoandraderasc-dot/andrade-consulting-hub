@@ -19,6 +19,24 @@ consultas com período usam o parâmetro `loja`, e `0` traz todas as lojas.
 | Dinheiro recebido | `movcaix`, com as linhas de troco (`sttroco = '*'`) descontadas |
 | Canal | venda sem registro em `documento_spice` é balcão; com registro, delivery pela `origem_pedido` |
 
+## Lançamentos da Controladoria
+
+- `pagamentos_periodo` alimenta a importação horária de lançamentos. Traz os títulos
+  a pagar de `ishop.fluxo` (`tptitulo = 'P'`, sem excluídos) pela data da baixa.
+  Título sem baixa entra pela data do vencimento, com o aviso "sem baixa no iShop"
+  na descrição, porque a loja lança os títulos mas quase não dá baixa neles.
+- `contas_a_pagar` traz os mesmos títulos só pelo vencimento, com a situação
+  (PAGO, VENCIDO, ABERTO).
+- O código do tipo (`id_tipo`) sai do nome da natureza de lançamento: os 7 primeiros
+  dígitos do md5 do nome, só com letras e números. O de-para dessas naturezas para as
+  contas da Controladoria fica em `vr_lancamento_map`, por loja. Natureza nova no iShop
+  entra como Despesas / OUTROS até ser classificada na tela.
+- Título sem natureza é tratado como FORNECEDOR (compra de mercadoria).
+- Transferências entre filiais saem com `origem = 'TRANSFERENCIA'` e o Hub não as grava.
+- Número do documento e histórico são lidos de colunas opcionais de `fluxo`
+  (`nrdocumento`, `nrtitulo`, `nrnotafiscal`, `nrduplicata`, `dsdocumento`, `dshistorico`,
+  `dsobservacao`, `txobservacao`, `dsfluxo`). Se nenhuma existir, o documento é o `idfluxo`.
+
 ## Consultas próprias deste ERP
 
 - `resultados_canal_periodo` e `recebimentos_canal_periodo` alimentam a tela
