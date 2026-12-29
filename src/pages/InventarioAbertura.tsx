@@ -16,7 +16,7 @@ import { DESC_EST, gerarF150, linhasF150 } from "@/lib/f150";
 import { PERIODOS_DINAMICO, PERIODO_DINAMICO_PADRAO, carregarEstoqueDinamicoInventario, periodoValido, type ResultadoDinamico } from "@/lib/estoqueDinamicoInventario";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  ALIQUOTA_CREDITO, BASES_QUANTIDADE, CUSTOS, DATA_INVENTARIO, NOME_SITUACAO, PARCELAS, REGIMES_CREDITO, TODOS,
+  ALIQUOTA_CREDITO, BASES_QUANTIDADE, CUSTOS, DATAS_INVENTARIO, NOME_SITUACAO, dataDeInventarioPara, dataInicialDaTela, ehDataDeInventario, PARCELAS, REGIMES_CREDITO, TODOS,
   creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, lerNotas, linhasLivro, linhasMemoria, linhasMemoriaNotas, linhasPendencias, montarInventario, montarUnidades, resumirInventario,
   type BaseQuantidade, type CustoBase, type EstoqueDinamico, type FiltrosInventario, type ItemInventario, type NotasPorProduto, type RegimeCredito, type Situacao,
 } from "@/lib/inventarioAbertura";
@@ -54,8 +54,8 @@ export default function InventarioAbertura() {
 
   const [lojas, setLojas] = useState<LojaSimples[]>([]);
   const [storeId, setStoreId] = useState("");
-  // Antes de 31/12 a tela serve de preparação: mostra a posição de hoje.
-  const [data, setData] = useState(hoje < DATA_INVENTARIO ? hoje : DATA_INVENTARIO);
+  // Antes de 31/12 a tela serve de preparação: mostra a posição de hoje. Depois, abre no último inventário vencido.
+  const [data, setData] = useState(dataInicialDaTela(hoje));
   const [regime, setRegime] = useState<RegimeCredito>("PRESUMIDO");
   const [custoBase, setCustoBase] = useState<CustoBase>("SEM_IMPOSTO");
   // Itens "Confirmar" (pontos em disputa) entram ou não no registro F150.
@@ -208,7 +208,8 @@ export default function InventarioAbertura() {
 
   const nomeLoja = lojas.find((l) => l.id === storeId)?.name ?? "";
   const nomeRegime = REGIMES_CREDITO.find((r) => r.valor === regime)?.nome ?? "";
-  const ehPrevia = !!consultado && consultado.data !== DATA_INVENTARIO;
+  const ehPrevia = !!consultado && !ehDataDeInventario(consultado.data);
+  const dataOficial = dataDeInventarioPara(consultado?.data ?? data);
   const semCredito = regime === "SIMPLES";
 
   // O arquivo é montado com TODOS os itens da loja, não só com os filtrados na tela.
@@ -330,6 +331,17 @@ export default function InventarioAbertura() {
               <Label htmlFor="inv-data" className="text-xs text-muted-foreground">Posição em</Label>
               <Input id="inv-data" type="date" className="h-9 w-[150px]" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
             </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Inventários que valem</Label>
+              <div className="flex gap-1">
+                {DATAS_INVENTARIO.map((d) => (
+                  <Button key={d} type="button" size="sm" className="h-9" variant={data === d ? "default" : "outline"} disabled={d > hoje}
+                    title={d > hoje ? `Disponível a partir de ${dataBr(d)}` : undefined} onClick={() => setData(d)}>
+                    {dataBr(d)}
+                  </Button>
+                ))}
+              </div>
+            </div>
             <Button onClick={() => carregar(storeId, data, true)} disabled={loading || !storeId || !data}>
               <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               {loading ? "Consultando…" : "Atualizar"}
@@ -339,7 +351,7 @@ export default function InventarioAbertura() {
             </Button>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            O inventário que vale é o de {dataBr(DATA_INVENTARIO)}, contado nesse dia.
+            Valem dois inventários, cada um contado no próprio dia: {dataBr(DATAS_INVENTARIO[0])}, exigido pelo regulamento, e {dataBr(DATAS_INVENTARIO[1])}, último dia de PIS e Cofins depois que a CBS foi adiada para 01/03/2027. Gere e guarde os dois.
             {consultado && ` · Posição de ${dataBr(consultado.data)}`}
             {consultado?.em ? ` · ${consultado.salvo ? "leitura salva em" : "consultado em"} ${dataHoraBr(consultado.em)}` : ""}
             {consultado && consultado.data !== data && <span className="ml-1 font-medium text-foreground">· A data mudou: clique em Atualizar.</span>}
@@ -363,7 +375,7 @@ export default function InventarioAbertura() {
             {ehPrevia && (
               <Card className="flex items-start gap-2 border-sky-500/40 bg-sky-500/10 p-3 text-sm">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
-                <span>Prévia com a posição de {dataBr(consultado.data)}. Serve para acertar o cadastro e planejar a contagem; os números finais são os de {dataBr(DATA_INVENTARIO)}.</span>
+                <span>Prévia com a posição de {dataBr(consultado.data)}. Serve para acertar o cadastro e planejar a contagem; os números finais são os de {dataBr(dataOficial)}.</span>
               </Card>
             )}
             {baseQtd === "DINAMICO" && (
@@ -385,7 +397,7 @@ export default function InventarioAbertura() {
                     ` Em ${(infoDinamico.r.semVendaLida ?? 0).toLocaleString("pt-BR")} produtos a loja não devolveu as vendas desde a entrada; eles seguem com o estoque do sistema.`}
                   {!carregandoDinamico && infoDinamico?.r && infoDinamico.r.diasSemLeitura.length > 0 &&
                     ` A loja não devolveu as vendas de ${infoDinamico.r.diasSemLeitura.length.toLocaleString("pt-BR")} dias (o mais recente, ${dataBr(infoDinamico.r.diasSemLeitura[infoDinamico.r.diasSemLeitura.length - 1])}); produtos com entrada até esse dia ficaram sem cálculo. Para tentar de novo, troque para "Estoque do sistema" e volte para "Estoque dinâmico".`}
-                  {" "}É uma estimativa: não enxerga o estoque que já existia antes da primeira entrada do período (as vendas dele são abatidas das compras, o que puxa a quantidade para baixo), nem perdas, quebras e trocas. O inventário que vale para o fisco é a contagem física de {dataBr(DATA_INVENTARIO)}.
+                  {" "}É uma estimativa: não enxerga o estoque que já existia antes da primeira entrada do período (as vendas dele são abatidas das compras, o que puxa a quantidade para baixo), nem perdas, quebras e trocas. O inventário que vale para o fisco é a contagem física de {dataBr(dataOficial)}.
                 </span>
               </Card>
             )}
@@ -444,6 +456,7 @@ export default function InventarioAbertura() {
                 <h2 className="text-sm font-semibold">Bloco H (arquivo para a EFD ICMS/IPI)</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Registros H001, H005, H010 e H990 com a data de {dataBr(consultado.data)} e motivo 01 (final do período). O bloco entra na escrituração de fevereiro, feita pela contabilidade; sozinho ele não é uma EFD.
+                  {consultado.data === DATAS_INVENTARIO[1] && " O Bloco H da EFD ICMS/IPI é o de 31/12/2026: o arquivo desta data serve de memória do crédito de CBS."}
                 </p>
                 <div className="mt-3 flex flex-wrap items-end gap-3">
                   <div className="space-y-1">
@@ -468,7 +481,7 @@ export default function InventarioAbertura() {
                   {blocoH.unidadePadrao > 0 && <li className="text-amber-600 dark:text-amber-400">{blocoH.unidadePadrao.toLocaleString("pt-BR")} itens saem com a unidade UN porque a unidade do cadastro não foi reconhecida.</li>}
                   {comCadastro && blocoH.semNcm > 0 && <li className="text-amber-600 dark:text-amber-400">{blocoH.semNcm.toLocaleString("pt-BR")} itens sem NCM completo no registro 0200.</li>}
                   {!codCta.trim() && <li>Sem conta contábil: o campo COD_CTA é obrigatório nos perfis A e B da EFD.</li>}
-                  {ehPrevia && <li>Arquivo de prévia: a data do inventário no arquivo é {dataBr(consultado.data)}, não {dataBr(DATA_INVENTARIO)}.</li>}
+                  {ehPrevia && <li>Arquivo de prévia: a data do inventário no arquivo é {dataBr(consultado.data)}, não {dataBr(dataOficial)}.</li>}
                 </ul>
               </Card>
             )}
@@ -529,7 +542,8 @@ export default function InventarioAbertura() {
                   {!incluirConferir && f150.creditoFora > 0 && <li className="text-amber-600 dark:text-amber-400">{brl(f150.creditoFora)} de crédito ficaram fora por estarem em itens a confirmar (compra com alíquota zero, bebidas frias e outros pontos em disputa).</li>}
                   {incluirConferir && resumo.creditoConferir > 0 && <li className="text-amber-600 dark:text-amber-400">O registro inclui {brl(resumo.creditoConferir)} de crédito em itens a confirmar: são pontos em disputa, com risco de glosa.</li>}
                   <li>Todo o estoque sai como nacional: o Hub não separa produtos importados, que têm cálculo próprio.</li>
-                  {ehPrevia && <li>Prévia: o registro vale com o inventário de {dataBr(DATA_INVENTARIO)}.</li>}
+                  <li>A Receita ainda não definiu se a base do crédito é o estoque de {dataBr(DATAS_INVENTARIO[0])} ou o de {dataBr(DATAS_INVENTARIO[1])}: gere o registro nas duas datas e escriture um só.</li>
+                  {ehPrevia && <li>Prévia: o registro vale com o inventário de {dataBr(dataOficial)}.</li>}
                 </ul>
               </Card>
             )}

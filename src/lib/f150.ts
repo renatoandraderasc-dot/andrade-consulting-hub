@@ -5,6 +5,8 @@
 //   NAT_BC_CRED = 18; EST_IMP = parcela do estoque sem direito a crédito; VL_BC_EST = total − EST_IMP;
 //   VL_BC_MEN_EST = 1/12 da base; crédito = base mensal × alíquota (1,65% e 7,6% para bens nacionais);
 //   DESC_EST = código da tabela "Descrição do Estoque de Abertura da CBS".
+// A cobrança da CBS foi adiada para 1º/03/2027 (STF, 21/12/2026) e a Receita ainda não disse se a base
+// é o estoque de 31/12/2026 ou o de 28/02/2027: a tela gera o registro nas duas datas.
 // O registro entra em UMA escrituração de janeiro a junho de 2027. O texto sai pronto para colar no
 // bloco F; a transmissão da EFD continua sendo feita com o certificado digital da empresa.
 // Limite conhecido: todo o estoque sai como nacional (o Hub não separa importados).

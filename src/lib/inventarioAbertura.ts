@@ -8,7 +8,18 @@ import { mercadologicoNivel1, mercadologicoNivel2 } from "@/lib/mercadologico";
 import { digitosNcm, type RegimeHoje } from "@/lib/pricingTributarioNcm";
 import { NOME_REGIME_HOJE, normalizarItens, numeroOuNulo, type ApoioFiscal, type Regime } from "@/lib/pricingTributario";
 
-export const DATA_INVENTARIO = "2026-12-31";
+// Datas em que o inventário vale para o crédito de CBS:
+//   31/12/2026: exigida pelo regulamento (Decreto 12.955/2026, art. 608);
+//   28/02/2027: último dia de PIS e Cofins depois que a cobrança da CBS foi adiada para 1º/03/2027
+//   (acordo homologado no STF em 21/12/2026, ADIs 8.053 e 8.071). A Receita ainda não disse qual das
+//   duas datas vale como estoque de abertura, então a loja guarda os dois inventários.
+export const DATAS_INVENTARIO = ["2026-12-31", "2027-02-28"] as const;
+export const DATA_INVENTARIO = DATAS_INVENTARIO[0];
+export const ehDataDeInventario = (dia: string) => (DATAS_INVENTARIO as readonly string[]).includes(dia);
+/** Data oficial a que uma posição se refere: a primeira data de inventário que ainda não passou. */
+export const dataDeInventarioPara = (dia: string): string => DATAS_INVENTARIO.find((d) => d >= dia) ?? DATAS_INVENTARIO[DATAS_INVENTARIO.length - 1];
+/** Data com que a tela abre: hoje enquanto falta o primeiro inventário; depois, o último inventário já vencido. */
+export const dataInicialDaTela = (hoje: string): string => (hoje < DATAS_INVENTARIO[0] ? hoje : [...DATAS_INVENTARIO].reverse().find((d) => d <= hoje) ?? DATAS_INVENTARIO[0]);
 /** PIS 1,65% + Cofins 7,6% sobre o estoque comprado no Brasil. */
 export const ALIQUOTA_CREDITO = 9.25;
 export const PARCELAS = 12;

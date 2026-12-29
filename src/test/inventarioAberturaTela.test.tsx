@@ -1,3 +1,4 @@
+import { dataInicialDaTela } from "@/lib/inventarioAbertura";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -78,7 +79,7 @@ describe("tela Inventário de 31/12", () => {
     fireEvent.click(screen.getByRole("button", { name: /Baixar Bloco H/ }));
     const texto = await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsText(blobs[0]); });
     const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-    const dia = hoje < "2026-12-31" ? hoje : "2026-12-31";
+    const dia = dataInicialDaTela(hoje);
     expect(texto.split("\r\n")).toEqual([
       "|0190|UN|UNIDADE|",
       "|0200|1|XAMPU 350ML|||UN|00|33051000||33||||",

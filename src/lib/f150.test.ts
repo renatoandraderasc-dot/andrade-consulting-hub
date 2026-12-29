@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lerApoio } from "@/lib/pricingTributario";
-import { cstDaEntrada, lerNotas, montarInventario } from "@/lib/inventarioAbertura";
+import { cstDaEntrada, dataDeInventarioPara, dataInicialDaTela, ehDataDeInventario, lerNotas, montarInventario } from "@/lib/inventarioAbertura";
 import { gerarF150, linhasF150 } from "@/lib/f150";
 
 const apoio = { pisCofins: lerApoio([{ linha: { id: 0, descricao: "TRIBUTADO", cst: 1 } }, { linha: { id: 4, descricao: "MONOFASICO", cst: 4 } }]) };
@@ -63,6 +63,26 @@ describe("compra com alíquota zero na nota (canal de compra)", () => {
     expect(distribuidor.pendencias.join(" ")).toContain("CST 73");
     // nota sem o campo fiscal continua como antes
     expect(montarInventario(shampoo, "REAL", "SEM_IMPOSTO", apoio, undefined, lerNotas([nota({ codigo: 2 })]))[0].situacao).toBe("ELEGIVEL");
+  });
+});
+
+describe("datas do inventário (31/12/2026 e 28/02/2027)", () => {
+  it("reconhece as duas datas que valem", () => {
+    expect(ehDataDeInventario("2026-12-31")).toBe(true);
+    expect(ehDataDeInventario("2027-02-28")).toBe(true);
+    expect(ehDataDeInventario("2027-01-15")).toBe(false);
+  });
+  it("uma posição no meio do caminho é prévia do próximo inventário", () => {
+    expect(dataDeInventarioPara("2026-12-29")).toBe("2026-12-31");
+    expect(dataDeInventarioPara("2027-01-15")).toBe("2027-02-28");
+    expect(dataDeInventarioPara("2027-03-10")).toBe("2027-02-28");
+  });
+  it("a tela abre em hoje antes do primeiro inventário e, depois, no último já vencido", () => {
+    expect(dataInicialDaTela("2026-12-29")).toBe("2026-12-29");
+    expect(dataInicialDaTela("2026-12-31")).toBe("2026-12-31");
+    expect(dataInicialDaTela("2027-01-20")).toBe("2026-12-31");
+    expect(dataInicialDaTela("2027-02-28")).toBe("2027-02-28");
+    expect(dataInicialDaTela("2027-04-01")).toBe("2027-02-28");
   });
 });
 
