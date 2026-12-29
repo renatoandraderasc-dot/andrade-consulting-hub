@@ -57,7 +57,9 @@ describe("tela Inventário de 31/12", () => {
     expect(await screen.findByText("XAMPU 350ML")).toBeTruthy();
     expect(screen.getAllByText(/R\$\s100,00/).length).toBeGreaterThan(0); // valor do inventário e base
     expect(screen.getAllByText(/R\$\s9,25/).length).toBeGreaterThan(0); // crédito
-    expect(screen.getByText(/R\$\s0,77/)).toBeTruthy(); // parcela de 1/12
+    expect(screen.getAllByText(/R\$\s0,77/).length).toBeGreaterThan(0); // parcela de 1/12 (resumo e registro F150)
+    expect(screen.getByText(/Registro F150/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Baixar F150/ })).toBeTruthy();
     expect(screen.getByText(/Estoque negativo: contar e ajustar/)).toBeTruthy();
     expect(screen.getAllByText("Gera crédito").length).toBeGreaterThan(0);
     // as notas cobrem o estoque de 10: 6 da nota 123 e 4 das 24 da nota 98

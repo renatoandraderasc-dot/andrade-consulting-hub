@@ -4,6 +4,8 @@
 -- soma das quantidades cobrir o estoque (e sempre as 3 ultimas, para a tela poder cobrir tambem o
 -- estoque dinamico). Busca nos 24 meses anteriores a data. Parametros: loja (0 = todas) e data.
 -- numero, serie e chave saem como estao gravados na nota; a chave e o campo de 44 digitos.
+-- fiscal_entrada traz os campos de PIS/Cofins do item da nota como estao gravados (para a tela
+-- reconhecer compra com aliquota zero, isencao ou suspensao); vem vazio se a nota nao guarda isso.
 WITH pin AS (
   SELECT {{loja}}::int AS loja, {{data}}::date AS data
 ),
@@ -27,7 +29,10 @@ alvo AS (
 itens AS (
   SELECT ne.id_loja, nei.id_produto, ne.id AS id_nota, ne.dataentrada,
          SUM(nei.quantidade * COALESCE(NULLIF(nei.qtdembalagem, 0), 1)) AS quantidade,
-         SUM(nei.custocomimposto * nei.quantidade * COALESCE(NULLIF(nei.qtdembalagem, 0), 1)) AS valor
+         SUM(nei.custocomimposto * nei.quantidade * COALESCE(NULLIF(nei.qtdembalagem, 0), 1)) AS valor,
+         (array_agg((SELECT jsonb_object_agg(e.key, e.value)
+                       FROM jsonb_each(to_jsonb(nei)) AS e
+                      WHERE e.key ~ '(pis|cofins|cst)')))[1] AS fiscal_entrada
   FROM public.notaentrada ne
   CROSS JOIN pin
   JOIN public.notaentradaitem nei ON nei.id_notaentrada = ne.id
@@ -57,7 +62,8 @@ SELECT a.id_loja,
        to_jsonb(f) ->> 'cnpj'             AS cnpj_fornecedor,
        te.descricao                       AS tipo_entrada,
        ROUND(a.quantidade, 3)             AS quantidade,
-       ROUND(a.valor / a.quantidade, 6)   AS custo_unitario
+       ROUND(a.valor / a.quantidade, 6)   AS custo_unitario,
+       a.fiscal_entrada
 FROM acum a
 JOIN alvo ON alvo.id_loja = a.id_loja AND alvo.id_produto = a.id_produto
 JOIN public.notaentrada ne ON ne.id = a.id_nota

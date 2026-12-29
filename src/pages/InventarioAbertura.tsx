@@ -12,6 +12,7 @@ import { salvarWorkbook } from "@/lib/exportBranding";
 import { avisoRelatorio, chamarRelatorio } from "@/lib/vrReport";
 import { NOME_REGIME_HOJE, lerApoio, lerConfig, type ApoioFiscal } from "@/lib/pricingTributario";
 import { gerarBlocoH } from "@/lib/blocoH";
+import { DESC_EST, gerarF150, linhasF150 } from "@/lib/f150";
 import { PERIODOS_DINAMICO, PERIODO_DINAMICO_PADRAO, carregarEstoqueDinamicoInventario, periodoValido, type ResultadoDinamico } from "@/lib/estoqueDinamicoInventario";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -57,6 +58,8 @@ export default function InventarioAbertura() {
   const [data, setData] = useState(hoje < DATA_INVENTARIO ? hoje : DATA_INVENTARIO);
   const [regime, setRegime] = useState<RegimeCredito>("PRESUMIDO");
   const [custoBase, setCustoBase] = useState<CustoBase>("SEM_IMPOSTO");
+  // Itens "Confirmar" (pontos em disputa) entram ou não no registro F150.
+  const [incluirConferir, setIncluirConferir] = useState(false);
 
   const [bruto, setBruto] = useState<unknown[] | null>(null);
   const [apoio, setApoio] = useState<Partial<ApoioFiscal>>({});
@@ -128,7 +131,7 @@ export default function InventarioAbertura() {
       const nt = await chamarRelatorio(sid, "inventario_notas", parametros, modo);
       const erroNotas = avisoRelatorio(nt);
       if (id !== carga.current) return;
-      setNotas(erroNotas ? null : lerNotas(nt.dados));
+      setNotas(erroNotas ? null : lerNotas(nt.dados, novoApoio.pisCofins));
       setSemConsultaNotas(naLoja && !!erroNotas);
       setUnidades(montarUnidades(temUn ? lerApoio(un.dados) : undefined, ub && !avisoRelatorio(ub) && ub.dados.length ? lerApoio(ub.dados) : undefined));
       setApoio(novoApoio);
@@ -223,6 +226,21 @@ export default function InventarioAbertura() {
     URL.revokeObjectURL(url);
   };
 
+  // Registro F150 da EFD-Contribuições: montado com TODOS os itens da loja, como o Bloco H.
+  const f150 = useMemo(
+    () => (consultado && !semCredito ? gerarF150(itens, { regime, incluirConferir, codCta }) : null),
+    [itens, consultado, semCredito, regime, incluirConferir, codCta],
+  );
+  const baixarF150 = () => {
+    if (!f150 || !consultado) return;
+    const url = URL.createObjectURL(new Blob([f150.texto], { type: "text/plain;charset=us-ascii" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `F150_estoque_abertura_${nomeLoja.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_")}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const cobertura = useMemo(() => {
     const c = { total: 0, parcial: 0, semNota: 0, semChave: 0 };
     for (const i of itens) {
@@ -243,8 +261,9 @@ export default function InventarioAbertura() {
     };
     aba("Inventário", linhasLivro(itens), [10, 15, 44, 11, 14, 12, 14, 14, 20, 26]);
     aba("Memória do crédito", linhasMemoria(itens), [10, 44, 11, 16, 14, 50, 12, 14, 14, 14, 14, 12, 12, 34]);
-    if (notas) aba("Notas do estoque", linhasMemoriaNotas(itens), [10, 15, 44, 11, 14, 50, 13, 13, 12, 7, 48, 12, 34, 16, 12, 12, 14, 14, 14]);
+    if (notas) aba("Notas do estoque", linhasMemoriaNotas(itens), [10, 15, 44, 11, 14, 50, 13, 13, 12, 7, 48, 12, 34, 16, 12, 12, 12, 14, 14, 14]);
     aba("Pendências", linhasPendencias(itens), [10, 15, 44, 20, 12, 12, 11, 70]);
+    if (f150 && f150.linhas.length) aba("F150", linhasF150(f150), [6, 12, 14, 14, 14, 14, 8, 9, 12, 10, 11, 14, 9, 44, 8, 14, 20, 22]);
     salvarWorkbook(wb, `Inventário ${dataBr(consultado.data)} ${nomeLoja}`, [
       ["Data do inventário", dataBr(consultado.data)],
       ["Regime", nomeRegime],
@@ -254,6 +273,7 @@ export default function InventarioAbertura() {
       ["Valor do inventário", brl(resumo.valorInventario)],
       ["Crédito de CBS (itens confirmados)", brl(resumo.creditoElegivel)],
       ["Crédito a confirmar", brl(resumo.creditoConferir)],
+      ...(f150 && f150.linhas.length ? [["Registro F150", `${incluirConferir ? "Com" : "Sem"} os itens a confirmar: base ${brl(f150.base)}, parcela mensal ${brl(f150.parcela)}, crédito ${brl(f150.credito)} (aba F150)`] as [string, string]] : []),
     ]);
   };
 
@@ -449,6 +469,67 @@ export default function InventarioAbertura() {
                   {comCadastro && blocoH.semNcm > 0 && <li className="text-amber-600 dark:text-amber-400">{blocoH.semNcm.toLocaleString("pt-BR")} itens sem NCM completo no registro 0200.</li>}
                   {!codCta.trim() && <li>Sem conta contábil: o campo COD_CTA é obrigatório nos perfis A e B da EFD.</li>}
                   {ehPrevia && <li>Arquivo de prévia: a data do inventário no arquivo é {dataBr(consultado.data)}, não {dataBr(DATA_INVENTARIO)}.</li>}
+                </ul>
+              </Card>
+            )}
+
+            {f150 && (
+              <Card className="p-4">
+                <h2 className="text-sm font-semibold">Registro F150 (crédito de CBS na EFD-Contribuições)</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Linha pronta do registro F150, natureza 18, com o crédito do estoque de abertura dividido em 12 parcelas. Entra em uma única escrituração, de janeiro a junho de 2027. O Hub monta o registro; a transmissão da EFD é feita com o certificado digital da empresa.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <label className="flex h-9 items-center gap-2 text-sm">
+                    <Switch checked={incluirConferir} onCheckedChange={setIncluirConferir} aria-label="Incluir os itens a confirmar no crédito" />
+                    Incluir os itens a confirmar no crédito
+                  </label>
+                  <Button onClick={baixarF150} disabled={f150.linhas.length === 0}>
+                    <FileText className="mr-2 h-4 w-4" /> Baixar F150 (.txt)
+                  </Button>
+                </div>
+                {f150.linhas.length === 0 ? (
+                  <p className="mt-3 text-sm text-muted-foreground">Nenhum item gera crédito com as opções escolhidas.</p>
+                ) : (
+                  <>
+                    <p className="mt-3 text-sm">
+                      Base <span className="font-semibold tabular-nums">{brl(f150.base)}</span>, parcela mensal <span className="font-semibold tabular-nums">{brl(f150.parcela)}</span>, crédito em 12 parcelas <span className="font-semibold tabular-nums">{brl(f150.credito)}</span>.
+                    </p>
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b text-left text-muted-foreground">
+                            <th className="py-1 pr-3 font-medium">Descrição do estoque (DESC_EST)</th>
+                            <th className="py-1 pr-3 text-right font-medium">Estoque (VL_TOT_EST)</th>
+                            <th className="py-1 pr-3 text-right font-medium">Sem crédito (EST_IMP)</th>
+                            <th className="py-1 pr-3 text-right font-medium">Base (VL_BC_EST)</th>
+                            <th className="py-1 pr-3 text-right font-medium">Base mensal</th>
+                            <th className="py-1 pr-3 text-right font-medium">PIS 1,65%</th>
+                            <th className="py-1 text-right font-medium">Cofins 7,6%</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {f150.linhas.map((l) => (
+                            <tr key={l.descEst} className="border-b last:border-0">
+                              <td className="py-1 pr-3">{l.descEst} · {DESC_EST[l.descEst] ?? ""}</td>
+                              <td className="py-1 pr-3 text-right tabular-nums">{brl(l.vlTotEst)}</td>
+                              <td className="py-1 pr-3 text-right tabular-nums">{brl(l.estImp)}</td>
+                              <td className="py-1 pr-3 text-right tabular-nums">{brl(l.vlBcEst)}</td>
+                              <td className="py-1 pr-3 text-right tabular-nums">{brl(l.vlBcMenEst)}</td>
+                              <td className="py-1 pr-3 text-right tabular-nums">{brl(l.vlCredPis)}</td>
+                              <td className="py-1 text-right tabular-nums">{brl(l.vlCredCofins)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+                <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                  {!incluirConferir && f150.creditoFora > 0 && <li className="text-amber-600 dark:text-amber-400">{brl(f150.creditoFora)} de crédito ficaram fora por estarem em itens a confirmar (compra com alíquota zero, bebidas frias e outros pontos em disputa).</li>}
+                  {incluirConferir && resumo.creditoConferir > 0 && <li className="text-amber-600 dark:text-amber-400">O registro inclui {brl(resumo.creditoConferir)} de crédito em itens a confirmar: são pontos em disputa, com risco de glosa.</li>}
+                  <li>Todo o estoque sai como nacional: o Hub não separa produtos importados, que têm cálculo próprio.</li>
+                  {ehPrevia && <li>Prévia: o registro vale com o inventário de {dataBr(DATA_INVENTARIO)}.</li>}
                 </ul>
               </Card>
             )}
