@@ -8,7 +8,18 @@ import { mercadologicoNivel1, mercadologicoNivel2 } from "@/lib/mercadologico";
 import { digitosNcm, type RegimeHoje } from "@/lib/pricingTributarioNcm";
 import { NOME_REGIME_HOJE, normalizarItens, numeroOuNulo, type ApoioFiscal, type Regime } from "@/lib/pricingTributario";
 
-export const DATA_INVENTARIO = "2026-12-31";
+// Datas em que o inventário vale para o crédito de CBS:
+//   31/12/2026: exigida pelo regulamento (Decreto 12.955/2026, art. 608);
+//   28/02/2027: último dia de PIS e Cofins depois que a cobrança da CBS foi adiada para 1º/03/2027
+//   (acordo homologado no STF em 21/12/2026, ADIs 8.053 e 8.071). A Receita ainda não disse qual das
+//   duas datas vale como estoque de abertura, então a loja guarda os dois inventários.
+export const DATAS_INVENTARIO = ["2026-12-31", "2027-02-28"] as const;
+export const DATA_INVENTARIO = DATAS_INVENTARIO[0];
+export const ehDataDeInventario = (dia: string) => (DATAS_INVENTARIO as readonly string[]).includes(dia);
+/** Data oficial a que uma posição se refere: a primeira data de inventário que ainda não passou. */
+export const dataDeInventarioPara = (dia: string): string => DATAS_INVENTARIO.find((d) => d >= dia) ?? DATAS_INVENTARIO[DATAS_INVENTARIO.length - 1];
+/** Data com que a tela abre: hoje enquanto falta o primeiro inventário; depois, o último inventário já vencido. */
+export const dataInicialDaTela = (hoje: string): string => (hoje < DATAS_INVENTARIO[0] ? hoje : [...DATAS_INVENTARIO].reverse().find((d) => d <= hoje) ?? DATAS_INVENTARIO[0]);
 /** PIS 1,65% + Cofins 7,6% sobre o estoque comprado no Brasil. */
 export const ALIQUOTA_CREDITO = 9.25;
 export const PARCELAS = 12;
@@ -56,13 +67,37 @@ export interface NotaCompra {
   /** quantidade do produto na nota, na unidade de estoque */
   quantidade: number;
   custo: number;
+  /** CST de PIS/Cofins da entrada (2 dígitos), quando a nota guarda; "" quando não */
+  cstEntrada: string;
+}
+/** CST de entrada em que a compra veio sem PIS/Cofins: a lei tira esses bens do crédito (art. 607, § 1º). */
+export const CST_SEM_TRIBUTO: Record<string, string> = { "71": "isenção", "72": "suspensão", "73": "alíquota zero", "74": "sem incidência" };
+
+/**
+ * CST de PIS/Cofins do item da nota de compra, a partir do que o ERP guarda: um campo de CST direto
+ * ou o id do tipo de PIS/Cofins (resolvido pela tabela de apoio). Devolve "" quando não reconhece.
+ */
+export function cstDaEntrada(fiscal: Record<string, unknown>, apoioPisCofins?: Map<string, Record<string, unknown>>): string {
+  const doisDigitos = (v: unknown) => { const d = String(v ?? "").replace(/\D/g, ""); return d && d.length <= 2 ? d.padStart(2, "0") : ""; };
+  for (const [k, v] of Object.entries(fiscal)) {
+    if (/^id_/.test(k) || !/cst/.test(k) || !/(pis|cofins)/.test(k)) continue;
+    const d = doisDigitos(v);
+    if (d) return d;
+  }
+  for (const [k, v] of Object.entries(fiscal)) {
+    if (!/^id_.*(pis|cofins)/.test(k) || v === null || v === undefined || v === "") continue;
+    const linha = apoioPisCofins?.get(String(v).trim());
+    const d = linha ? doisDigitos(linha.cstcredito ?? linha.cst_credito ?? linha.cstentrada ?? linha.cst ?? linha.codcst) : "";
+    if (d) return d;
+  }
+  return "";
 }
 /** Parte de uma nota usada para cobrir o estoque de um item. */
 export interface UsoNota extends NotaCompra { qtdUsada: number; valorUsado: number }
 /** Notas por código do produto (sem zeros à esquerda), da mais recente para a mais antiga. */
 export type NotasPorProduto = Map<string, NotaCompra[]>;
 
-export function lerNotas(dados: unknown[]): NotasPorProduto {
+export function lerNotas(dados: unknown[], apoioPisCofins?: Map<string, Record<string, unknown>>): NotasPorProduto {
   const m: NotasPorProduto = new Map();
   const ordem = new Map<NotaCompra, number>();
   (dados ?? []).forEach((l, i) => {
@@ -81,6 +116,7 @@ export function lerNotas(dados: unknown[]): NotasPorProduto {
       tipo: String(pick(l, "tipo_entrada") ?? "").trim(),
       quantidade,
       custo: numeroOuNulo(pick(l, "custo_unitario", "custo")) ?? 0,
+      cstEntrada: cstDaEntrada({ ...objeto(pick(l, "fiscal_entrada")), ...(pick(l, "cst_entrada") != null ? { cst_pis_entrada: pick(l, "cst_entrada") } : {}) }, apoioPisCofins),
     };
     ordem.set(nota, numeroOuNulo(pick(l, "ordem")) ?? i);
     const lista = m.get(cod) ?? [];
@@ -162,6 +198,8 @@ export interface ItemInventario {
   notas: UsoNota[];
   /** quantidade coberta por nota; null quando a consulta de notas não foi lida */
   qtdCoberta: number | null;
+  /** true quando alguma nota que cobre o estoque veio com alíquota zero, isenção ou suspensão de PIS/Cofins */
+  compraSemTributo: boolean;
   pendencias: string[];
   situacao: Situacao;
   motivo: string;
@@ -282,6 +320,15 @@ export function montarInventario(
     if (quantidade <= 0) { situacao = "FORA"; motivo = quantidade < 0 ? "Estoque negativo" : "Sem estoque"; }
     else if (custo === null) { situacao = "FORA"; motivo = "Sem custo cadastrado"; }
     else if (situacao === "ELEGIVEL" && !ultimaNota) { situacao = "CONFERIR"; motivo = `${motivo}; falta localizar a nota de compra`; }
+    // Compra com alíquota zero, isenção ou suspensão na nota: a lei tira do crédito (art. 607, § 1º).
+    // No monofásico comprado de distribuidor a alíquota zero é do próprio regime e o tema está em
+    // disputa, então o item sai do valor seguro e vai para confirmar.
+    const semTributo = cobertura?.usos.find((u) => CST_SEM_TRIBUTO[u.cstEntrada]);
+    if (semTributo) {
+      const aviso = `Nota ${semTributo.numero || semTributo.idNota} entrou com ${CST_SEM_TRIBUTO[semTributo.cstEntrada]} de PIS/Cofins (CST ${semTributo.cstEntrada})`;
+      pendencias.push(`${aviso}: compra de distribuidor ou revendedor, crédito em disputa`);
+      if (situacao === "ELEGIVEL") { situacao = "CONFERIR"; motivo = `${motivo}; ${aviso.charAt(0).toLowerCase()}${aviso.slice(1)}, crédito em disputa`; }
+    }
     // Com as notas lidas, o crédito vale só para a quantidade que tem nota.
     const baseCoberta = !cobertura ? valor : valorPelasNotas !== null ? cobertura.valor : r2(valor * (cobertura.coberta / quantidade));
     const base = situacao === "FORA" ? 0 : baseCoberta;
@@ -294,6 +341,7 @@ export function montarInventario(
       ultimaEntrada: cobertura ? (cobertura.usos[0]?.data ?? "") : texto(pick(l, "ultima_entrada")).slice(0, 10),
       ultimoFornecedor: cobertura ? (cobertura.usos[0]?.fornecedor ?? "") : texto(pick(l, "ultimo_fornecedor")),
       notas: cobertura?.usos ?? [], qtdCoberta: cobertura ? cobertura.coberta : null,
+      compraSemTributo: !!semTributo,
       pendencias, situacao, motivo, base, credito: r2(base * ALIQUOTA_CREDITO / 100),
     });
   });
@@ -387,7 +435,7 @@ export function linhasMemoriaNotas(itens: ItemInventario[]) {
     if (i.situacao === "FORA" || i.qtdCoberta === null) continue;
     const usado = i.notas.reduce((s, u) => s + u.valorUsado, 0);
     const comum = { "Código": i.codigo, "EAN": i.ean, "Descrição": i.descricao, "NCM": i.ncm, "Situação": NOME_SITUACAO[i.situacao], "Hipótese / motivo": i.motivo, "Qtd em estoque": n(i.quantidade, 3), "Qtd coberta por nota": n(i.qtdCoberta, 3) };
-    if (!i.notas.length) { linhas.push({ ...comum, "Nº da nota": "SEM NOTA", "Série": "", "Chave de acesso": "", "Data da entrada": "", "Fornecedor": "", "CNPJ": "", "Qtd da nota": "", "Qtd usada": "", "Custo unitário da nota": "", "Base do crédito": 0, "Crédito (9,25%)": 0 }); continue; }
+    if (!i.notas.length) { linhas.push({ ...comum, "Nº da nota": "SEM NOTA", "Série": "", "Chave de acesso": "", "Data da entrada": "", "Fornecedor": "", "CNPJ": "", "CST PIS/Cofins da entrada": "", "Qtd da nota": "", "Qtd usada": "", "Custo unitário da nota": "", "Base do crédito": 0, "Crédito (9,25%)": 0 }); continue; }
     // A base de cada nota segue a proporção do valor usado; a última leva o centavo de diferença.
     let resta = i.base;
     i.notas.forEach((u, k) => {
@@ -395,7 +443,7 @@ export function linhasMemoriaNotas(itens: ItemInventario[]) {
       resta -= base;
       linhas.push({
         ...comum, "Nº da nota": u.numero || u.idNota, "Série": u.serie, "Chave de acesso": u.chave, "Data da entrada": u.data,
-        "Fornecedor": u.fornecedor, "CNPJ": u.cnpj, "Qtd da nota": n(u.quantidade, 3), "Qtd usada": n(u.qtdUsada, 3),
+        "Fornecedor": u.fornecedor, "CNPJ": u.cnpj, "CST PIS/Cofins da entrada": u.cstEntrada, "Qtd da nota": n(u.quantidade, 3), "Qtd usada": n(u.qtdUsada, 3),
         "Custo unitário da nota": n(u.custo, 6), "Base do crédito": base, "Crédito (9,25%)": r2(base * ALIQUOTA_CREDITO / 100),
       });
     });

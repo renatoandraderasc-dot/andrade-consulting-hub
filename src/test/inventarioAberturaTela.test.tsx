@@ -1,3 +1,4 @@
+import { dataInicialDaTela } from "@/lib/inventarioAbertura";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -57,7 +58,9 @@ describe("tela Inventário de 31/12", () => {
     expect(await screen.findByText("XAMPU 350ML")).toBeTruthy();
     expect(screen.getAllByText(/R\$\s100,00/).length).toBeGreaterThan(0); // valor do inventário e base
     expect(screen.getAllByText(/R\$\s9,25/).length).toBeGreaterThan(0); // crédito
-    expect(screen.getByText(/R\$\s0,77/)).toBeTruthy(); // parcela de 1/12
+    expect(screen.getAllByText(/R\$\s0,77/).length).toBeGreaterThan(0); // parcela de 1/12 (resumo e registro F150)
+    expect(screen.getByText(/Registro F150/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Baixar F150/ })).toBeTruthy();
     expect(screen.getByText(/Estoque negativo: contar e ajustar/)).toBeTruthy();
     expect(screen.getAllByText("Gera crédito").length).toBeGreaterThan(0);
     // as notas cobrem o estoque de 10: 6 da nota 123 e 4 das 24 da nota 98
@@ -76,7 +79,7 @@ describe("tela Inventário de 31/12", () => {
     fireEvent.click(screen.getByRole("button", { name: /Baixar Bloco H/ }));
     const texto = await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsText(blobs[0]); });
     const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-    const dia = hoje < "2026-12-31" ? hoje : "2026-12-31";
+    const dia = dataInicialDaTela(hoje);
     expect(texto.split("\r\n")).toEqual([
       "|0190|UN|UNIDADE|",
       "|0200|1|XAMPU 350ML|||UN|00|33051000||33||||",
