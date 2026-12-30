@@ -24,6 +24,7 @@ import { linhasControle, linhasDepartamento, linhasEmpresa, controleVazio, type 
 import { carregarControle, lerInventarioSalvo, lojasDoMesmoGrupo, salvarControle, type ControleLido, type LeituraSalva } from "@/lib/inventarioFechamentoDados";
 import EmpresaCard from "@/components/inventario/EmpresaCard";
 import ControleCreditoCard from "@/components/inventario/ControleCreditoCard";
+import PosicaoLojasCard from "@/components/inventario/PosicaoLojasCard";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -420,6 +421,8 @@ export default function InventarioAbertura() {
             {consultado && consultado.data !== data && <span className="ml-1 font-medium text-foreground">· A data mudou: clique em Atualizar.</span>}
           </p>
         </Card>
+
+        <PosicaoLojasCard lojas={lojas} userId={user?.id} hoje={hoje} />
 
         {aviso && (
           <Card className="flex items-start gap-2 border-amber-500/40 bg-amber-500/10 p-3 text-sm">
