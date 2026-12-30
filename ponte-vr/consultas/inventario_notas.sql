@@ -6,6 +6,8 @@
 -- numero, serie e chave saem como estao gravados na nota; a chave e o campo de 44 digitos.
 -- fiscal_entrada traz os campos de PIS/Cofins do item da nota como estao gravados (para a tela
 -- reconhecer compra com aliquota zero, isencao ou suspensao); vem vazio se a nota nao guarda isso.
+-- Para a loja responder dentro do tempo do tunel: so entram as notas dos produtos que tem estoque,
+-- e os campos de PIS/Cofins sao lidos so das notas que saem no resultado (nao de todas as de 24 meses).
 WITH pin AS (
   SELECT {{loja}}::int AS loja, {{data}}::date AS data
 ),
@@ -29,13 +31,11 @@ alvo AS (
 itens AS (
   SELECT ne.id_loja, nei.id_produto, ne.id AS id_nota, ne.dataentrada,
          SUM(nei.quantidade * COALESCE(NULLIF(nei.qtdembalagem, 0), 1)) AS quantidade,
-         SUM(nei.custocomimposto * nei.quantidade * COALESCE(NULLIF(nei.qtdembalagem, 0), 1)) AS valor,
-         (array_agg((SELECT jsonb_object_agg(e.key, e.value)
-                       FROM jsonb_each(to_jsonb(nei)) AS e
-                      WHERE e.key ~ '(pis|cofins|cst)')))[1] AS fiscal_entrada
+         SUM(nei.custocomimposto * nei.quantidade * COALESCE(NULLIF(nei.qtdembalagem, 0), 1)) AS valor
   FROM public.notaentrada ne
   CROSS JOIN pin
   JOIN public.notaentradaitem nei ON nei.id_notaentrada = ne.id
+  JOIN alvo ON alvo.id_loja = ne.id_loja AND alvo.id_produto = nei.id_produto
   WHERE ne.dataentrada <= pin.data
     AND ne.dataentrada >= pin.data - 730
     AND (ne.id_loja = pin.loja OR pin.loja = 0)
@@ -63,7 +63,13 @@ SELECT a.id_loja,
        te.descricao                       AS tipo_entrada,
        ROUND(a.quantidade, 3)             AS quantidade,
        ROUND(a.valor / a.quantidade, 6)   AS custo_unitario,
-       a.fiscal_entrada
+       (SELECT jsonb_object_agg(e.key, e.value)
+          FROM (SELECT to_jsonb(x) AS linha
+                  FROM public.notaentradaitem x
+                 WHERE x.id_notaentrada = a.id_nota AND x.id_produto = a.id_produto
+                 LIMIT 1) AS item,
+               jsonb_each(item.linha) AS e
+         WHERE e.key ~ '(pis|cofins|cst)') AS fiscal_entrada
 FROM acum a
 JOIN alvo ON alvo.id_loja = a.id_loja AND alvo.id_produto = a.id_produto
 JOIN public.notaentrada ne ON ne.id = a.id_nota

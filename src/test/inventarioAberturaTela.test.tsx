@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 vi.mock("@/components/ClientLayout", () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isGlobalAdmin: true }) }));
 vi.mock("@/hooks/useDepartamentosPermitidos", () => ({ useDepartamentosPermitidos: () => ({ permiteDept: () => true }) }));
-vi.mock("@/lib/lojasPermitidas", () => ({ carregarLojasPermitidas: async () => [{ id: "s1", name: "Loja Teste" }] }));
+vi.mock("@/lib/lojasPermitidas", () => ({ carregarLojasPermitidas: async () => [{ id: "s1", name: "Loja Teste" }, { id: "s2", name: "Loja Dois" }] }));
 vi.mock("@/lib/selectedStore", () => ({ saveSelectedStore: () => {} }));
 const periodosPedidos: (number | undefined)[] = [];
 vi.mock("@/lib/estoqueDinamicoInventario", () => ({
@@ -70,6 +70,19 @@ describe("tela Inventário de 31/12", () => {
     expect(screen.getByText(/1 itens com o estoque todo coberto/)).toBeTruthy();
     expect(screen.getByText(/1 com nota sem chave de acesso gravada/)).toBeTruthy();
     expect(chamadas.some((c) => c.startsWith("inventario_notas:loja"))).toBe(true);
+    // total da empresa: a outra loja só entra com leitura salva no Hub; sem ela, fica fora e a tela avisa
+    expect(screen.getByText("Crédito total da empresa")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Somar Loja Dois"));
+    expect(await screen.findByText(/Sem leitura salva de .*abra esta loja/)).toBeTruthy();
+    expect(screen.getByText(/Total da empresa \(1 de 2 lojas\)/)).toBeTruthy();
+    // controle mensal: parte do crédito do F150 e monta as 12 parcelas; sem a tabela no Hub, guarda no navegador
+    expect(screen.getByText("Controle mensal do aproveitamento do crédito")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Usar o crédito do F150 desta tela/ }));
+    expect(screen.getByText("12/12")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Utilizado em fev/2027"), { target: { value: "0.5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Salvar controle/ }));
+    expect(await screen.findByText(/Guardado só neste navegador/)).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("inventario_credito_controle:s1")!).controle.meses["2027-02"].utilizado).toBe(0.5);
     // Bloco H: só o item com saldo positivo entra; o botão gera o arquivo no leiaute da EFD
     const blobs: Blob[] = [];
     URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
