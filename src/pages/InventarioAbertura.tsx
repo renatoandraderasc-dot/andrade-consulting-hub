@@ -20,6 +20,10 @@ import {
   creditoPorDepartamento, filtrarInventario, filtrosInventarioIniciais, lerNotas, linhasLivro, linhasMemoria, linhasMemoriaNotas, linhasPendencias, montarInventario, montarUnidades, resumirInventario,
   type BaseQuantidade, type CustoBase, type EstoqueDinamico, type FiltrosInventario, type ItemInventario, type NotasPorProduto, type RegimeCredito, type Situacao,
 } from "@/lib/inventarioAbertura";
+import { linhasControle, linhasDepartamento, linhasEmpresa, controleVazio, type ControleCredito, type LojaEmpresa } from "@/lib/inventarioFechamento";
+import { carregarControle, lerInventarioSalvo, lojasDoMesmoGrupo, salvarControle, type ControleLido, type LeituraSalva } from "@/lib/inventarioFechamentoDados";
+import EmpresaCard from "@/components/inventario/EmpresaCard";
+import ControleCreditoCard from "@/components/inventario/ControleCreditoCard";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,6 +71,19 @@ export default function InventarioAbertura() {
   // Notas de compra que cobrem o estoque; null enquanto a consulta inventario_notas não tiver sido lida.
   const [notas, setNotas] = useState<NotasPorProduto | null>(null);
   const [semConsultaNotas, setSemConsultaNotas] = useState(false);
+  // Motivo devolvido pela loja quando a consulta das notas existe mas falha (demora, erro no banco).
+  const [erroNotas, setErroNotas] = useState<string | null>(null);
+  // Outras lojas da mesma empresa somadas no total, com a leitura salva de cada uma (null = sem leitura).
+  const [empresaIds, setEmpresaIds] = useState<string[]>([]);
+  const [leiturasEmpresa, setLeiturasEmpresa] = useState<Map<string, LeituraSalva | null>>(new Map());
+  const [carregandoEmpresa, setCarregandoEmpresa] = useState(false);
+  const cargaEmpresa = useRef(0);
+  const lojaAtual = useRef("");
+  // Controle mensal do uso das 12 parcelas do crédito.
+  const [controle, setControle] = useState<ControleCredito>(controleVazio);
+  const [infoControle, setInfoControle] = useState<Omit<ControleLido, "controle"> & { erro?: string }>({ origem: "novo", salvoEm: null });
+  const [controlePendente, setControlePendente] = useState(false);
+  const [salvandoControle, setSalvandoControle] = useState(false);
   const [codCta, setCodCta] = useState("");
   const [baseQtd, setBaseQtd] = useState<BaseQuantidade>("SISTEMA");
   const [diasDinamico, setDiasDinamico] = useState<number>(PERIODO_DINAMICO_PADRAO);
@@ -132,7 +149,8 @@ export default function InventarioAbertura() {
       const erroNotas = avisoRelatorio(nt);
       if (id !== carga.current) return;
       setNotas(erroNotas ? null : lerNotas(nt.dados, novoApoio.pisCofins));
-      setSemConsultaNotas(naLoja && !!erroNotas);
+      setSemConsultaNotas(naLoja && !!erroNotas && nt.indisponivel);
+      setErroNotas(naLoja && erroNotas && !nt.indisponivel ? (nt.offline ? "a loja não respondeu" : erroNotas) : null);
       setUnidades(montarUnidades(temUn ? lerApoio(un.dados) : undefined, ub && !avisoRelatorio(ub) && ub.dados.length ? lerApoio(ub.dados) : undefined));
       setApoio(novoApoio);
       setBruto(r.dados);
@@ -145,8 +163,13 @@ export default function InventarioAbertura() {
 
   // Regime: o que foi escolhido nesta tela; sem escolha, o regime salvo no Pricing Tributário.
   const carregarOpcoes = async (sid: string) => {
-    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade; diasDinamico?: number } = {};
+    let local: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade; diasDinamico?: number; empresa?: string[] } = {};
     try { local = JSON.parse(localStorage.getItem(chaveLocal(sid)) ?? "{}") ?? {}; } catch { local = {}; }
+    // Lojas da empresa: o que foi marcado nesta tela; sem marcação, as lojas do mesmo grupo cadastrado no Hub.
+    const permitidas = new Set(lojas.map((l) => l.id));
+    if (Array.isArray(local.empresa)) setEmpresaIds(local.empresa.filter((id) => typeof id === "string" && id !== sid && permitidas.has(id)));
+    else lojasDoMesmoGrupo(sid).then((ids) => { if (sid === lojaAtual.current) setEmpresaIds(ids.filter((id) => permitidas.has(id))); });
+    carregarControle(sid).then((c) => { if (sid === lojaAtual.current) { setControle(c.controle); setInfoControle({ origem: c.origem, salvoEm: c.salvoEm }); setControlePendente(false); } });
     setCodCta(typeof local.codCta === "string" ? local.codCta : "");
     setBaseQtd(local.baseQtd === "DINAMICO" ? "DINAMICO" : "SISTEMA");
     setDiasDinamico(periodoValido(local.diasDinamico));
@@ -155,8 +178,9 @@ export default function InventarioAbertura() {
     const { data: cfg } = await tabelaConfig().select("config").eq("store_id", sid).maybeSingle();
     setRegime(lerConfig(cfg?.config ?? null).regime);
   };
-  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade; diasDinamico?: number }) => {
-    const novo = { regime, custoBase, codCta, baseQtd, diasDinamico, ...parte };
+  const guardar = (parte: { regime?: RegimeCredito; custoBase?: CustoBase; codCta?: string; baseQtd?: BaseQuantidade; diasDinamico?: number; empresa?: string[] }) => {
+    const novo = { regime, custoBase, codCta, baseQtd, diasDinamico, empresa: empresaIds, ...parte };
+    if (parte.empresa) setEmpresaIds(parte.empresa);
     if (parte.diasDinamico) setDiasDinamico(parte.diasDinamico);
     if (parte.baseQtd) setBaseQtd(parte.baseQtd);
     if (parte.codCta !== undefined) setCodCta(parte.codCta);
@@ -166,7 +190,9 @@ export default function InventarioAbertura() {
   };
 
   useEffect(() => {
-    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setNotas(null); setSemConsultaNotas(false); setDinamico(null); setInfoDinamico(null); setProgresso(null);
+    lojaAtual.current = storeId;
+    setBruto(null); setConsultado(null); setAviso(null); setFiltros(filtrosInventarioIniciais); setApoio({}); setUnidades(undefined); setNotas(null); setSemConsultaNotas(false); setErroNotas(null); setDinamico(null); setInfoDinamico(null); setProgresso(null);
+    setEmpresaIds([]); setLeiturasEmpresa(new Map()); setControle(controleVazio()); setInfoControle({ origem: "novo", salvoEm: null }); setControlePendente(false);
     cargaDinamico.current += 1; setCarregandoDinamico(false);
     if (storeId) { carregarOpcoes(storeId); carregar(storeId, data, false); }
     return () => { carga.current += 1; };
@@ -192,6 +218,25 @@ export default function InventarioAbertura() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trocar o período zera `dinamico`, o que já refaz a carga
   }, [baseQtd, storeId, bruto, dinamico]);
 
+  // Total da empresa: lê só o que já está salvo no Hub das outras lojas marcadas, uma por vez.
+  const chaveEmpresa = empresaIds.join(",");
+  const dataConsultada = consultado?.data ?? "";
+  useEffect(() => {
+    const id = ++cargaEmpresa.current;
+    if (!storeId || !dataConsultada || !empresaIds.length) { setLeiturasEmpresa(new Map()); setCarregandoEmpresa(false); return; }
+    setCarregandoEmpresa(true);
+    (async () => {
+      const lidas = new Map<string, LeituraSalva | null>();
+      for (const sid of empresaIds) {
+        const l = await lerInventarioSalvo(sid, dataConsultada).catch(() => null);
+        if (id !== cargaEmpresa.current) return;
+        lidas.set(sid, l);
+      }
+      setLeiturasEmpresa(lidas); setCarregandoEmpresa(false);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chaveEmpresa resume empresaIds
+  }, [storeId, chaveEmpresa, dataConsultada]);
+
   const usaDinamico = baseQtd === "DINAMICO" && !!dinamico;
   const itens = useMemo(
     () => montarInventario(bruto ?? [], regime, custoBase, apoio, usaDinamico ? dinamico! : undefined, notas ?? undefined).filter((i) => permiteDept(i.m1)),
@@ -211,6 +256,21 @@ export default function InventarioAbertura() {
   const ehPrevia = !!consultado && !ehDataDeInventario(consultado.data);
   const dataOficial = dataDeInventarioPara(consultado?.data ?? data);
   const semCredito = regime === "SIMPLES";
+  const outrasLojas = useMemo(() => lojas.filter((l) => l.id !== storeId), [lojas, storeId]);
+  const lojasEmpresa = useMemo<LojaEmpresa[]>(() => [
+    { storeId, nome: nomeLoja, resumo, lidoEm: consultado?.em ?? null, semNotas: !notas },
+    ...empresaIds.map((sid) => {
+      const l = leiturasEmpresa.get(sid);
+      const r = l ? resumirInventario(montarInventario(l.bruto, regime, custoBase, l.apoio, undefined, l.notas ?? undefined).filter((i) => permiteDept(i.m1))) : null;
+      return { storeId: sid, nome: lojas.find((x) => x.id === sid)?.name ?? sid, resumo: r, lidoEm: l?.lidoEm ?? null, semNotas: !l?.notas };
+    }),
+  ], [storeId, nomeLoja, resumo, consultado, notas, empresaIds, leiturasEmpresa, regime, custoBase, permiteDept, lojas]);
+  const gravarControle = async () => {
+    if (!storeId) return;
+    setSalvandoControle(true);
+    const r = await salvarControle(storeId, controle, user?.id);
+    setInfoControle(r); setControlePendente(false); setSalvandoControle(false);
+  };
 
   // O arquivo é montado com TODOS os itens da loja, não só com os filtrados na tela.
   const blocoH = useMemo(
@@ -261,10 +321,13 @@ export default function InventarioAbertura() {
       XLSX.utils.book_append_sheet(wb, ws, nome);
     };
     aba("Inventário", linhasLivro(itens), [10, 15, 44, 11, 14, 12, 14, 14, 20, 26]);
+    aba("Por departamento", linhasDepartamento(itens), [30, 16, 18, 20, 16, 14, 18, 18, 18]);
+    if (empresaIds.length) aba("Empresa", linhasEmpresa(lojasEmpresa), [34, 16, 18, 20, 16, 14, 18, 60]);
     aba("Memória do crédito", linhasMemoria(itens), [10, 44, 11, 16, 14, 50, 12, 14, 14, 14, 14, 12, 12, 34]);
     if (notas) aba("Notas do estoque", linhasMemoriaNotas(itens), [10, 15, 44, 11, 14, 50, 13, 13, 12, 7, 48, 12, 34, 16, 12, 12, 12, 14, 14, 14]);
     aba("Pendências", linhasPendencias(itens), [10, 15, 44, 20, 12, 12, 11, 70]);
     if (f150 && f150.linhas.length) aba("F150", linhasF150(f150), [6, 12, 14, 14, 14, 14, 8, 9, 12, 10, 11, 14, 9, 44, 8, 14, 20, 22]);
+    if (controle.creditoApropriado > 0) aba("Controle mensal", linhasControle(controle), [10, 12, 16, 14, 14, 16, 50]);
     salvarWorkbook(wb, `Inventário ${dataBr(consultado.data)} ${nomeLoja}`, [
       ["Data do inventário", dataBr(consultado.data)],
       ["Regime", nomeRegime],
@@ -433,6 +496,9 @@ export default function InventarioAbertura() {
                 {cobertura.semChave > 0 ? `; ${cobertura.semChave.toLocaleString("pt-BR")} com nota sem chave de acesso gravada` : ""}. O crédito vale só para a quantidade que tem nota. Número, série e chave de cada nota saem na aba Notas do estoque do Excel.
               </p>
             )}
+            {erroNotas && (
+              <p className="text-xs text-destructive">A loja não devolveu as notas de compra ({erroNotas}): a tela mostra só a última nota de cada item, sem conferir se ela cobre o estoque. Clique em Atualizar para tentar de novo.</p>
+            )}
             {semConsultaNotas && (
               <p className="text-xs text-destructive">A consulta inventario_notas ainda não está na ponte desta loja: a tela mostra só a última nota de cada item, sem conferir se ela cobre o estoque.</p>
             )}
@@ -569,6 +635,17 @@ export default function InventarioAbertura() {
                   </ResponsiveContainer>
                 </div>
               </Card>
+            )}
+
+            {outrasLojas.length > 0 && (
+              <EmpresaCard outras={outrasLojas} selecionadas={empresaIds} aoMudar={(ids) => guardar({ empresa: ids })} linhas={lojasEmpresa}
+                carregando={carregandoEmpresa} dataBr={dataBr(consultado.data)} semCredito={semCredito} />
+            )}
+
+            {!semCredito && (
+              <ControleCreditoCard controle={controle} aoMudar={(c) => { setControle(c); setControlePendente(true); }} aoSalvar={gravarControle}
+                salvando={salvandoControle} pendente={controlePendente} info={infoControle} creditoF150={f150 && f150.linhas.length ? f150.credito : null}
+                dataInventario={consultado.data} ehPrevia={ehPrevia} />
             )}
 
             <Card className="p-4">
