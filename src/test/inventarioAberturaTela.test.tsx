@@ -83,6 +83,12 @@ describe("tela Inventário de 31/12", () => {
     fireEvent.click(screen.getByRole("button", { name: /Salvar controle/ }));
     expect(await screen.findByText(/Guardado só neste navegador/)).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("inventario_credito_controle:s1")!).controle.meses["2027-02"].utilizado).toBe(0.5);
+    // posição de todas as lojas: lê o estoque de agora de cada loja só no clique; sem a tabela no Hub, avisa para baixar o Excel
+    expect(chamadas.some((c) => c.startsWith("estoque_atual"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Guardar a posição de 2 lojas/ }));
+    expect(await screen.findByText(/2 lojas foram lidas mas o Hub não conseguiu guardar/)).toBeTruthy();
+    expect(chamadas.filter((c) => c.startsWith("estoque_atual:loja")).length).toBe(2);
+    expect(screen.getByText(/2 de 2 lojas com a posição de/)).toBeTruthy();
     // Bloco H: só o item com saldo positivo entra; o botão gera o arquivo no leiaute da EFD
     const blobs: Blob[] = [];
     URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
