@@ -25,6 +25,7 @@ import { carregarControle, lerInventarioSalvo, lojasDoMesmoGrupo, salvarControle
 import EmpresaCard from "@/components/inventario/EmpresaCard";
 import ControleCreditoCard from "@/components/inventario/ControleCreditoCard";
 import EstudoPdfDialog from "@/components/inventario/EstudoPdfDialog";
+import InventarioAbas from "@/components/inventario/InventarioAbas";
 import { montarEstudo } from "@/lib/inventarioEstudo";
 import { baixarEstudoPdf } from "@/lib/inventarioEstudoPdf";
 import { Card } from "@/components/ui/card";
@@ -367,6 +368,7 @@ export default function InventarioAbertura() {
             Posição de estoque para o Bloco H e para o crédito presumido de CBS sobre o estoque de abertura: o que acertar antes da contagem, quanto vale o inventário e quanto dele vira crédito.
           </p>
         </div>
+        <InventarioAbas />
 
         <Card className="p-4">
           <div className="flex flex-wrap items-end gap-3">

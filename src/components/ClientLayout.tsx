@@ -98,6 +98,7 @@ export const navGroups: NavGroup[] = [
       { key: "overpricing", path: "/precificacao/overpricing", label: "Overpricing", icon: TrendingUp },
       { key: "pricing_tributario", path: "/precificacao/tributario", label: "Pricing Tributário", icon: DollarSign },
       { key: "inventario_abertura", path: "/precificacao/inventario", label: "Inventário de 31/12", icon: DollarSign },
+      { key: "inventario_abertura", path: "/precificacao/inventario/cadastro", label: "Conferência de cadastro", icon: ScanLine },
       { key: "precificacao_margens", path: "/precificacao/margens", label: "Margens", icon: DollarSign },
       { key: "catalogo", path: "/catalogo", label: "Catálogo", icon: Package },
       { key: "consulta_preco", path: "/consulta-preco", label: "Consulta de Preços", icon: ScanLine },

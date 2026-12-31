@@ -4264,6 +4264,67 @@ export type Database = {
           },
         ]
       }
+      ncm_referencia: {
+        Row: {
+          atualizada_em: string
+          ean: string
+          ncm: string
+          qtd: number
+        }
+        ComputedFields: never
+        Insert: {
+          atualizada_em?: string
+          ean: string
+          ncm: string
+          qtd: number
+        }
+        Update: {
+          atualizada_em?: string
+          ean?: string
+          ncm?: string
+          qtd?: number
+        }
+        Relationships: []
+      }
+      ncm_referencia_loja: {
+        Row: {
+          atualizada_em: string
+          cadastro: string
+          codigo: string
+          ean: string
+          lido_em: string | null
+          ncm: string | null
+          store_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          atualizada_em?: string
+          cadastro: string
+          codigo?: string
+          ean: string
+          lido_em?: string | null
+          ncm?: string | null
+          store_id: string
+        }
+        Update: {
+          atualizada_em?: string
+          cadastro?: string
+          codigo?: string
+          ean?: string
+          lido_em?: string | null
+          ncm?: string | null
+          store_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ncm_referencia_loja_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       overpricing_campanhas: {
         Row: {
           aprovado_em: string | null
@@ -7661,6 +7722,17 @@ export type Database = {
           unid_mes_loja: number
           venda_mes_loja: number
         }[]
+      }
+      ncm_ref_ean: { Args: { p: string }; Returns: string }
+      ncm_ref_ncm: { Args: { p: Json }; Returns: string }
+      ncm_referencia_atualizar: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      ncm_referencia_consultar: { Args: { p_store_id: string }; Returns: Json }
+      ncm_referencia_recalcular: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       pode_gerenciar_loja: { Args: { _store_id: string }; Returns: boolean }
       redistribuir_metas: {

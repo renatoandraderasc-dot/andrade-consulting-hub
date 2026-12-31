@@ -58,6 +58,7 @@ import OportunidadeFestas from "./pages/OportunidadeFestas";
 import Overpricing from "./pages/Overpricing";
 import PricingTributario from "./pages/PricingTributario";
 import InventarioAbertura from "./pages/InventarioAbertura";
+import ConferenciaCadastro from "./pages/ConferenciaCadastro";
 import Margens from "./pages/Margens";
 import VtexCollector from "./pages/VtexCollector";
 import WebSacSync from "./pages/WebSacSync";
@@ -177,6 +178,7 @@ const App = () => (
             <Route path="/precificacao/overpricing" element={g("overpricing", <Overpricing />)} />
             <Route path="/precificacao/tributario" element={g("pricing_tributario", <PricingTributario />)} />
             <Route path="/precificacao/inventario" element={g("inventario_abertura", <InventarioAbertura />)} />
+            <Route path="/precificacao/inventario/cadastro" element={g("inventario_abertura", <ConferenciaCadastro />)} />
             <Route path="/precificacao/margens" element={g("precificacao_margens", <Margens />)} />
             <Route path="/repricing" element={g("repricing", <Repricing />)} />
             <Route path="/repricing/administracao" element={g("repricing", <AdministracaoPrecos />)} />
