@@ -14,7 +14,7 @@ import { saveSelectedStore } from "@/lib/selectedStore";
 import { salvarWorkbook } from "@/lib/exportBranding";
 import { NOME_REGIME_HOJE, lerConfig } from "@/lib/pricingTributario";
 import { CUSTOS, NOME_SITUACAO, REGIMES_CREDITO, montarInventario, type CustoBase, type ItemInventario, type RegimeCredito, type Situacao } from "@/lib/inventarioAbertura";
-import { lerInventarioSalvo } from "@/lib/inventarioFechamentoDados";
+import { lerInventarioMaisRecente, opcoesLeituraConferencia } from "@/lib/conferenciaCadastroLeitura";
 import {
   NOME_SITUACAO_NCM, SITUACOES_NCM, TODOS, aplicarDigitado, aprovarSugeridos, filtrarConferencia, indexarReferencias, montarConferencia, ordenarConferencia, planilhaAjustes,
   type AjusteNcm, type ColunaOrdem, type LinhaConferencia, type SituacaoNcm,
@@ -108,18 +108,9 @@ export default function ConferenciaCadastro() {
   // Leitura mais recente do inventário salva no Hub (a mesma que alimenta a referência). Nunca consulta a loja.
   const leitura = useQuery({
     queryKey: ["conferencia-cadastro-leitura", storeId],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("relatorio_cache").select("params, atualizado_em")
-        .eq("store_id", storeId).eq("relatorio", "inventario_abertura").gt("linhas", 0)
-        .order("atualizado_em", { ascending: false }).limit(1);
-      if (error) throw new Error(error.message);
-      const dia = String((data?.[0]?.params as { data?: unknown } | null)?.data ?? "");
-      if (!dia) return null;
-      const l = await lerInventarioSalvo(storeId, dia);
-      return l ? { ...l, dia } : null;
-    },
+    queryFn: () => lerInventarioMaisRecente(storeId),
     enabled: !!storeId,
-    staleTime: 5 * 60_000,
+    ...opcoesLeituraConferencia,
   });
   const referencia = useQuery({
     queryKey: ["conferencia-cadastro-referencia", storeId],
