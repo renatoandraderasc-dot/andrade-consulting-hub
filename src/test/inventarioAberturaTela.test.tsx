@@ -2,6 +2,7 @@ import { dataInicialDaTela } from "@/lib/inventarioAbertura";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 
 vi.mock("@/components/ClientLayout", () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isGlobalAdmin: true }) }));
@@ -51,7 +52,7 @@ import InventarioAbertura from "@/pages/InventarioAbertura";
 
 describe("tela Inventário de 31/12", () => {
   it("abre sem consultar a loja e, no Atualizar, mostra valor, crédito e pendências", async () => {
-    render(<InventarioAbertura />);
+    render(<MemoryRouter><InventarioAbertura /></MemoryRouter>);
     await waitFor(() => expect(chamadas.some((c) => c.startsWith("inventario_abertura:salvo"))).toBe(true));
     expect(chamadas.some((c) => c.includes(":loja:"))).toBe(false);
     fireEvent.click(await screen.findByRole("button", { name: /Atualizar/ }));
@@ -112,7 +113,7 @@ describe("tela Inventário de 31/12 com estoque dinâmico", () => {
     URL.createObjectURL = (b: Blob) => { blobs.push(b); return "blob:x"; };
     URL.revokeObjectURL = () => {};
     HTMLAnchorElement.prototype.click = () => {};
-    render(<InventarioAbertura />);
+    render(<MemoryRouter><InventarioAbertura /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: /Atualizar/ }));
     expect(await screen.findByText(/Estoque dinâmico em 1 de 2 itens: compras de 23\/09\/2026 a 21\/12\/2026/)).toBeTruthy();
     expect(await screen.findByText(/não devolveu as vendas de 1 dias \(o mais recente, 01\/12\/2026\)/)).toBeTruthy();
