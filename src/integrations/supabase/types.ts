@@ -3734,6 +3734,48 @@ export type Database = {
           },
         ]
       }
+      lancamento_regras_descricao: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          id: string
+          ordem: number
+          padrao: string
+          store_id: string
+          subtipo: string
+          tipo: string
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          ordem: number
+          padrao: string
+          store_id: string
+          subtipo: string
+          tipo: string
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          ordem?: number
+          padrao?: string
+          store_id?: string
+          subtipo?: string
+          tipo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lancamento_regras_descricao_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lancamentos: {
         Row: {
           classificacao_manual: boolean
@@ -3808,6 +3850,73 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      lancamentos_bkp_bom_de_preco_20261230: {
+        Row: {
+          classificacao_manual: boolean | null
+          competencia_ano: number | null
+          competencia_mes: number | null
+          created_at: string | null
+          data: string | null
+          descricao: string | null
+          id: string | null
+          id_tipo: number | null
+          observacao: string | null
+          origem: string | null
+          origem_ref: string | null
+          status: string | null
+          store_id: string | null
+          subtipo: string | null
+          tipo: string | null
+          tipo_entrada: string | null
+          updated_at: string | null
+          user_id: string | null
+          valor: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          classificacao_manual?: boolean | null
+          competencia_ano?: number | null
+          competencia_mes?: number | null
+          created_at?: string | null
+          data?: string | null
+          descricao?: string | null
+          id?: string | null
+          id_tipo?: number | null
+          observacao?: string | null
+          origem?: string | null
+          origem_ref?: string | null
+          status?: string | null
+          store_id?: string | null
+          subtipo?: string | null
+          tipo?: string | null
+          tipo_entrada?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+          valor?: number | null
+        }
+        Update: {
+          classificacao_manual?: boolean | null
+          competencia_ano?: number | null
+          competencia_mes?: number | null
+          created_at?: string | null
+          data?: string | null
+          descricao?: string | null
+          id?: string | null
+          id_tipo?: number | null
+          observacao?: string | null
+          origem?: string | null
+          origem_ref?: string | null
+          status?: string | null
+          store_id?: string | null
+          subtipo?: string | null
+          tipo?: string | null
+          tipo_entrada?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+          valor?: number | null
+        }
+        Relationships: []
       }
       lancamentos_bkp_sta_izabel_20261006: {
         Row: {
