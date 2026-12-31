@@ -24,6 +24,9 @@ import { linhasControle, linhasDepartamento, linhasEmpresa, controleVazio, type 
 import { carregarControle, lerInventarioSalvo, lojasDoMesmoGrupo, salvarControle, type ControleLido, type LeituraSalva } from "@/lib/inventarioFechamentoDados";
 import EmpresaCard from "@/components/inventario/EmpresaCard";
 import ControleCreditoCard from "@/components/inventario/ControleCreditoCard";
+import EstudoPdfDialog from "@/components/inventario/EstudoPdfDialog";
+import { montarEstudo } from "@/lib/inventarioEstudo";
+import { baixarEstudoPdf } from "@/lib/inventarioEstudoPdf";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,6 +102,7 @@ export default function InventarioAbertura() {
   const carga = useRef(0);
   const [filtros, setFiltros] = useState<FiltrosInventario>(filtrosInventarioIniciais);
   const [pagina, setPagina] = useState(1);
+  const [estudoAberto, setEstudoAberto] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -341,8 +345,21 @@ export default function InventarioAbertura() {
     ]);
   };
 
+  // Estudo em PDF: só apresenta os itens e o resumo já calculados acima, sem outra regra de crédito.
+  const gerarEstudo = (contar: ItemInventario[], negativos: ItemInventario[], logo: string | null) => {
+    if (!itens.length || !consultado) return;
+    baixarEstudoPdf(montarEstudo(itens, resumo, {
+      loja: nomeLoja, data: consultado.data, dataInventario: dataOficial, consultadoEm: consultado.em,
+      regimeNome: nomeRegime, criterioValor: CUSTOS.find((c) => c.valor === custoBase)?.nome ?? "",
+      quantidadeNome: usaDinamico ? `estoque dinâmico em ${resumo.comDinamico.toLocaleString("pt-BR")} itens, estoque do sistema nos demais` : "estoque do sistema",
+      semCredito, contar, negativos,
+    }), logo);
+    setEstudoAberto(false);
+  };
+
   return (
     <ClientLayout storeName={nomeLoja}>
+      <EstudoPdfDialog open={estudoAberto} onOpenChange={setEstudoAberto} itens={itens} onGerar={gerarEstudo} />
       <div className="p-4 md:p-6 space-y-4">
         <div>
           <h1 className="text-xl md:text-2xl font-bold text-foreground">Inventário de 31/12</h1>
@@ -411,6 +428,9 @@ export default function InventarioAbertura() {
             </Button>
             <Button variant="outline" onClick={exportar} disabled={!itens.length}>
               <Download className="mr-2 h-4 w-4" /> Exportar (.xlsx)
+            </Button>
+            <Button variant="outline" onClick={() => setEstudoAberto(true)} disabled={!itens.length || !consultado}>
+              <FileText className="mr-2 h-4 w-4" /> Exportar estudo (PDF)
             </Button>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
